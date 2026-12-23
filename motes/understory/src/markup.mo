@@ -19,7 +19,7 @@
 ///
 /// ## What is not in the arena, and why
 ///
-///   * `node_void` -- a childless element, converted to `Node.node_element tag attrs [] parent`.
+///   * `node_void` -- a childless element, converted to `Node.node_is_element tag attrs [] parent`.
 ///     HTML's void elements are an authoring convenience; there is nothing to represent.
 ///   * `node_comment` -- a comment is not rendered and not styleable. Dropping it is the engine's
 ///     documented behaviour rather than an oversight: a document walk that had to skip
@@ -312,7 +312,7 @@ def convert_one (n : Html.Node) (link : Link) (built : Build)
         Html.Node.node_element tag attrs kids => convert_element tag attrs kids link built,
         Html.Node.node_void tag attrs => convert_void tag attrs link built,
         Html.Node.node_text content =>
-            convert_leaf (Node.node_text content (Link.parent link)) built,
+            convert_leaf (Node.node_is_text content (Link.parent link)) built,
         // A `script`/`style` body: the ELEMENT is kept, its content is not (module note).
         Html.Node.node_raw_text tag attrs _body => convert_void tag attrs link built,
         // A nested fragment is spliced in place: same parent, no slot of its own.
@@ -326,7 +326,7 @@ def convert_one (n : Html.Node) (link : Link) (built : Build)
 /// A childless element (a void element, or a raw-text element whose body is dropped).
 def convert_void (tag : String) (attrs : List Html.Attr) (link : Link) (built : Build)
     : Option (Pair (List NodeKey) Build) :=
-    let slot : Node := Node.node_element tag (convert_attrs attrs) List.empty (Link.parent link) in
+    let slot : Node := Node.node_is_element tag (convert_attrs attrs) List.empty (Link.parent link) in
     convert_leaf slot built
 
 /// A node with no children: reserve one slot, whose key is `built`'s next index.
@@ -347,7 +347,7 @@ def convert_element (tag : String) (attrs : List Html.Attr) (kids : List Html.No
     (link : Link) (built : Build) : Option (Pair (List NodeKey) Build) :=
     let key : NodeKey := Build.next_key built in
     let own : List Attr := convert_attrs attrs in
-    let reserved : Node := Node.node_element tag List.empty List.empty (Link.parent link) in
+    let reserved : Node := Node.node_is_element tag List.empty List.empty (Link.parent link) in
     let keys : List NodeKey := List.cons key List.empty in
     let grown : Build := Build.push built reserved in
     match convert_children kids (Link.under key) grown {
@@ -368,7 +368,7 @@ def convert_element (tag : String) (attrs : List Html.Attr) (kids : List Html.No
 /// nowhere else.
 def convert_element_finish (tag : String) (own : List Attr) (child_keys : List NodeKey)
     (key : NodeKey) (link : Link) (after : Build) : Build :=
-    let finished : Node := Node.node_element tag own child_keys (Link.parent link) in
+    let finished : Node := Node.node_is_element tag own child_keys (Link.parent link) in
     Build.replace after key.index finished
 
 /// Convert a list of sibling trees under `link`, answering the child keys (reversed) and the grown

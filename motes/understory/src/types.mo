@@ -74,11 +74,11 @@ pub struct Document {
 /// `NodeKey`s, never pointers (S6.2).
 pub type Node {
     /// An element: its tag, its attributes, its children, and a parent.
-    node_element (tag : String) (attrs : List Attr) (children : List NodeKey) (parent : Option NodeKey),
+    node_is_element (tag : String) (attrs : List Attr) (children : List NodeKey) (parent : Option NodeKey),
     /// A text run, owned by the element named by `parent`.
-    node_text (text : String) (parent : Option NodeKey),
+    node_is_text (text : String) (parent : Option NodeKey),
     /// A document root, which has no parent.
-    node_root (children : List NodeKey),
+    node_is_root (children : List NodeKey),
 }
 
 /// One element attribute. A `List`, not a map: source order, duplicate spelling
@@ -488,7 +488,7 @@ pub def Document.text_at (d : Document) (k : NodeKey) : Option String :=
 /// The node at slot `i`, or a detached root when the arena has none there.
 def slot_of (nodes : List Node) (i : I64) : Node :=
     match List.get i nodes {
-        Option.none => Node.node_root List.empty,
+        Option.none => Node.node_is_root List.empty,
         Option.some n => n,
     }
 
@@ -573,11 +573,11 @@ def text_each (nodes : List Node) (k : NodeKey) (text : String) (i : I64) (found
             then
                 // Aiming at the right slot is not enough: only a TEXT run can take one.
                 match head {
-                    Node.node_text { parent, .. } =>
-                        cons_result (Node.node_text text parent)
+                    Node.node_is_text { parent, .. } =>
+                        cons_result (Node.node_is_text text parent)
                             (text_each rest k text (I64.add i 1i64) true),
-                    Node.node_element { .. } => Option.none,
-                    Node.node_root { .. } => Option.none,
+                    Node.node_is_element { .. } => Option.none,
+                    Node.node_is_root { .. } => Option.none,
                 }
             else cons_head head (text_each rest k text (I64.add i 1i64) found),
     }
@@ -606,7 +606,7 @@ def remove_each (nodes : List Node) (k : NodeKey) (i : I64) (found : Bool)
             // Blanked, and every later slot scrubbed of a link to it. `unlink_each` runs to
             // the end of the arena because the subtree's slots are blanked rather than
             // linked out one at a time, so no stale link may survive anywhere.
-            then cons_result (Node.node_root List.empty) (Option.some (unlink_each rest k))
+            then cons_result (Node.node_is_root List.empty) (Option.some (unlink_each rest k))
             else cons_head (Node.without_child head k) (remove_each rest k (I64.add i 1i64) found),
     }
 
@@ -641,26 +641,26 @@ def cons_head (head : Node) (rest : Option (List Node)) : Option (List Node) :=
 
 /// An element node with no children yet, parented at `parent`.
 pub def Node.node_of_element (tag : String) (attrs : List Attr) (parent : Option NodeKey) : Node :=
-    Node.node_element tag attrs List.empty parent
+    Node.node_is_element tag attrs List.empty parent
 
 /// A text node, parented at `parent`.
 pub def Node.node_of_text (text : String) (parent : Option NodeKey) : Node :=
-    Node.node_text text parent
+    Node.node_is_text text parent
 
 /// A node's parent, if it has one.
 pub def Node.parent_of (n : Node) : Option NodeKey :=
     match n {
-        Node.node_element { parent, .. } => parent,
-        Node.node_text { parent, .. } => parent,
-        Node.node_root { .. } => Option.none,
+        Node.node_is_element { parent, .. } => parent,
+        Node.node_is_text { parent, .. } => parent,
+        Node.node_is_root { .. } => Option.none,
     }
 
 /// A node's text, for a text run only.
 pub def Node.text_of (n : Node) : Option String :=
     match n {
-        Node.node_element { .. } => Option.none,
-        Node.node_text { text, .. } => Option.some text,
-        Node.node_root { .. } => Option.none,
+        Node.node_is_element { .. } => Option.none,
+        Node.node_is_text { text, .. } => Option.some text,
+        Node.node_is_root { .. } => Option.none,
     }
 
 /// `n` with `key` appended to its child list. A text run has no children to extend, and it
@@ -668,10 +668,10 @@ pub def Node.text_of (n : Node) : Option String :=
 /// second use of the binder.
 pub def Node.with_child (n : Node) (key : NodeKey) : Node :=
     match n {
-        Node.node_element { tag, attrs, children, parent } =>
-            Node.node_element tag attrs (append_key children key) parent,
-        Node.node_text { text, parent } => Node.node_text text parent,
-        Node.node_root { children } => Node.node_root (append_key children key),
+        Node.node_is_element { tag, attrs, children, parent } =>
+            Node.node_is_element tag attrs (append_key children key) parent,
+        Node.node_is_text { text, parent } => Node.node_is_text text parent,
+        Node.node_is_root { children } => Node.node_is_root (append_key children key),
     }
 
 /// `keys` with `key` appended.
@@ -681,28 +681,28 @@ def append_key (keys : List NodeKey) (key : NodeKey) : List NodeKey :=
 /// `n` with `key` dropped from its child list, wherever it appears.
 pub def Node.without_child (n : Node) (key : NodeKey) : Node :=
     match n {
-        Node.node_element { tag, attrs, children, parent } =>
-            Node.node_element tag attrs (drop_key children key) parent,
-        Node.node_text { text, parent } => Node.node_text text parent,
-        Node.node_root { children } => Node.node_root (drop_key children key),
+        Node.node_is_element { tag, attrs, children, parent } =>
+            Node.node_is_element tag attrs (drop_key children key) parent,
+        Node.node_is_text { text, parent } => Node.node_is_text text parent,
+        Node.node_is_root { children } => Node.node_is_root (drop_key children key),
     }
 
 /// `n` with its attributes replaced; only an element has any.
 pub def Node.with_attrs (n : Node) (attrs : List Attr) : Node :=
     match n {
-        Node.node_element { tag, children, parent, .. } =>
-            Node.node_element tag attrs children parent,
-        Node.node_text { text, parent } => Node.node_text text parent,
-        Node.node_root { children } => Node.node_root children,
+        Node.node_is_element { tag, children, parent, .. } =>
+            Node.node_is_element tag attrs children parent,
+        Node.node_is_text { text, parent } => Node.node_is_text text parent,
+        Node.node_is_root { children } => Node.node_is_root children,
     }
 
 /// `n` with its text replaced; only a text run has any.
 pub def Node.with_text (n : Node) (text : String) : Node :=
     match n {
-        Node.node_element { tag, attrs, children, parent } =>
-            Node.node_element tag attrs children parent,
-        Node.node_text { parent, .. } => Node.node_text text parent,
-        Node.node_root { children } => Node.node_root children,
+        Node.node_is_element { tag, attrs, children, parent } =>
+            Node.node_is_element tag attrs children parent,
+        Node.node_is_text { parent, .. } => Node.node_is_text text parent,
+        Node.node_is_root { children } => Node.node_is_root children,
     }
 
 /// `keys` without `key`.

@@ -57,7 +57,7 @@ use css::lib {CssDecl.prop, Rule.decls, Sheet.items}
 use css::lib {Matched, Matched.decl, Matched.lt, Matched.of, Matched.order, Matched.specificity}
 use css::lib {append_matched, cascade, matched_declarations_parsed, parse_sheet_selectors}
 use lib::types {
-    Attr, Document, Document.nodes, Node, NodeKey, NodeKey.index, Node.node_element,
+    Attr, Document, Document.nodes, Node, NodeKey, NodeKey.index, Node.node_is_element,
 }
 
 // ═══ The styled tree ═══
@@ -314,7 +314,7 @@ pub instance Copy SlotInfo {
 /// selector to match) but it certainly has a subtree, and layout walks it.
 def slot_info (n : Node) (i : I64) : SlotInfo :=
     match n {
-        Node.node_element { tag, attrs, children, parent, .. } =>
+        Node.node_is_element { tag, attrs, children, parent, .. } =>
             // The fields go into the `ArenaSlot` ONCE and the links are read back out of
             // it: a pattern binder is moved by its first use, so mentioning `children`
             // both here and in the slot is "moved 2 times". `ArenaSlot` is `Copy`, so
@@ -324,10 +324,10 @@ def slot_info (n : Node) (i : I64) : SlotInfo :=
                     parent := parent } in
             { children := slot.children, parent := slot.parent, element := Option.some slot,
                 text := Option.none },
-        Node.node_text { text, parent, .. } =>
+        Node.node_is_text { text, parent, .. } =>
             { children := List.empty, parent := parent, element := Option.none,
                 text := Option.some text },
-        Node.node_root children =>
+        Node.node_is_root children =>
             { children := children, parent := Option.none, element := Option.none,
                 text := Option.none },
     }
@@ -471,13 +471,13 @@ pub def element_slot (arena : Shared (List Node)) (i : I64) : Option ArenaSlot :
 /// One node's slot facts, or none when the node is not an element.
 def slot_of (n : Node) (i : I64) : Option ArenaSlot :=
     match n {
-        Node.node_element { tag, attrs, children, parent } =>
+        Node.node_is_element { tag, attrs, children, parent } =>
             Option.some {
                 index := i, tag := tag, attrs := pairs_of attrs, children := children,
                 parent := parent,
             },
-        Node.node_text { .. } => Option.none,
-        Node.node_root { .. } => Option.none,
+        Node.node_is_text { .. } => Option.none,
+        Node.node_is_root { .. } => Option.none,
     }
 
 /// A node's attributes as owned pairs. The boolean-attribute form becomes `""`, which is

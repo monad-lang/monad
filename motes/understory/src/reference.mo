@@ -156,12 +156,12 @@ pub def Attr.is_flag (a : Attr) : Bool :=
 
 /// An element node with no children and no parent.
 pub def node_leaf (tag : String) (attrs : List Attr) : Node :=
-    Node.node_element tag attrs List.empty Option.none
+    Node.node_is_element tag attrs List.empty Option.none
 
 /// A text node with no parent.
 pub def node_literal (text : String) : Node :=
-    Node.node_text text Option.none
+    Node.node_is_text text Option.none
 
 /// A document root over `children`.
 pub def node_container (children : List NodeKey) : Node :=
-    Node.node_root children
+    Node.node_is_root children

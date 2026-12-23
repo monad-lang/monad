@@ -275,7 +275,7 @@ def test_the_sheets_change_the_tree : Bool :=
 def parented_doc : Document :=
     let kids : List NodeKey := List.cons (NodeKey.of 0i64 1i64) List.empty in
     let child : Node :=
-        Node.node_element "div" (List.cons (Attr.of "class" "kid") List.empty) List.empty
+        Node.node_is_element "div" (List.cons (Attr.of "class" "kid") List.empty) List.empty
             (Option.some (NodeKey.of 0i64 0i64)) in
     let nodes : List Node := List.cons (node_container kids) (List.cons child List.empty) in
     Document.of_roots nodes (List.cons (NodeKey.of 0i64 0i64) List.empty) 1i64
@@ -292,13 +292,13 @@ def three_siblings_doc : Document :=
         List.cons (NodeKey.of 0i64 1i64)
             (List.cons (NodeKey.of 0i64 2i64) (List.cons (NodeKey.of 0i64 3i64) List.empty)) in
     let n1 : Node :=
-        Node.node_element "div" (List.cons (Attr.of "class" "a") List.empty) List.empty
+        Node.node_is_element "div" (List.cons (Attr.of "class" "a") List.empty) List.empty
             (Option.some (NodeKey.of 0i64 0i64)) in
     let n2 : Node :=
-        Node.node_element "div" (List.cons (Attr.of "class" "b") List.empty) List.empty
+        Node.node_is_element "div" (List.cons (Attr.of "class" "b") List.empty) List.empty
             (Option.some (NodeKey.of 0i64 0i64)) in
     let n3 : Node :=
-        Node.node_element "div" (List.cons (Attr.of "class" "c") List.empty) List.empty
+        Node.node_is_element "div" (List.cons (Attr.of "class" "c") List.empty) List.empty
             (Option.some (NodeKey.of 0i64 0i64)) in
     let nodes : List Node :=
         List.cons (element_root kids) (List.cons n1 (List.cons n2 (List.cons n3 List.empty))) in
@@ -306,7 +306,7 @@ def three_siblings_doc : Document :=
 
 /// A document root that is an ELEMENT, so its children have a resolvable parent.
 def element_root (kids : List NodeKey) : Node :=
-    Node.node_element "section" (List.cons (Attr.of "class" "root") List.empty) kids Option.none
+    Node.node_is_element "section" (List.cons (Attr.of "class" "root") List.empty) kids Option.none
 
 /// THE REGRESSION: a document with a real parent link must style at all.
 ///
@@ -339,14 +339,14 @@ def test_a_child_combinator_matches_over_real_links : Bool :=
 def rooted_doc : Document :=
     let kids : List NodeKey := List.cons (NodeKey.of 0i64 1i64) List.empty in
     let child : Node :=
-        Node.node_element "div" (List.cons (Attr.of "class" "kid") List.empty) List.empty
+        Node.node_is_element "div" (List.cons (Attr.of "class" "kid") List.empty) List.empty
             (Option.some (NodeKey.of 0i64 0i64)) in
     let nodes : List Node := List.cons (root_element kids) (List.cons child List.empty) in
     Document.of_roots nodes (List.cons (NodeKey.of 0i64 0i64) List.empty) 1i64
 
 /// The document root as an ELEMENT with attributes, so a selector can name it.
 def root_element (kids : List NodeKey) : Node :=
-    Node.node_element "section" (List.cons (Attr.of "class" "root") List.empty) kids Option.none
+    Node.node_is_element "section" (List.cons (Attr.of "class" "root") List.empty) kids Option.none
 
 /// Three `div.a|b|c` siblings: the `+` combinator follows the previous-sibling chain.
 ///

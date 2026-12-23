@@ -130,13 +130,13 @@ def chain_doc : Document :=
     let a_kids : List NodeKey := List.cons (NodeKey.of 0i64 2i64) List.empty in
     let b_kids : List NodeKey := List.cons (NodeKey.of 0i64 3i64) List.empty in
     let n1 : Node :=
-        Node.node_element "div" (List.cons (Attr.of "class" "a") List.empty) a_kids
+        Node.node_is_element "div" (List.cons (Attr.of "class" "a") List.empty) a_kids
             (Option.some (NodeKey.of 0i64 0i64)) in
     let n2 : Node :=
-        Node.node_element "div" (List.cons (Attr.of "class" "b") List.empty) b_kids
+        Node.node_is_element "div" (List.cons (Attr.of "class" "b") List.empty) b_kids
             (Option.some (NodeKey.of 0i64 1i64)) in
     let n3 : Node :=
-        Node.node_element "span" List.empty List.empty (Option.some (NodeKey.of 0i64 2i64)) in
+        Node.node_is_element "span" List.empty List.empty (Option.some (NodeKey.of 0i64 2i64)) in
     let nodes : List Node :=
         List.cons (node_container root_kids) (List.cons n1 (List.cons n2 (List.cons n3 List.empty))) in
     Document.of_roots nodes (List.cons (NodeKey.of 0i64 0i64) List.empty) 1i64
@@ -515,10 +515,10 @@ def sibling_doc : Document :=
     let kids : List NodeKey :=
         List.cons (NodeKey.of 0i64 1i64) (List.cons (NodeKey.of 0i64 2i64) List.empty) in
     let n1 : Node :=
-        Node.node_element "div" (List.cons (Attr.of "class" "a") List.empty) List.empty
+        Node.node_is_element "div" (List.cons (Attr.of "class" "a") List.empty) List.empty
             (Option.some (NodeKey.of 0i64 0i64)) in
     let n2 : Node :=
-        Node.node_element "div" (List.cons (Attr.of "class" "b") List.empty) List.empty
+        Node.node_is_element "div" (List.cons (Attr.of "class" "b") List.empty) List.empty
             (Option.some (NodeKey.of 0i64 0i64)) in
     let nodes : List Node := List.cons (node_container kids) (List.cons n1 (List.cons n2 List.empty)) in
     Document.of_roots nodes (List.cons (NodeKey.of 0i64 0i64) List.empty) 1i64

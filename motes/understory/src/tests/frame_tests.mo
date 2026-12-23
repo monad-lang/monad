@@ -277,7 +277,7 @@ def test_a_text_node_is_a_node : Bool :=
     // be constructible. Field patterns rather than four positional wildcards, which
     // the style ratchet counts (AGENTS.md rule 2).
     match node_literal "hello" {
-        Node.node_text { .. } => Bool.true,
-        Node.node_element { .. } => Bool.false,
-        Node.node_root { .. } => Bool.false,
+        Node.node_is_text { .. } => Bool.true,
+        Node.node_is_element { .. } => Bool.false,
+        Node.node_is_root { .. } => Bool.false,
     }

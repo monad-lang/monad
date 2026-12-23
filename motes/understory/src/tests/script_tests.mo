@@ -16,7 +16,7 @@
 use std::list {}
 use lib::types {
     Attr, Document, Node, NodeKey, NodeKey.of, Document.nodes, Document.of_roots,
-    Document.index_of, Document.text_at, Node.parent_of, Node.node_element, Node.node_root,
+    Document.index_of, Document.text_at, Node.parent_of, Node.node_is_element, Node.node_is_root,
 }
 use lib::dom_ops {
     DomOp, ScriptEffect, ScriptEffect.of, apply_effect, DomOpError,
@@ -29,14 +29,14 @@ use lib::script {run_script, parse_effect, ScriptError}
 ///
 /// Slot 0 is a `div`; there are no children, so a `create` under key `0:0` lands at slot 1.
 def one_div : Document :=
-    let root : Node := Node.node_element "div" List.empty List.empty Option.none in
+    let root : Node := Node.node_is_element "div" List.empty List.empty Option.none in
     Document.of_roots (List.cons root List.empty) (List.cons (NodeKey.of 0i64 0i64) List.empty) 0i64
 
 /// A root with one text child: slot 0 is the element, slot 1 the text run.
 def div_with_text : Document :=
     let kids : List NodeKey := List.cons (NodeKey.of 0i64 1i64) List.empty in
-    let element : Node := Node.node_element "div" List.empty kids Option.none in
-    let text : Node := Node.node_text "hello" (Option.some (NodeKey.of 0i64 0i64)) in
+    let element : Node := Node.node_is_element "div" List.empty kids Option.none in
+    let text : Node := Node.node_is_text "hello" (Option.some (NodeKey.of 0i64 0i64)) in
     Document.of_roots (List.cons element (List.cons text List.empty))
         (List.cons (NodeKey.of 0i64 0i64) List.empty)
         0i64
@@ -108,23 +108,23 @@ def linked_in (nodes : List Node) : Bool :=
 /// The node at slot `i` of `nodes`, or a detached root.
 def slot_of_nodes (nodes : List Node) (i : I64) : Node :=
     match List.get i nodes {
-        Option.none => Node.node_root List.empty,
+        Option.none => Node.node_is_root List.empty,
         Option.some n => n,
     }
 
 /// The node at slot `i`, or a detached root.
 def slot_at (d : Document) (i : I64) : Node :=
     match List.get i (Document.nodes d) {
-        Option.none => Node.node_root List.empty,
+        Option.none => Node.node_is_root List.empty,
         Option.some n => n,
     }
 
 /// An element's children, or none.
 def children_of (n : Node) : List NodeKey :=
     match n {
-        Node.node_element { children, .. } => children,
-        Node.node_root { children } => children,
-        Node.node_text { .. } => List.empty,
+        Node.node_is_element { children, .. } => children,
+        Node.node_is_root { children } => children,
+        Node.node_is_text { .. } => List.empty,
     }
 
 #[test]
@@ -156,9 +156,9 @@ def set_text_bye : List DomOp :=
 def test_set_attrs_replaces_rather_than_merges : Bool :=
     let out : Document := applied one_div set_class_and_id in
     match slot_at out 0i64 {
-        Node.node_element { attrs, .. } => I64.beq (List.length attrs) 2i64,
-        Node.node_text { .. } => false,
-        Node.node_root { .. } => false,
+        Node.node_is_element { attrs, .. } => I64.beq (List.length attrs) 2i64,
+        Node.node_is_text { .. } => false,
+        Node.node_is_root { .. } => false,
     }
 
 /// Aiming a text op at an element is the PAGE's bug; reporting it is more useful than
