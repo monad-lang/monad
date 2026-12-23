@@ -637,7 +637,7 @@ def TargetSpec.any_arch (archs : List String) (want : String) : Bool :=
 def TargetSpec.letters (s : String) : String :=
     TargetSpec.letters_from s (String.length s) 0
 
-#[terminating]
+#[partial]
 def TargetSpec.letters_from (s : String) (len : I64) (i : I64) : String :=
     if I64.lt i len then
         let c := String.slice s i 1 in
@@ -769,9 +769,9 @@ def TargetSpec.up_to (ch : String) (s : String) : String :=
 
 /// Byte index of the first `ch` in `text` at or after `from`, or -1.
 ///
-/// `#[terminating]`: `from` counts UP, which the structural termination
+/// `#[partial]`: `from` counts UP, which the structural termination
 /// checker cannot see is bounded by `len`.
-#[terminating]
+#[partial]
 def TargetSpec.char_at (text : String) (len : I64) (from : I64) (ch : String) : I64 :=
     if I64.lt from len
     then if String.beq (String.slice text from 1) ch then from
