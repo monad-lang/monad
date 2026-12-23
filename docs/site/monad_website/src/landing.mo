@@ -85,8 +85,11 @@ def styled (cls : String) (text : String) : Oak.Node Unit :=
     if String.is_empty cls then Html.text text else Html.span [Html.class_ [cls]] [Html.text text]
 
 def install_lines : List (Pair String String) :=
-    [("comment", "# Install monadup (the Monad-written toolchain manager)"), ("", "\n"),
+    [("comment", "# Install monadup (the Monad-written toolchain manager) in one command"), ("", "\n"),
         ("cmd", "curl"), ("", " -fsSL https://monad-lang.org/install | "), ("cmd", "bash"), ("", "\n"),
+        ("comment", "# Or inspect the script first"), ("", "\n"),
+        ("cmd", "curl"), ("", " -fsSL https://monad-lang.org/install -o install.sh"), ("comment", "# Inspect install.sh"), ("", "\n"),
+        ("cmd", "bash install.sh"), ("", "\n"),
         ("cmd", "export"), ("", " PATH="), ("str", "\"$HOME/.monad/bin:$PATH\""), ("", "\n\n"),
         ("comment", "# Install the latest nightly, check the toolchain, start a project"), ("", "\n"),
         ("cmd", "monadup"), ("", " default\n"),
@@ -169,7 +172,7 @@ def features_section : Oak.Node Unit :=
 
 /// The showcase program, highlighted by `fmt` like every book example.
 def hello_source : String :=
-    "// A program is a native binary\nuse std::io {}\nopen IO {println}\n\n#[decreasing n]\ndef factorial (n : I64) : I64 :=\n    if n == 0\n    then 1\n    else n * factorial (n - 1)\n\ndef main (args : List String) : IO Unit :=\n    println (I64.to_string (factorial 5))"
+    "// A program is a native binary\nuse std::io {}\nopen IO {println}\n\n#[decreasing n]\ndef factorial (n : Nat) : Nat :=\n    match n {\n    Nat.zero => 1\n    Nat.succ s => n * factorial s\n    }\n\ndef main (args : List String) : IO Unit :=\n    println (I64.to_string (factorial 5))"
 
 def span_node (s : Span) : Oak.Node Unit :=
     match s {
