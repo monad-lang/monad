@@ -102,7 +102,7 @@ use lib::kernel::detect {KernelDiagnostic, self_referencing}
 use lib::free_names {collect_referenced_names}
 use lib::kernel::loop {
     CountedWalk, counted_walk_defs, counted_walk_of_def, find_walk, head_name,
-    is_counted_walk_def, is_load_native, is_primitive_def, value_children,
+    is_counted_walk_def, is_load_native, is_primitive_def, operands_of, value_children,
 }
 use llvm::strmap {str_map_empty, str_map_insert, str_map_lookup}
 use std::map {HashMap}
@@ -386,6 +386,14 @@ pub def spine_of (t : Term) : Spine := Spine.mk (spine_head_of t) (spine_args_of
 /// it too.
 #[partial]
 def step_spine (defs : HashMap String Term) (hd : Term) (args : List Term) : Option Term :=
+    match view_read_step hd args {
+        Option.some fired => Option.some fired,
+        Option.none => step_spine_inner defs hd args,
+    }
+
+/// The spine steps other than the view read: beta, native fold, iota, delta.
+#[partial]
+def step_spine_inner (defs : HashMap String Term) (hd : Term) (args : List Term) : Option Term :=
     match term_peel hd {
         Term.lam _b _typ body =>
             match args {
@@ -399,6 +407,28 @@ def step_spine (defs : HashMap String Term) (hd : Term) (args : List Term) : Opt
             Option.none => reapply_spine (unfold_def defs (term_peel hd)) args,
         },
         _ => reapply_spine (unfold_def defs (term_peel hd)) args,
+    }
+
+/// The inlined `View.read`: `view_read_raw v (fn x => body)`, a runtime
+/// closure application (`apply_closure1_impl`) the kernel subset cannot emit.
+/// In the kernel subset the payload word IS `v` -- the same erasure that lets
+/// the emitter collapse `Shared.of` to its payload -- so the read beta-reduces
+/// statically to `body[x := v]` and the load inside it stays first-order.
+/// Both spellings are accepted: the def name and the `#[native]` symbol.
+#[partial]
+def view_read_step (hd : Term) (args : List Term) : Option Term :=
+    let name : String := head_name hd in
+    if Bool.not (String.beq name "view_read_raw" || String.beq name "view_read")
+    then Option.none
+    else match args {
+        List.cons v rest => match rest {
+            List.cons f more => match term_peel f {
+                Term.lam _b _typ body => Option.some (reapply (beta_reduce body v) more),
+                _ => Option.none,
+            },
+            _ => Option.none,
+        },
+        _ => Option.none,
     }
 
 /// Iota for a ONE-constructor eliminator -- a struct or class-dictionary
@@ -435,17 +465,50 @@ def iota_elim (e : Elim) : Option Term := match e.minors {
 def iota_elim_or_buf (e : Elim) : Option Term :=
     match iota_elim e {
         Option.some t => Option.some t,
-        Option.none => iota_buf_pair e,
+        Option.none => match iota_buf_pair e {
+            Option.some t => Option.some t,
+            Option.none => iota_shared_view e,
+        },
     }
+
+/// The inlined `Shared.read` destructure: `match s { Shared.of_view v => rest }`
+/// standing over a bare handle. In the kernel subset a `Shared` word IS its
+/// payload -- the emitter erases `Shared.of` to the payload word -- so the
+/// view field binder is the scrutinee itself. What remains is the
+/// `view_read_raw` call, which `view_read_step` beta-reduces next.
+#[partial]
+def iota_shared_view (e : Elim) : Option Term :=
+    match e {
+        { inductive := ind, minors := ms, scrutinee := sc, .. } =>
+            if Bool.not (is_shared_inductive ind)
+            then Option.none
+            else match ms {
+                List.cons m rest => match rest {
+                    List.empty => match m {
+                        Minor.case minor => Option.some (reapply minor [sc]),
+                        Minor.impossible => Option.none,
+                    },
+                    _ => Option.none,
+                },
+                _ => Option.none,
+            },
+    }
+
+def is_shared_inductive (ind : NamePath) : Bool :=
+    String.beq (unqualify_def_name (show_name_path ind)) "Shared"
 
 /// The `Pair`-returning buffer-read reduction. The VALUE field is the read
 /// expression itself -- `scalar.mo`'s `emit_load` lowers a `buf_get_*_raw`
 /// call to `memref.load` and treats its result as the element, ignoring the
-/// handle -- so substituting it for the value field is exact. The HANDLE field
-/// becomes `Term.hole`: the wrapper never names it, and a kernel that did gets
-/// a clear `hole` diagnostic rather than a silent handle value with no MLIR
-/// representation. Gated on the inductive being `prelude::Pair` AND the
-/// scrutinee's head being a `buf_get_*_raw` load, so nothing else is rewritten.
+/// handle -- so substituting it for the value field is exact. The HANDLE
+/// field is the read's own buffer argument: the native consumes and returns
+/// the SAME buffer word, so the second field is that word over again, which
+/// -- unlike a free-floating handle -- has an MLIR representation (the
+/// memref). A read whose spine carries no operand keeps the old `hole`
+/// behaviour, and a kernel that names a handle no read returned still gets a
+/// clear `hole` diagnostic rather than a silent value. Gated on the inductive
+/// being `prelude::Pair` AND the scrutinee's head being a `buf_get_*_raw`
+/// load, so nothing else is rewritten.
 #[partial]
 def iota_buf_pair (e : Elim) : Option Term :=
     if Bool.not (is_pair_inductive e.inductive) then Option.none
@@ -455,13 +518,22 @@ def iota_buf_pair (e : Elim) : Option Term :=
             match e.minors {
                 List.cons m more => match more {
                     List.empty => match m {
-                        Minor.case body => Option.some (reapply body [read_expr, Term.hole]),
+                        Minor.case body =>
+                            Option.some (reapply body [read_expr, buf_handle_of read_expr]),
                         Minor.impossible => Option.none,
                     },
                     List.cons _ _ => Option.none,
                 },
                 List.empty => Option.none,
             },
+    }
+
+/// The handle field of an inlined buffer read: the read's own first operand.
+#[partial]
+def buf_handle_of (read_expr : Term) : Term :=
+    match operands_of read_expr {
+        List.cons b _rest => b,
+        _ => Term.hole,
     }
 
 #[partial]

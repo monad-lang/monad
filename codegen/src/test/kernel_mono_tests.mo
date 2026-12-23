@@ -36,7 +36,7 @@ use lang::checked {
     Checked.Decl, Checked.Def, Checked.Param, Checked.param_many,
 }
 use lang::types {
-    AttrArg, Attribute, Con, DebugName, Identifier, Literal, MatchCase,
+    AttrArg, Attribute, Con, DebugName, Elim, Identifier, Literal, MatchCase, Minor,
     NamePath, Native, NumSuffix, Term, TypeConstraint, Visibility, binder_named,
     param_many, sentinel, term_peel,
 }
@@ -616,6 +616,107 @@ def test_extract_kernel_reports_an_unresolved_reference : Bool :=
     let kernel : Checked.Decl := Checked.Decl.def_cd (mk_kernel "k" i64_ty (ref "a"))
     in
     Bool.not (KernelExtract.ready (extract_kernel (the_kernel [kernel]) [kernel, a, b] List.empty []))
+
+// ─── the view-read reductions (View/MutView migration) ──────────────
+//
+// `Shared.read s (fn x => ...)` inlines to a `match` over `Shared` whose arm
+// calls `view_read_raw` -- a RUNTIME closure application the kernel subset
+// cannot emit. The reducer therefore carries two more steps: the Shared
+// destructure substitutes the scrutinee for the view binder (in the kernel
+// subset a `Shared` word IS its payload -- the emitter erases `Shared.of` the
+// same way), and the `view_read_raw` spine beta-reduces against that word.
+// Together they turn the read into the first-order `buf_get_*_raw` call
+// `emit_load` already lowers. The fixtures are the post-inline shapes.
+
+/// `match s { Shared.of_view v => view_read_raw v (fn x => buf_get_f32_raw x i) }`.
+def shared_read_shape : Term :=
+    Term.elim (Elim.mk (bare_npath "Shared") List.empty List.empty List.empty Term.hole
+        [Minor.case (lam "v" (app2 (ref "view_read_raw") (bound 0)
+            (lam "x" (app2 (ref "buf_get_f32_raw") (bound 0) (ref "i")))))]
+        (ref "s"))
+
+#[test]
+def test_reduce_shared_read_becomes_a_first_order_load : Bool :=
+    match term_peel (reduce_with str_map_empty shared_read_shape) {
+        Term.app f a => match term_peel f {
+            Term.app f2 a2 =>
+                String.beq (var_text f2) "buf_get_f32_raw"
+                && String.beq (var_text a2) "s"
+                && String.beq (var_text a) "i",
+            _ => false,
+        },
+        _ => false,
+    }
+
+/// The control: the destructure step is gated on the inductive being
+/// `Shared`; the same shape over any other inductive stays an elim.
+#[test]
+def test_reduce_shared_view_gate_is_name_based : Bool :=
+    match term_peel (reduce_with str_map_empty
+        (Term.elim (Elim.mk (bare_npath "Box") List.empty List.empty List.empty Term.hole
+            [Minor.case (lam "v" (app2 (ref "view_read_raw") (bound 0)
+                (lam "x" (app2 (ref "buf_get_f32_raw") (bound 0) (ref "i")))))]
+            (ref "s")))) {
+        Term.elim _ => true,
+        _ => false,
+    }
+
+/// `match buf_get_f32_raw c idx { Pair.pair c0 c1 => buf_set_f32_own_raw c1 idx c0 }`
+/// -- the read-modify-write of an owned destination. The handle field must
+/// become the read's own buffer argument (the native returns the same word),
+/// not a hole: a hole here would reach `emit_store` as the store's buffer.
+def buf_pair_shape : Term :=
+    Term.elim (Elim.mk (bare_npath "Pair") List.empty List.empty List.empty Term.hole
+        [Minor.case (lam "c0" (lam "c1"
+            (app3 (ref "buf_set_f32_own_raw") (bound 0) (ref "idx") (bound 1))))]
+        (app2 (ref "buf_get_f32_raw") (ref "c") (ref "idx")))
+
+#[test]
+def test_reduce_buf_pair_handle_is_the_buffer_argument : Bool :=
+    match term_peel (reduce_with str_map_empty buf_pair_shape) {
+        Term.app f v => match term_peel f {
+            Term.app f2 idx => match term_peel f2 {
+                Term.app f3 buf =>
+                    String.beq (var_text f3) "buf_set_f32_own_raw"
+                    && String.beq (var_text buf) "c"
+                    && String.beq (var_text idx) "idx"
+                    && match term_peel v {
+                        Term.app fv iv => match term_peel fv {
+                            Term.app fv2 cv =>
+                                String.beq (var_text fv2) "buf_get_f32_raw"
+                                && String.beq (var_text cv) "c"
+                                && String.beq (var_text iv) "idx",
+                            _ => false,
+                        },
+                        _ => false,
+                    },
+                _ => false,
+            },
+            _ => false,
+        },
+        _ => false,
+    }
+
+/// The regression control for the handle substitution: the wrapper shape
+/// `match buf_get_f32_raw b i { Pair.pair v _ => v }` (the handle field
+/// wildcarded) must still reduce to the read expression itself.
+def buf_pair_wildcard_shape : Term :=
+    Term.elim (Elim.mk (bare_npath "Pair") List.empty List.empty List.empty Term.hole
+        [Minor.case (lam "v" (lam "h" (bound 1)))]
+        (app2 (ref "buf_get_f32_raw") (ref "b") (ref "i")))
+
+#[test]
+def test_reduce_buf_pair_wildcard_handle_still_reads : Bool :=
+    match term_peel (reduce_with str_map_empty buf_pair_wildcard_shape) {
+        Term.app f a => match term_peel f {
+            Term.app f2 a2 =>
+                String.beq (var_text f2) "buf_get_f32_raw"
+                && String.beq (var_text a2) "b"
+                && String.beq (var_text a) "i",
+            _ => false,
+        },
+        _ => false,
+    }
 
 // ─── small helpers, kept last so the tests above read ────────────────
 

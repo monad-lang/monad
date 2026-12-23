@@ -116,6 +116,24 @@ def recognized (body : Term) (shape : KernelShape) : Bool :=
 def test_recognizes_the_matmul_body_and_emits_rank_two_memrefs : Bool :=
     recognized (kernel_body good_args (ref "c")) good_shape
 
+/// The owned-destination ABI: the destination argument is the parameter
+/// itself, with no `Shared.of` wrapper, and the continuation returns it under
+/// the parameter's own name. This is the shape `motes/tensor/src/main.mo`'s
+/// `matmul_structured` writes.
+#[test]
+def test_recognizes_the_owned_destination_call : Bool :=
+    let args : List Term := [ref "a", ref "b", ref "c", ref "m", ref "k", ref "n"]
+    in
+    recognized (kernel_body args (ref "c")) good_shape
+
+/// The bare-destination acceptance is still gated on the name: a destination
+/// argument naming a different buffer is refused.
+#[test]
+def test_rejects_a_bare_destination_naming_another_buffer : Bool :=
+    let args : List Term := [ref "a", ref "b", ref "a", ref "m", ref "k", ref "n"]
+    in
+    Bool.not (recognized (kernel_body args (ref "c")) good_shape)
+
 /// An extra effect before the `IO.pure` would be dropped by the structured
 /// function, so it must not match.
 #[test]

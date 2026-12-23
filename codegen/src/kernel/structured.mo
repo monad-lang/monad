@@ -216,9 +216,11 @@ def buffer_named (name : String) (t : Term) : Bool := match ref_name t {
     Option.none => false,
 }
 
-/// `c` -> `c`. The constructor is matched on its OWNER-QUALIFIED
-/// spelling (`of` with owner `Shared`), the same tier `loop.mo`'s erasure
-/// predicate uses.
+/// The destination argument, resolved to the buffer parameter it names: a
+/// bare `c`, or the erased `Shared.of c` constructor (matched on its
+/// OWNER-QUALIFIED spelling, `of` with owner `Shared`, the same tier
+/// `loop.mo`'s erasure predicate uses). The owned-destination ABI passes the
+/// parameter itself; the call site is gated on the name by the caller.
 def shared_target (t : Term) : Option String := match term_peel t {
     Term.con c => match c {
         Con.mk name typ_name _num args =>
@@ -237,7 +239,7 @@ def shared_target (t : Term) : Option String := match term_peel t {
             }
             else Option.none,
     },
-    _ => Option.none,
+    _ => ref_name t,
 }
 
 /// The bind's continuation must be exactly `IO.pure <c>`.
