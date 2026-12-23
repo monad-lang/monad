@@ -7,7 +7,7 @@
 pub def Text.words (s : String) : List String :=
     Text.words_go s 0 0 (String.length s) List.empty
 
-#[terminating]
+#[partial]
 def Text.words_go (s : String) (i : I64) (start : I64) (n : I64) (acc : List String) : List String :=
     if I64.lt i n
     then
@@ -31,7 +31,7 @@ pub def Text.parse_i64 (s : String) : Result String I64 :=
     if I64.lt n 1 then Result.err "empty number"
     else Text.parse_digits s 0 n 1 0
 
-#[terminating]
+#[partial]
 def Text.parse_digits (s : String) (i : I64) (n : I64) (sign : I64) (acc : I64) : Result String I64 :=
     if I64.beq i n
     then Result.ok (sign * acc)
@@ -55,7 +55,7 @@ def Text.parse_digits (s : String) (i : I64) (n : I64) (sign : I64) (acc : I64) 
 pub def Text.split_byte (s : String) (sep : U8) : List String :=
     Text.split_byte_go s sep 0 0 (String.length s) List.empty
 
-#[terminating]
+#[partial]
 def Text.split_byte_go (s : String) (sep : U8) (i : I64) (start : I64) (n : I64) (acc : List String) : List String :=
     if I64.lt i n
     then

@@ -110,7 +110,7 @@ pub def Sys.list_dir (path : String) : IO (Result SysError (List String)) := do 
 /// One `sys_dir_next` per recursion. An empty name is the end of the
 /// stream (POSIX never yields one); the sorted list is built on the way
 /// back out, so an error discards the partial one.
-#[terminating]
+#[partial]
 def dir_entries (handle : Dir) (acc : List String) : IO (Result SysError (List String)) := do {
     let next <- IO.mk (sys_dir_next handle);
     match next {
