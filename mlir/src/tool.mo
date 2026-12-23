@@ -237,7 +237,7 @@ pub def version_line (text : String) : String :=
 /// `#[terminating]`: `i` counts UP, bounded by `len`, which the structural
 /// checker cannot see -- the same annotation `llvm/src/target.mo`'s
 /// `letters_from` needs for the same reason.
-#[terminating]
+#[partial]
 def version_from (text : String) (len : I64) (i : I64) : String :=
     if I64.lt i len then
         if is_digit (String.slice text i 1) then scan_on text len i (version_at text len i)
@@ -252,7 +252,7 @@ def version_from (text : String) (len : I64) (i : I64) : String :=
 /// "unknown" on a machine where the version is right there. So the empty
 /// answer from `version_at` is the continue signal, and a non-empty one is
 /// the result.
-#[terminating]
+#[partial]
 def scan_on (text : String) (len : I64) (i : I64) (found : String) : String :=
     if String.is_empty found then version_from text len (i + 1) else found
 
@@ -275,7 +275,7 @@ def version_at (text : String) (len : I64) (i : I64) : String :=
 /// SLICE of the original text rather than a rebuilt string -- a rebuilt one
 /// would be `"21.1.8"` for input `"v21.1.8"` too, which is fine, but also
 /// for `"0021.1.8"`, which is not the version the tool printed.
-#[terminating]
+#[partial]
 def component_after (text : String) (len : I64) (end : I64) (start : I64) (index : I64) : String :=
     if I64.lt end len then
         if String.beq (String.slice text end 1) "." then
@@ -288,7 +288,7 @@ def component_after (text : String) (len : I64) (end : I64) (start : I64) (index
     else ""
 
 /// Index of the first non-digit at or after `i`.
-#[terminating]
+#[partial]
 def digits_end (text : String) (len : I64) (i : I64) : I64 :=
     if I64.lt i len then
         if is_digit (String.slice text i 1) then digits_end text len (i + 1) else i

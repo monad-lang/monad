@@ -33,7 +33,7 @@ pub def extract_assembly (text : String) : Option String :=
     }
 
 /// Index of the first `"` at or after `i`.
-#[terminating]
+#[partial]
 def closing_quote (text : String) (len : I64) (i : I64) : Option I64 :=
     if I64.lt i len then
         if String.beq (String.slice text i 1) "\"" then Option.some i
@@ -46,7 +46,7 @@ def closing_quote (text : String) (len : I64) (i : I64) : Option I64 :=
 def decode_escapes (s : String) : String :=
     String.from_list (List.reverse (decode_go s (String.length s) 0 0 List.empty))
 
-#[terminating]
+#[partial]
 def decode_go (s : String) (len : I64) (i : I64) (run : I64) (acc : List U8) : List U8 :=
     if I64.lt i len then
         if String.beq (String.slice s i 1) "\\" then
@@ -59,7 +59,7 @@ def decode_go (s : String) (len : I64) (i : I64) (run : I64) (acc : List U8) : L
     else copy_run s run len acc
 
 /// Bytes `[from, upto)` consed onto `acc` (which is reversed at the end).
-#[terminating]
+#[partial]
 def copy_run (s : String) (from : I64) (upto : I64) (acc : List U8) : List U8 :=
     if I64.lt from upto then
         match String.get s from {
