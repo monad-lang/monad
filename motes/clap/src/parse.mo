@@ -451,7 +451,7 @@ pub def Cli.find_subcommand (name : String) (subs : List Cli.CommandSpec) : Opti
         List.cons s rest => if String.beq s.name name then Option.some s else Cli.find_subcommand name rest,
     }
 
-#[terminating]
+#[partial]
 pub def Cli.parse_sub
     (spec : Cli.CommandSpec) (args : List String) (fenced : Bool) : Cli.ParseResult :=
     match args {
@@ -556,7 +556,7 @@ pub def Cli.parse_sub_flag_short (spec : Cli.CommandSpec) (cluster : String) (tl
 pub def Cli.version_text (spec : Cli.CommandSpec) : String :=
     String.concat spec.name (String.concat " " spec.version)
 
-#[terminating]
+#[partial]
 pub def Cli.parse (spec : Cli.CommandSpec) (args : List String) : Cli.ParseResult :=
     if List.is_empty spec.subcommands
     then Cli.scan spec args false List.empty List.empty List.empty 0
