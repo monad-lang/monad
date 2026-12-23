@@ -2,7 +2,9 @@
 
 open IO {println}
 
-#[decreasing n]
+// The countdown descends by I64 arithmetic, which no structural measure can
+// state, so the loop is #[partial] rather than a written measure.
+#[partial]
 def factorial (n : I64) : I64 :=
     if n == 0
     then 1

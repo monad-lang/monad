@@ -27,7 +27,7 @@ def update (m : I64) (msg : Msg) : Pair I64 (Command Unit Msg OakCmd) :=
         Msg.hover => Pair.pair m Command.none,
     }
 
-#[terminating]
+#[partial]
 def cells_from (i : I64) (n : I64) (acc : List (Oak.Node Msg)) : List (Oak.Node Msg) :=
     if I64.lt i n
     then

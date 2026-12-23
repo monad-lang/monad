@@ -15,7 +15,7 @@ use web_wasm::console {Console.log}
 
 def STATE_LEN : I64 := 2000
 
-#[terminating]
+#[partial]
 def build (i : I64) (n : I64) (acc : List I64) : List I64 :=
     if i == n then acc else build (i + 1) n (List.cons (n - 1 - i) acc)
 
@@ -26,7 +26,7 @@ def sum_go (xs : List I64) (acc : I64) : I64 := match xs {
     List.cons x rest => sum_go rest (acc + x),
 }
 
-#[terminating]
+#[partial]
 def garbage (i : I64) (n : I64) (acc : List String) : List String :=
     if i == n then acc else garbage (i + 1) n (List.cons (I64.to_string (i * 7919)) acc)
 

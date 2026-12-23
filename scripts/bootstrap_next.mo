@@ -70,7 +70,6 @@ def cli_spec : Cli.CommandSpec :=
         ]
         (Cli.command "bootstrap-next" "the two-rung bootstrap for a feature-gated native")
 
-#[terminating]
 def fold_options (xs : List Cli.ArgValue) (o : Options) : Options :=
     match xs {
         List.empty => o,
@@ -85,7 +84,6 @@ def fold_options (xs : List Cli.ArgValue) (o : Options) : Options :=
             },
     }
 
-#[terminating]
 def fold_flags (xs : List String) (o : Options) : Options :=
     match xs {
         List.empty => o,
@@ -104,7 +102,7 @@ def options_of (p : Cli.Parsed) : Options :=
 
 // ─── Feature lists ───────────────────────────────────────────────────────
 
-#[terminating]
+#[partial]
 def split_pieces (s : String) (sep : U8) (i : I64) (start : I64) (acc : List String) : List String :=
     if I64.lt i (String.length s) then
         let got : Option U8 := String.get s i in
@@ -122,7 +120,6 @@ def push_piece (s : String) (start : I64) (stop : I64) (acc : List String) : Lis
     if String.is_empty piece then acc else List.cons piece acc
 
 /// Drop blank pieces and `#` comments, keeping the order the file has.
-#[terminating]
 def clean_pieces (xs : List String) (acc : List String) : List String :=
     match xs {
         List.empty => List.reverse acc,
@@ -132,7 +129,6 @@ def clean_pieces (xs : List String) (acc : List String) : List String :=
             else clean_pieces rest (List.cons x acc)
     }
 
-#[terminating]
 def join_commas (xs : List String) : String :=
     match xs {
         List.empty => "",
