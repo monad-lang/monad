@@ -45,6 +45,7 @@ def probe_pcm : IO Unit := do {
 /// consumes the handle and returns it, so the loop holds exactly one owner.
 /// (`Buf.from_list_f32` would need a `Clone F32` instance, which init does
 /// not have -- pre-existing gap, filed as a follow-up.)
+#[terminating rest]
 def fill (b : Buf F32) (i : I64) (rest : List F64) : Buf F32 :=
     match rest {
         List.empty => b,
