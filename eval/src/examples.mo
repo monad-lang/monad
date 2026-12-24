@@ -23,7 +23,7 @@ pub def try_examples : List TryExample := [
     example "Pipes" "def double (x : I64) : I64 := x * 2\n\ndef inc (x : I64) : I64 := x + 1\n\ndef main : I64 := 5 |> double |> inc\n",
     example "Records" "struct Point {\n    x : I64,\n    y : I64,\n}\n\ndef bump (p : Point) : Point := { p with x := p.x + 1 }\n\ndef main : I64 :=\n    let p : Point := { x := 1, y := 2 } in\n    let q : Point := bump p in\n    q.x\n",
     example "Folds" "use init::foldable {Foldable}\n\ndef main : I64 :=\n    Foldable.foldl (fn (acc : I64) => fn (x : I64) => acc + x) 0 [1, 2, 3, 4]\n",
-    example "Recursion" "#[decreasing n]\ndef fact (n : I64) : I64 :=\n    if n == 0\n    then 1\n    else n * fact (n - 1)\n\ndef main : I64 := fact 6\n",
+    example "Recursion" "#[partial]\ndef fact (n : I64) : I64 :=\n    if n == 0\n    then 1\n    else n * fact (n - 1)\n\ndef main : I64 := fact 6\n",
     example "Strings" "def main : String :=\n    String.to_lowercase (\"MONAD \" ++ I64.to_string 42)\n",
     example "Classes" "class Twice A {\n    def twice (a : A) : A\n}\n\ninstance Twice I64 {\n    def twice (a : I64) : I64 := a * 2\n}\n\ndef main : I64 := Twice.twice 21\n"
 ]
