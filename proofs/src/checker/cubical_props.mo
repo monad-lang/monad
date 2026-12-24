@@ -1207,16 +1207,16 @@ def test_hcomp_result_type_is_unified_with_the_expected_type : Bool :=
 /// already checked-shaped, because `whnf` is what is under test.
 ///
 /// `phi` is read twice (the composite's own face and the system built
-/// over it), so it is shared: `Shared Term` is Copy, `Term` is not.
-///
-/// The two `Shared.get` results are passed straight to the two callees
-/// rather than bound, which is the dynamic-extent form of the shared view
-/// rule. That a callee could store one is hazard R8 in
-/// `plans/type-system/quantitative-types.md`; these helpers are tests over
-/// immutable terms, and O5's lifetime discipline is what will close it.
+/// over it), so it travels as a `Shared` handle: `Shared A` is Copy, `Term` is
+/// not. Each read is a `Shared.read`, which hands the payload to its viewer's
+/// frame and never duplicates it -- `Shared.get` no longer exists (memory
+/// rules M4/M5: a view is consumed, not handed out as an owner).
 def hcomp_in (phi : Term) : Term :=
-    let b : Shared Term := phi in
-    cub_hcomp cub_interval (b) (system_over (b)) cub_i0
+    let b : Shared Term := Shared.of phi in
+    cub_hcomp cub_interval
+        (Shared.read b (fn p => p))
+        (system_over (Shared.read b (fn p => p)))
+        cub_i0
 
 #[test]
 def test_whnf_reduces_hcomp_over_a_refuted_face_to_the_base : Bool :=

@@ -61,12 +61,15 @@ def diagnostics_for (src : String) : IO (List String) := do {
 #[partial]
 def rejected_with (name : String) (needle : String) (src : String) : IO Bool := do {
     let msgs <- diagnostics_for src;
-    // `msgs` is read twice (the named lookup, then the full report), so share
-    // it: `Shared.get`'s reads are borrowed and the affine rule exempts them.
-    let shared : Shared (List String) := msgs;
-    match message_named name (shared) {
+    // `msgs` is read twice (the named lookup, then the full report), so it
+    // travels as a `Shared` handle: `Shared A` is Copy, `List String` is not.
+    // Each read is a `Shared.read` on the caller's own frame; `Shared.get` no
+    // longer exists (memory rules M4/M5).
+    let shared : Shared (List String) := Shared.of msgs;
+    match message_named name (Shared.read shared (fn ms => ms)) {
         Option.none => do {
-            println ("MISSING: expected a diagnostic naming " ++ name ++ "; got:\n  " ++ joined (shared));
+            println ("MISSING: expected a diagnostic naming " ++ name ++ "; got:\n  "
+                ++ joined (Shared.read shared (fn ms => ms)));
             return false
         },
         Option.some m =>
