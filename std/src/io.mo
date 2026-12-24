@@ -327,15 +327,15 @@ def IO.read_chunks (s : FdStream) (acc_rev : List ByteBuf) : IO (Result StreamEr
 }
 
 #[partial]
-def IO.read_chunk_got (s : FdStream) (acc_rev : List ByteBuf) (r : Result StreamError ByteBuf) : IO (Result StreamError (List ByteBuf)) :=    match r {
-        Result.err e => IO.read_failed acc_rev e,
-        Result.ok buf =>
-            // A `ByteBuf` is LINEAR: exactly one consumer. The length probe runs
-            // through a `let` alias of the same owner, and the two branches below
-            // are the owner's only two possible fates -- one each, never both.
-            let src := buf in
-            IO.read_chunk_probe s acc_rev src
-    }
+def IO.read_chunk_got (s : FdStream) (acc_rev : List ByteBuf) (r : Result StreamError ByteBuf) : IO (Result StreamError (List ByteBuf)) := match r {
+    Result.err e => IO.read_failed acc_rev e,
+    Result.ok buf =>
+        // A `ByteBuf` is LINEAR: exactly one consumer. The length probe runs
+        // through a `let` alias of the same owner, and the two branches below
+        // are the owner's only two possible fates -- one each, never both.
+        let src := buf in
+        IO.read_chunk_probe s acc_rev src
+}
 
 /// Probe the length, then hand the owner to the branch helper. `src` is a
 /// parameter, so the `let` alias in the caller is its LAST read of `buf`.
@@ -422,7 +422,7 @@ def IO.gathered_sized (dst_size : I64) (bufs : List ByteBuf) : IO String := do {
 
 #[partial]
 def IO.total_length (bufs : List ByteBuf) : I64 :=
-    match bufs {        List.empty => 0,
+    match bufs { List.empty => 0,
         List.cons b rest => ByteBuf.length b + IO.total_length rest
     }
 
