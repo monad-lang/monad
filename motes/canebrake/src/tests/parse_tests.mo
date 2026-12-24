@@ -464,6 +464,50 @@ def test_grouping_after_the_arrow_lookahead_still_parses : Bool :=
 def test_a_function_expression_in_argument_position_parses : Bool :=
     I64.beq (code_of "f(function (x) { return x; });") 0i64
 
+// ─── default and rest parameters (landed with Phase 2b) ───
+
+/// A default initializer is an assignment expression, so it stops at the
+/// separating comma: `function f(a = 1, b) {}` is two parameters, not one.
+#[test]
+def test_a_default_parameter_parses : Bool :=
+    Bool.and (I64.beq (code_of "function f(a = 1) { }") 0i64)
+        (Bool.and (I64.beq (code_of "function f(a = 1, b) { }") 0i64)
+            (I64.beq (code_of "var g = function (x = f(1, 2)) { return x; };") 0i64))
+
+/// The rest parameter parses, and the spec's two early errors around it hold:
+/// it must be LAST, and it cannot carry a default. Both are parse errors (3),
+/// not named refusals (7).
+#[test]
+def test_a_rest_parameter_parses : Bool :=
+    Bool.and (I64.beq (code_of "function f(...xs) { }") 0i64)
+        (I64.beq (code_of "function f(a, ...xs) { }") 0i64)
+
+#[test]
+def test_a_rest_parameter_must_be_last : Bool :=
+    Bool.and (I64.beq (code_of "function f(...xs, y) { }") 3i64)
+        (I64.beq (code_of "function f(...xs = 1) { }") 3i64)
+
+/// Defaults and rest work in ARROW parameter lists too, which is why the
+/// parenthesised-group lookahead scans bracket depth rather than names. An
+/// arrow INSIDE a default needs its own parentheses, exactly as in V8.
+#[test]
+def test_an_arrow_with_default_and_rest_params_parses : Bool :=
+    Bool.and (I64.beq (code_of "var f = (a = 1) => a;") 0i64)
+        (Bool.and (I64.beq (code_of "var f = (...xs) => xs;") 0i64)
+            (Bool.and (I64.beq (code_of "var f = (a, b = 2, ...xs) => a;") 0i64)
+                (I64.beq (code_of "var f = (a = (x => x)) => a;") 0i64)))
+
+/// The lookahead must still not swallow ordinary grouping now that it scans to
+/// the matching `)`: a parenthesised assignment is an expression when no `=>`
+/// follows, and a group that IS followed by `=>` but is not a parameter list is
+/// still an error.
+#[test]
+def test_the_arrow_lookahead_still_separates_groups : Bool :=
+    Bool.and (I64.beq (code_of "var a = (x = 1);") 0i64)
+        (Bool.and (I64.beq (code_of "var b = (f(1));") 0i64)
+            (Bool.and (I64.beq (code_of "var c = (a + b) => c;") 3i64)
+                (I64.beq (code_of "var d = (a.b) => c;") 3i64)))
+
 // `async` is context-sensitive: the lexer leaves it an identifier, so the parser is
 // the only place that can name the construct. Both forms must be refused as
 // `unsupported` (7), not as a stray "expected `;`" (3).

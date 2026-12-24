@@ -631,6 +631,42 @@ def fn_expression_name_property : Bool :=
 def fn_length_property : Bool :=
     String.beq (val "function f(a, b) {} f.length") "2"
 
+// ─── default and rest parameters (Phase 2b) ───
+
+/// The default runs only for `undefined`: a missing argument and an explicit
+/// `undefined` take it, while any other value -- `null` included -- does not.
+#[test]
+def fn_default_runs_for_undefined : Bool :=
+    Bool.and (String.beq (val "function f(a = 1) { return a; } f()") "1")
+        (Bool.and (String.beq (val "function f(a = 1) { return a; } f(undefined)") "1")
+            (String.beq (val "function f(a = 1) { return a; } f(5)") "5"))
+
+#[test]
+def fn_default_sees_earlier_params : Bool :=
+    String.beq (val "function f(a, b = a + 1) { return b; } f(1)") "2"
+
+#[test]
+def fn_default_in_arrow : Bool :=
+    String.beq (val "var f = (a = 2) => a; f()") "2"
+
+/// The rest parameter collects every remaining argument into an array, and an
+/// empty remainder is an EMPTY array rather than `[undefined]`.
+#[test]
+def fn_rest_collects_remaining : Bool :=
+    Bool.and (String.beq (val "function f(...xs) { return xs.length; } f(1, 2, 3)") "3")
+        (Bool.and (String.beq (val "function f(...xs) { return xs.length; } f()") "0")
+            (String.beq (val "function f(a, ...xs) { return a + xs.length; } f(1, 2, 3)") "3"))
+
+#[test]
+def fn_rest_in_arrow : Bool :=
+    String.beq (val "var f = (...xs) => xs.length; f(1, 2)") "2"
+
+/// `length` counts the parameters before the first default or rest marker.
+#[test]
+def fn_length_stops_at_default_and_rest : Bool :=
+    Bool.and (String.beq (val "function f(a, b = 1, ...c) {} f.length") "1")
+        (String.beq (val "function f(a, b) {} f.length") "2")
+
 // ─── prototypes and the realm ───
 
 #[test]

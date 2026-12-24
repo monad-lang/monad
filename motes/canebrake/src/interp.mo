@@ -1522,14 +1522,27 @@ def cb_member_read_fn_own (r : CbRun) (f : CbFn) (name : String) : CbValue :=
         CbValue.cb_value (cb_number_of_i64 (cb_param_count f.params)) r
     else CbValue.cb_value (cb_get_prop (CbRun.store r) (CbRealm.fn_proto r.realm) name) r
 
-def cb_param_count (params : List CbParam) : I64 := cb_list_len params
+/// A function's `length`: the number of parameters BEFORE the first one with a
+/// default or a rest marker, which is what the spec counts --
+/// `function f(a, b = 1, ...c) {}` has length 1, not 3.
+def cb_param_count (params : List CbParam) : I64 := cb_param_count_go params 0i64
 
 #[terminating]
-def cb_list_len {A : Type} (xs : List A) : I64 :=
-    match xs {
-        List.empty => 0i64,
-        List.cons _ rest => 1i64 + cb_list_len rest,
+def cb_param_count_go (params : List CbParam) (n : I64) : I64 :=
+    match params {
+        List.empty => n,
+        List.cons p rest => cb_param_count_step p rest n,
     }
+
+/// One parameter's contribution: a default or a rest marker ENDS the count.
+#[terminating]
+def cb_param_count_step (p : CbParam) (rest : List CbParam) (n : I64) : I64 :=
+    if p.rest then n
+    else
+        match p.default {
+            Option.some _ => n,
+            Option.none => cb_param_count_go rest (n + 1i64),
+        }
 
 /// `a[b]`: the key is `ToString`ed, which is what makes `a[1]` and `a["1"]` one
 /// slot.
@@ -2151,9 +2164,23 @@ def cb_bind_step (r : CbRun) (cid : I64) (params : List CbParam) (args : List Cb
 #[partial]
 def cb_bind_one (r : CbRun) (cid : I64) (p : CbParam) (rest : List CbParam) (args : List CbVal)
     : CbStmtsStep :=
-    match args {
-        List.empty => cb_bind_param r cid p rest CbVal.cb_undefined List.empty,
-        List.cons a more => cb_bind_param r cid p rest a more,
+    if p.rest then cb_bind_rest r cid p rest args
+    else
+        match args {
+            List.empty => cb_bind_param r cid p rest CbVal.cb_undefined List.empty,
+            List.cons a more => cb_bind_param r cid p rest a more,
+        }
+
+/// `...xs`: every REMAINING argument, collected into an array. The rest case is
+/// taken before an argument is consumed, because a call with nothing left binds
+/// an EMPTY array rather than `[undefined]`.
+#[partial]
+def cb_bind_rest (r : CbRun) (cid : I64) (p : CbParam) (rest : List CbParam) (args : List CbVal)
+    : CbStmtsStep :=
+    match cb_array_from (CbRun.store r) args (CbRealm.arr_proto r.realm) {
+        Pair.pair id s1 =>
+            cb_bind_step (cb_bind_one_name (CbRun.with_store r s1) cid (CbPat.name p.pat)
+                (cb_object id 0i64) false) cid rest List.empty,
     }
 
 /// One parameter with its argument (or `undefined`), then the rest of the list. The

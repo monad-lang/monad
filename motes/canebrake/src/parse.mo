@@ -1338,10 +1338,12 @@ def cb_primary_punct (p : CbP) : ExStep :=
 /// `( … )`: a parenthesised expression, or an arrow's parameter list.
 ///
 /// The two are not distinguishable until the `)` is reached, so the group is
-/// re-read as a PARAMETER LIST whenever the tokens ahead form
-/// `ident{, ident} ) =>`. That lookahead is what keeps `(a, b) => …` from being
-/// parsed as the comma EXPRESSION `a, b`; every other group falls through to the
-/// ordinary expression rule.
+/// re-read as a PARAMETER LIST whenever its matching `)` is followed by `=>`
+/// (`cb_group_is_arrow_params`). That lookahead is what keeps `(a, b) => …`
+/// from being parsed as the comma EXPRESSION `a, b`, and it is a bracket-depth
+/// scan rather than a shape test so that defaults (`(a = 1) => …`) and rest
+/// parameters (`(...xs) => …`) are recognised too; every other group falls
+/// through to the ordinary expression rule.
 ///
 /// `inner_at` (`p` past the `(`) is not carried: `CbP` is a token list with no
 /// index, so the arrow case reads the parameters from `p` itself, which is
@@ -1379,9 +1381,9 @@ def cb_paren_inner (p : CbP) (open_at : CbSpan) : ExStep :=
 /// The parameter list has been read, so the cursor is already past its `)`: one
 /// more advance steps over the `=>` and leaves it at the body.
 ///
-/// `cb_parse_params` consumes the `)` itself, which is why this does NOT call
-/// `cb_skip_group` -- doing both would step one token too far and start the body
-/// at the token after the arrow's first token.
+/// `cb_parse_params` consumes the `)` itself, which is why this advances exactly
+/// once more -- stepping over the `)` as well would start the body one token too
+/// far.
 #[terminating]
 def cb_arrow_after_group (at : CbSpan) (step : ParamsStep) : ExStep :=
     match step {
@@ -1434,54 +1436,51 @@ def cb_arrow_from_params (step : ParamsStep) (at : CbSpan) (p : CbP) : ExStep :=
 /// Whether the tokens from `p` form `params ) =>`: an identifier or `,` up to a
 /// `)`, and then `=>`.
 ///
-/// A bounded lookahead over the punctuation and names a parameter list can
-/// contain. Anything else (`(a.b)`, `(1)`, `(a + b)`) is not a parameter list,
-/// and returns false at the first token it cannot be.
+/// The scan counts BRACKET depth rather than recognising parameter shapes,
+/// because a default initializer (`(a = f(x)) => …`) is an arbitrary expression
+/// and a rest parameter (`(...xs) => …`) is not a name. Strings, templates and
+/// regexes are single tokens, so their brackets cannot unbalance the count. A
+/// group whose matching `)` is followed by `=>` has no meaning but a parameter
+/// list, which is the spec's CoverParenthesizedExpressionAndArrowParameterList
+/// rule; a group that is not (`(a + b)`, `(1)`) falls through to the ordinary
+/// expression rule.
 #[terminating]
 def cb_group_is_arrow_params (p : CbP) : Bool :=
-    cb_scan_params (cb_peek p) p
+    cb_scan_group (cb_peek p) p 0i64
 
-/// Walk the candidate list. `t` is the token at `p`; the recursion stops at the
-/// first disqualifying token, so a group like `(a + b)` costs two tokens.
+/// Walk to the group's matching `)`. `t` is the token at `p` and `depth` counts
+/// the openers seen since the scan began: the group closes when a closer arrives
+/// at depth 0, and the answer is whether `=>` follows it.
 ///
-/// The `=>` test uses `cb_peek p`, NOT `cb_peek2 p`: `p` IS the cursor on `t`,
-/// so the token after `)` is the one `cb_advance p` leads to. Testing
-/// `cb_peek2` here looks one token too far and never sees the arrow, which is
-/// how the first version of this def failed to compile at all.
+/// The `=>` test uses `cb_peek (cb_advance p)`, NOT `cb_peek2 p`: `p` IS the
+/// cursor on `t`, so the token after the closer is the one `cb_advance p` leads
+/// to. Testing `cb_peek2` here looks one token too far and never sees the arrow.
 #[terminating]
-def cb_scan_params (t : CbTok) (p : CbP) : Bool :=
-    if cb_tok_is_punct t ")" then cb_tok_is_punct (cb_peek (cb_advance p)) "=>"
-    else if cb_tok_is_punct t "(" then false
-    else if CbTok.is_eof t then false
-    else cb_scan_params_next t p
-
-#[terminating]
-def cb_scan_params_next (t : CbTok) (p : CbP) : Bool :=
-    if cb_ident_is_name t then cb_scan_after_token p
-    else if cb_tok_is_punct t "," then cb_scan_after_token p
-    else false
-
-/// Whether the token names a binding, i.e. whether it is an identifier.
-#[terminating]
-def cb_ident_is_name (t : CbTok) : Bool :=
-    match CbTok.kind t {
-        CbTokKind.cb_tk_ident _ => true,
-        _ => false,
-    }
+def cb_scan_group (t : CbTok) (p : CbP) (depth : I64) : Bool :=
+    if CbTok.is_eof t then false
+    else if cb_tok_opens t then cb_scan_group_next p (depth + 1i64)
+    else if cb_tok_closes t then
+        if I64.beq depth 0i64 then cb_tok_is_punct (cb_peek (cb_advance p)) "=>"
+        else cb_scan_group_next p (depth - 1i64)
+    else cb_scan_group_next p depth
 
 /// Continue the scan with the NEXT token: `t` is at `p`, so the walk advances
 /// and reads the head there.
 #[terminating]
-def cb_scan_after_token (p : CbP) : Bool := cb_scan_params (cb_peek (cb_advance p)) (cb_advance p)
+def cb_scan_group_next (p : CbP) (depth : I64) : Bool :=
+    cb_scan_group (cb_peek (cb_advance p)) (cb_advance p) depth
 
-/// Skip to just past the group's `)`, given that `cb_group_is_arrow_params` held.
+/// Whether the token opens a bracket the depth count must track.
 #[terminating]
-def cb_skip_group (p : CbP) : CbP := cb_skip_to_close p
+def cb_tok_opens (t : CbTok) : Bool :=
+    Bool.or (cb_tok_is_punct t "(")
+        (Bool.or (cb_tok_is_punct t "[") (cb_tok_is_punct t "{"))
 
+/// Whether the token closes one.
 #[terminating]
-def cb_skip_to_close (p : CbP) : CbP :=
-    if cb_is_punct p ")" then cb_advance p
-    else cb_skip_to_close (cb_advance p)
+def cb_tok_closes (t : CbTok) : Bool :=
+    Bool.or (cb_tok_is_punct t ")")
+        (Bool.or (cb_tok_is_punct t "]") (cb_tok_is_punct t "}"))
 /// An expression's node, for a `match` (whose scrutinee must be a name).
 #[terminating]
 def cb_node_of_expr (e : CbExpr) : CbExprNode := CbExpr.node e
@@ -2043,8 +2042,9 @@ def cb_name_member (name : String) (seen : List String) : Bool :=
 
 // ─── function declarations and parameters ───
 
-/// A parameter list's entries, through and including its `)`. Destructuring patterns
-/// and defaults are a later phase, so a parameter is a plain name.
+/// A parameter list's entries, through and including its `)`. A parameter is a
+/// name, optionally with a default initializer (`a = 1`) or as the rest
+/// parameter (`...xs`). Destructuring patterns are still refused by name.
 #[terminating]
 def cb_parse_params (p : CbP) (acc : List CbParam) : ParamsStep :=
     if cb_is_punct p ")" then ParamsStep.params_ok (List.reverse acc) (cb_advance p)
@@ -2052,25 +2052,60 @@ def cb_parse_params (p : CbP) (acc : List CbParam) : ParamsStep :=
         ParamsStep.params_err (cb_deferred_at (cb_peek_span p) "a destructuring pattern")
     else if cb_is_punct p "{" then
         ParamsStep.params_err (cb_deferred_at (cb_peek_span p) "a destructuring pattern")
-    else if cb_is_punct p "..." then
-        ParamsStep.params_err (cb_deferred_at (cb_peek_span p) "a rest parameter")
+    else if cb_is_punct p "..." then cb_param_rest p acc
     else
         match cb_ident_of (cb_peek p) {
-            Option.some name => cb_param_named name (cb_advance p) acc,
+            Option.some name => cb_param_named name (cb_peek_span p) (cb_advance p) acc,
             Option.none => cb_expect_params p "a parameter name",
         }
 
+/// `name`, with an optional `= init` default. The initializer is an ASSIGNMENT
+/// expression, so it stops at the separating comma; the interpreter runs it only
+/// when the argument is `undefined` (`cb_bind_default` in interp.mo), which is
+/// what makes `f(undefined)` take the default while `f(null)` does not.
 #[terminating]
-def cb_param_named (name : String) (p : CbP) (acc : List CbParam) : ParamsStep :=
-    if cb_is_punct p "=" then
-        ParamsStep.params_err (cb_deferred_at (cb_peek_span p) "a default parameter")
-    else cb_params_after (List.cons (cb_param_only name p) acc) p
+def cb_param_named (name : String) (name_at : CbSpan) (p : CbP) (acc : List CbParam) : ParamsStep :=
+    if cb_is_punct p "=" then cb_param_default name name_at p acc
+    else cb_params_after (List.cons (cb_param_at name name_at) acc) p
+
+#[terminating]
+def cb_param_default (name : String) (name_at : CbSpan) (p : CbP) (acc : List CbParam)
+    : ParamsStep :=
+    match cb_parse_assign (cb_advance p) true {
+        ExStep.ex_err e => ParamsStep.params_err e,
+        ExStep.ex_ok init q =>
+            let param : CbParam := { pat := CbPat.cb_pat_ident name,
+                default := Option.some init, rest := false,
+                span := cb_span_from name_at (CbExpr.span init) } in
+            cb_params_after (List.cons param acc) q,
+    }
+
+/// `...name`: the rest parameter. The spec requires it to be LAST -- a comma
+/// after it is a SyntaxError -- and it cannot carry a default, so the only legal
+/// follower is `)`.
+#[terminating]
+def cb_param_rest (p : CbP) (acc : List CbParam) : ParamsStep :=
+    let at : CbSpan := cb_peek_span p in
+    match cb_ident_of (cb_peek2 p) {
+        Option.some name =>
+            let param : CbParam := { pat := CbPat.cb_pat_ident name, default := Option.none,
+                rest := true, span := cb_span_from at (CbTok.span (cb_peek2 p)) } in
+            cb_rest_after (List.cons param acc) (cb_advance (cb_advance p)),
+        Option.none => ParamsStep.params_err (cb_parse_error (cb_peek_span (cb_advance p))
+            (cb_expect_message (cb_advance p) "a parameter name after `...`")),
+    }
+
+#[terminating]
+def cb_rest_after (acc : List CbParam) (p : CbP) : ParamsStep :=
+    if cb_is_punct p ")" then ParamsStep.params_ok (List.reverse acc) (cb_advance p)
+    else ParamsStep.params_err (cb_parse_error (cb_peek_span p)
+        (cb_expect_message p "`)` -- a rest parameter must be last"))
 
 /// A parameter for a plain name.
 #[terminating]
-def cb_param_only (name : String) (p : CbP) : CbParam :=
+def cb_param_at (name : String) (name_at : CbSpan) : CbParam :=
     let q : CbParam := { pat := CbPat.cb_pat_ident name, default := Option.none,
-        rest := false, span := cb_tok_span_here p } in q
+        rest := false, span := name_at } in q
 
 #[terminating]
 def cb_params_after (acc : List CbParam) (p : CbP) : ParamsStep :=
