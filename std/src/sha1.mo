@@ -103,7 +103,7 @@ def Sha1.process_blocks (s : Sha1State) (padded : List U8) : Sha1State :=
         cons b rest => Sha1.process_block_step s (List.cons b rest),
     }
 
-#[terminating]
+#[partial]
 def Sha1.process_block_step (s : Sha1State) (block : List U8) : Sha1State :=
     let src := block in
     Sha1.process_blocks (Sha1.compress_block s (Sha256.take_n 64 src))

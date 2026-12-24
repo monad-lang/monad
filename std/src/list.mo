@@ -247,7 +247,7 @@ def List.dedup_by_go [Clone A] {A : Type} (eq : Shared (A -> A -> Bool)) (xs : L
 /// The comparator arrives as a VIEW and is CALLED (`View.call2`), which reads
 /// the closure without extracting it — so a function type needs no `Copy` and
 /// the view is never duplicated.
-#[terminating]
+#[partial]
 def List.dedup_one [Clone A] {A : Type} (eq : Shared (A -> A -> Bool)) (a : A) (tail : List A)
     (seen : List A) : List A :=
     let src := a in
@@ -256,7 +256,7 @@ def List.dedup_one [Clone A] {A : Type} (eq : Shared (A -> A -> Bool)) (a : A) (
     List.dedup_decide eq dup tail sh src
 
 /// The branch of `dedup_one`; `dup` is already decided and `src` is the owner.
-#[terminating]
+#[partial]
 def List.dedup_decide [Clone A] {A : Type} (eq : Shared (A -> A -> Bool)) (dup : Bool)
     (tail : List A) (seen : List A) (src : A) : List A :=
     if dup

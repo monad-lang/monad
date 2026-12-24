@@ -339,14 +339,14 @@ def IO.read_chunk_got (s : FdStream) (acc_rev : List ByteBuf) (r : Result Stream
 
 /// Probe the length, then hand the owner to the branch helper. `src` is a
 /// parameter, so the `let` alias in the caller is its LAST read of `buf`.
-#[terminating]
+#[partial]
 def IO.read_chunk_probe (s : FdStream) (acc_rev : List ByteBuf) (src : ByteBuf)
     : IO (Result StreamError (List ByteBuf)) :=
     IO.read_chunk_branch s acc_rev (ByteBuf.length src == 0) src
 
 /// The branch taken after the length probe. `buf` is a PARAMETER here, so the
 /// two arms are its two possible fates and neither reads it twice.
-#[terminating]
+#[partial]
 def IO.read_chunk_branch (s : FdStream) (acc_rev : List ByteBuf) (empty : Bool)
     (buf : ByteBuf) : IO (Result StreamError (List ByteBuf)) :=
     if empty

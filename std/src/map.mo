@@ -203,7 +203,7 @@ def BTreeMap.to_list_asc (m : BTreeMap K V) (acc : List (Pair K V)) : List (Pair
 /// Written as a direct `match` rather than `with_node`: `with_node`'s
 /// default argument is evaluated on every call, which would build the leaf
 /// node (and move the key/value) even when the tree is not empty.
-#[terminating]
+#[partial]
 def BTreeMap.insert_loop [BOrd K, Copy K] {K V : Type} (key : K) (val : V) (m : BTreeMap K V) : BTreeMap K V :=
     // `BOrd.lt` is called, not passed: a comparator held as a closure parameter
     // cannot be used at two levels (a function type has no `Copy`). Calling the
@@ -238,7 +238,7 @@ def BTreeMap.insert_loop [BOrd K, Copy K] {K V : Type} (key : K) (val : V) (m : 
     }
 
 /// Recursive lookup helper.
-#[terminating]
+#[partial]
 def BTreeMap.lookup_loop [BOrd K, Copy K] {K V : Type} (key : K) (m : BTreeMap K V) : Option V :=
     match m {
         BTreeMap.empty => Option.none,
@@ -595,7 +595,7 @@ def HashMap.delete_bucket [BOrd K, Copy K] {K V : Type} (k_del : K)
 /// `[Copy K]` licenses repeated reads of a parameter and NOT of a binder: a
 /// `match { k }` binder read twice is two uses of a linear value even when its
 /// type is `Copy`.
-#[terminating]
+#[partial]
 def HashMap.bucket_step [BOrd K, Copy K] {K V : Type} (key : K) (val : V) (k : K) (v : V)
     (rest : List (Pair K V)) : List (Pair K V) :=
     if Bool.not (BOrd.lt key k) && Bool.not (BOrd.gt key k)
@@ -657,7 +657,7 @@ pub def HashMap.bucket_insert_str {V : Type} (key : String) (val : V) (bucket : 
 
 /// Look up a key in a single bucket.
 /// One lookup step; see `bucket_step` for why the entry is a parameter.
-#[terminating]
+#[partial]
 def HashMap.lookup_step [BOrd K, Copy K] {K V : Type} (key : K) (k : K) (v : V)
     (rest : List (Pair K V)) : Option V :=
     if Bool.not (BOrd.lt key k) && Bool.not (BOrd.gt key k)
@@ -675,7 +675,7 @@ pub def HashMap.bucket_lookup [BOrd K, Copy K] {K V : Type} (key : K)
     }
 
 /// One delete step; see `bucket_step` for why the entry is a parameter.
-#[terminating]
+#[partial]
 def HashMap.delete_step [BOrd K, Copy K] {K V : Type} (key : K) (k : K) (v : V)
     (rest : List (Pair K V)) : List (Pair K V) :=
     if Bool.not (BOrd.lt key k) && Bool.not (BOrd.gt key k)

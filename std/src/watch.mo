@@ -458,7 +458,7 @@ pub def Watch.close (w : Watch) : IO Unit :=
 /// adding the two IS the OR): the walker watches directories, and a path that
 /// is not one (a file root, or a directory deleted between the event and this
 /// call) fails at `Watch.add` instead of half-watching a file.
-#[terminating]
+#[partial]
 def Watch.walk (stream : FdStream) (dir : Path) (ignored : List String)
     : IO (Result StreamError (List (Pair I64 Path))) := do {
     let added <- Watch.add (stream) dir (Watch.changes + Watch.only_dir);
@@ -468,7 +468,7 @@ def Watch.walk (stream : FdStream) (dir : Path) (ignored : List String)
     }
 }
 
-#[terminating]
+#[partial]
 def Watch.walk_added (stream : FdStream) (dir : Path) (ignored : List String) (handle : I64)
     : IO (Result StreamError (List (Pair I64 Path))) := do {
     let entries <- IO.list_dir dir;
@@ -485,7 +485,7 @@ def Watch.walk_entries (stream : FdStream) (ignored : List String) (entries : Li
         List.cons p rest => Watch.walk_entry stream ignored p rest acc
     }
 
-#[terminating]
+#[partial]
 def Watch.walk_entry (stream : FdStream) (ignored : List String) (p : Path)
     (rest : List Path) (acc : List (Pair I64 Path))
     : IO (Result StreamError (List (Pair I64 Path))) := do {
@@ -498,7 +498,7 @@ def Watch.walk_entry (stream : FdStream) (ignored : List String) (p : Path)
     }
 }
 
-#[terminating]
+#[partial]
 def Watch.walk_entry_got (stream : FdStream) (ignored : List String) (ignored_next : List String)
     (p : Path) (rest : List Path) (acc : List (Pair I64 Path)) (is_dir : Bool)
     : IO (Result StreamError (List (Pair I64 Path))) :=
@@ -509,7 +509,7 @@ def Watch.walk_entry_got (stream : FdStream) (ignored : List String) (ignored_ne
         else Watch.walk_sub stream ignored_next p rest acc
     else Watch.walk_entries stream ignored_next rest acc
 
-#[terminating]
+#[partial]
 def Watch.walk_sub (stream : FdStream) (ignored : List String) (p : Path)
     (rest : List Path) (acc : List (Pair I64 Path))
     : IO (Result StreamError (List (Pair I64 Path))) := do {
@@ -520,7 +520,7 @@ def Watch.walk_sub (stream : FdStream) (ignored : List String) (p : Path)
     }
 }
 
-#[terminating]
+#[partial]
 def Watch.walk_sub_go (stream : FdStream) (here : List String) (next : List String)
     (p : Path) (rest : List Path) (acc : List (Pair I64 Path))
     : IO (Result StreamError (List (Pair I64 Path))) := do {
@@ -620,7 +620,7 @@ def Watch.drain_started (stream : FdStream) (root : Path) (ignored : List String
     }
 }
 
-#[terminating]
+#[partial]
 def Watch.drain_events (stream : FdStream) (timeout_ms : I64) (quiet_ms : I64)
     (reads : I64) (acc : List WatchEvent)
     : IO (Result StreamError (List WatchEvent)) := do {
@@ -632,7 +632,7 @@ def Watch.drain_events (stream : FdStream) (timeout_ms : I64) (quiet_ms : I64)
     }
 }
 
-#[terminating]
+#[partial]
 def Watch.drain_events_got (stream : FdStream) (timeout_ms : I64) (quiet_ms : I64)
     (reads : I64) (evs : List WatchEvent) (acc : List WatchEvent)
     : IO (Result StreamError (List WatchEvent)) :=
@@ -714,7 +714,7 @@ def Watch.is_new_dir (e : WatchEvent) : Bool :=
 
 /// Add a watch (and walk) for every directory the batch reports created or
 /// moved in, so a new subdirectory is watched from its creation.
-#[terminating]
+#[partial]
 def Watch.watch_new_dirs (stream : FdStream) (ignored : List String)
     (dirs : Ref (List (Pair I64 Path))) (root : Path) (evs : List WatchEvent)
     : IO (Result StreamError Unit) :=
@@ -733,7 +733,7 @@ def Watch.watch_new_dirs (stream : FdStream) (ignored : List String)
             }
     }
 
-#[terminating]
+#[partial]
 def Watch.watch_new_dir (stream : FdStream) (ignored : List String)
     (dirs : Ref (List (Pair I64 Path))) (root : Path) (e : WatchEvent) (rest : List WatchEvent)
     : IO (Result StreamError Unit) := do {
@@ -750,7 +750,7 @@ def Watch.watch_new_dir (stream : FdStream) (ignored : List String)
     }
 }
 
-#[terminating]
+#[partial]
 def Watch.watch_new_dir_added (stream : FdStream) (ignored : List String)
     (dirs : Ref (List (Pair I64 Path))) (root : Path) (rest : List WatchEvent)
     (more : List (Pair I64 Path)) (current : List (Pair I64 Path))
@@ -777,7 +777,7 @@ def Watch.wd_in (dirs : List (Pair I64 Path)) (handle : I64) : Bool :=
 /// directory renamed within the tree yields the same handle under a new path:
 /// the entry has to be replaced, not appended, or `Watch.dir_of` could resolve
 /// events to the old name.
-#[terminating]
+#[partial]
 def Watch.reap_replaced (current : List (Pair I64 Path)) (fresh : List (Pair I64 Path))
     : List (Pair I64 Path) :=
     // `fresh` is consulted for each entry and carried down: one owner per use.
@@ -802,7 +802,7 @@ def Watch.reap_replaced_with (current : List (Pair I64 Path)) (fresh : List (Pai
 
 /// Resolve each event's path (overflow pseudo-events are dropped; they are the
 /// batch's `overflow`).
-#[terminating]
+#[partial]
 def Watch.resolve (root : Path) (dirs : List (Pair I64 Path)) (evs : List WatchEvent)
     : List (Pair WatchEvent Path) :=
     // `dirs` is read for every event and also carried into the recursion, so the
@@ -824,7 +824,7 @@ def Watch.resolve (root : Path) (dirs : List (Pair I64 Path)) (evs : List WatchE
 /// Drop descriptors the kernel retired -- `IN_IGNORED`, or the directory
 /// itself moved/vanished -- so the map does not grow stale and a later reused
 /// descriptor cannot resolve to the wrong path.
-#[terminating]
+#[partial]
 def Watch.reap_dead (dirs : List (Pair I64 Path)) (evs : List WatchEvent)
     : List (Pair I64 Path) :=
     // `evs` is consulted for each directory and also carried down, so each step

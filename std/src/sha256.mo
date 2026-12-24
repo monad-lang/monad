@@ -287,7 +287,7 @@ def Sha256.process_blocks (s : Sha256State) (padded : List U8) : Sha256State :=
 /// Rebuild the consed list from its parts -- see `process_blocks`.
 def Sha256.rebuild (b : U8) (rest : List U8) : List U8 := List.cons b rest
 
-#[terminating]
+#[partial]
 def Sha256.process_block_step (s : Sha256State) (block : List U8) : Sha256State :=
     // `block` is sliced twice (take 64, drop 64); the alias makes the second
     // read a read of a local rather than a second read of the parameter.

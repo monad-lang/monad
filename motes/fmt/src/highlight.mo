@@ -101,7 +101,7 @@ def next_state (st : State) (tag : I64) (text : String) : State :=
     { after_def := is_def, in_attr := (st.in_attr || opens_attr) && Bool.not closes_attr }
 
 /// The number of leading whitespace bytes, scanning the suffix (O(gap)).
-#[terminating]
+#[partial]
 def space_len (s : String) (n : I64) : I64 :=
     match String.get s 0 {
         Option.some b => if is_space_byte b then space_len (String.drop 1 s) (n + 1) else n,
@@ -124,14 +124,14 @@ def spans_loop (st : State) (rest : String) (tokens : List Token) (acc : List Sp
     }
 
 // Part of the `spans_loop` cycle; `more` shrinks on every turn.
-#[terminating]
+#[partial]
 def token_spans (st : State) (rest : String) (t : Token) (more : List Token) (acc : List Span) : List Span :=
     match t {
         { kind, text, .. } => text_spans st rest (Lex.kind_tag kind) text more acc,
     }
 
 // Mutual recursion with `spans_loop` on the strictly shorter `more`.
-#[terminating]
+#[partial]
 def text_spans (st : State) (rest : String) (tag : I64) (text : String) (more : List Token) (acc : List Span) : List Span :=
     let gap : I64 := space_len rest 0 in
     let span : Span := { cls := token_class st tag text, text := text } in

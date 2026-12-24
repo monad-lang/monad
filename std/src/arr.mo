@@ -125,10 +125,10 @@ pub def Arr.free {n : Nat} {E : Type} (a : Arr n E) : Unit :=
         Arr.arr_nil => Unit.unit,
     }
 
-#[terminating]
+#[partial]
 def Arr.free_cell {n : Nat} {E : Type} (c : Cell E) (rest : Arr n E) : Unit :=
     Arr.free_rest (Cell.free c) rest
 
-#[terminating]
+#[partial]
 def Arr.free_rest {n : Nat} {E : Type} (ignored : Unit) (rest : Arr n E) : Unit :=
     Arr.free rest
