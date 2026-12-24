@@ -3261,6 +3261,40 @@ pub fn type_check_module_decls_new_inner(
   // the surface `Decl::Type` data, no dependency on `register_inductive`'s
   // internal `StructFields` bookkeeping.
   if let Some(program) = core_out.as_deref_mut() {
+    // EVERY loaded module first, then the captured ones below override with
+    // their own (unchecked -> checked, but the same names/tags).
+    //
+    // `loaded` is where an IMPORTED module's types live: `init::copy` is in
+    // the default module set, so a captured def that projects a `Copy`
+    // dictionary (`Copy.copy x`, lowered as the instance's own single-
+    // constructor `Con`) needs `Copy` in `program.inductives` or lowering
+    // stops with `UnknownInductive(ModulePath([Copy]))`. Seeding only from
+    // `flat_expanded` covered this file's OWN declarations and nothing else,
+    // which is why a `Copy.copy` in a user def lowered (the class is reached
+    // through `use init {*}`, whose decls ARE captured for `'prelude`) while
+    // the same call in `init/src/prelude.mo` itself did not.
+    for module in loaded.modules() {
+      for ind in module.inductives() {
+        let struct_field_names = match ind.constructors().as_slice() {
+          [only] => Some(only.params.iter().map(|p| p.name.clone()).collect()),
+          _ => None,
+        };
+        program.inductives.insert(
+          ind.name().clone(),
+          CoreInductiveInfo {
+            constructors: ind
+              .constructors()
+              .iter()
+              .map(|c| CoreConstructorInfo {
+                name: c.name().last().clone(),
+                arity: c.params.len() as u32,
+              })
+              .collect(),
+            struct_field_names,
+          },
+        );
+      }
+    }
     for decl in &flat_expanded {
       if let Decl::Type(ind) = &**decl {
         // A single-constructor ("struct-shaped") inductive's sole
