@@ -1006,20 +1006,39 @@ def nat_of_big (b : BigNat) : Nat :=
         //     because it is cheaper;
         //   - it is a DOUBLING. A first attempt used `succ (succ n)` as
         //     "double", which adds two, and answered 5 for `Nat.add 3 4`.
-        Pair.pair quot rem =>
-            match Copy.copy quot {
-                // The duplicate is read twice: once for the emptiness
-                // test, once for the recursive halving. `BigNat`'s `Copy`
-                // instance is what makes that legal (a `List U64` binder
-                // alone is affine).
-                Pair.pair q1 q2 =>
-                    let odd := Bool.not (BigNat.is_zero rem) in
-                    if BigNat.is_zero q1
-                    then (if odd then Nat.succ Nat.zero else Nat.zero)
-                    else
-                        let d := nat_double (nat_of_big q2) in
-                        if odd then Nat.succ d else d,
-            },
+        Pair.pair quot rem => nat_of_big_step quot rem,
+    }
+
+/// The `Pair` arm of `nat_of_big`, extracted into its own def.
+///
+/// This is not cosmetic indirection: `quot` is read TWICE below (once for the
+/// emptiness test, once for the recursive halving), and a `BigNat` is a
+/// `List U64`, so the affine rule allows that only through an explicit
+/// duplicate. `Copy.copy` on a MATCH BINDER does not license those two reads,
+/// but `Copy.copy` on a PARAMETER does -- the split the view migration records
+/// as its first rule (`plans/type-system/view-migration-state.md`). Handing
+/// `quot` to a def makes it a parameter, which is the whole point of this
+/// function existing.
+///
+/// It also keeps the reference checker's dictionary resolution honest: an
+/// instance-method call whose receiver comes straight from a constructor
+/// pattern is not rewritten to the instance in the Rust host, so a term like
+/// `match Copy.copy quot { ... }` reached lowering with a bare `Copy` atom and
+/// failed to lower at all (`lower_program: UnknownInductive(Copy)`). Taking
+/// `quot` as a parameter makes the same call resolve, in both compilers.
+#[partial]
+def nat_of_big_step (quot : BigNat) (rem : BigNat) : Nat :=
+    match Copy.copy quot {
+        // The duplicate is read twice: once for the emptiness test, once
+        // for the recursive halving. `BigNat`'s `Copy` instance is what
+        // makes that legal (a `List U64` alone is affine).
+        Pair.pair q1 q2 =>
+            let odd := Bool.not (BigNat.is_zero rem) in
+            if BigNat.is_zero q1
+            then (if odd then Nat.succ Nat.zero else Nat.zero)
+            else
+                let d := nat_double (nat_of_big q2) in
+                if odd then Nat.succ d else d,
     }
 
 /// Peano `2 * n` by structural descent. Written out rather than as

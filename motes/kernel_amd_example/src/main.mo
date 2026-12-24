@@ -47,7 +47,7 @@ def saxpy (dst : Buf F32) (x : Buf F32) (y : Buf F32)
     IO.pure dst
 }
 
-#[terminating]
+#[partial]
 def saxpy_loop (dst : Buf F32) (x : Shared (Buf F32)) (y : Shared (Buf F32))
     (i : I64) (n : I64) (a : F32) : IO (Buf F32) :=
     if I64.lt i n
@@ -74,7 +74,7 @@ def matmul (a : Buf F32) (b : Buf F32) (c : Buf F32)
 // call) and thread the destination as an OWNED `Buf F32` returned through
 // each walk -- the affine rule's shape under the current `init` API.
 
-#[terminating]
+#[partial]
 def matmul_i (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
     (i : I64) (m : I64) (n : I64) (kdim : I64) : IO (Buf F32) :=
     if I64.lt i m
@@ -84,7 +84,7 @@ def matmul_i (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
     }
     else IO.pure c
 
-#[terminating]
+#[partial]
 def matmul_j (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
     (i : I64) (j : I64) (n : I64) (kdim : I64) : IO (Buf F32) :=
     if I64.lt j n
@@ -94,7 +94,7 @@ def matmul_j (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
     }
     else IO.pure c
 
-#[terminating]
+#[partial]
 def matmul_k (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
     (i : I64) (j : I64) (p : I64) (n : I64) (kdim : I64) : IO (Buf F32) :=
     if I64.lt p kdim
@@ -117,7 +117,7 @@ def matmul_k (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
 /// read every step AND handed to the recursion, so it is bound once through
 /// a bare alias (`let x2 := x`), which the affine rule exempts from the
 /// multi-read count.
-#[terminating]
+#[partial]
 def ref_saxpy (dst : Buf F32) (x : Buf F32) (y : Buf F32)
     (i : I64) (n : I64) (a : F32) : Buf F32 :=
     let x2 := x in
@@ -129,21 +129,21 @@ def ref_saxpy (dst : Buf F32) (x : Buf F32) (y : Buf F32)
         x2 y2 (i + 1) n a
     else dst
 
-#[terminating]
+#[partial]
 def ref_matmul (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
     (i : I64) (m : I64) (n : I64) (kdim : I64) : Buf F32 :=
     if I64.lt i m
     then ref_matmul a b (ref_matmul_row a b c i 0 n kdim) (i + 1) m n kdim
     else c
 
-#[terminating]
+#[partial]
 def ref_matmul_row (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
     (i : I64) (j : I64) (n : I64) (kdim : I64) : Buf F32 :=
     if I64.lt j n
     then ref_matmul_row a b (ref_matmul_cell a b c i j 0 n kdim) i (j + 1) n kdim
     else c
 
-#[terminating]
+#[partial]
 def ref_matmul_cell (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
     (i : I64) (j : I64) (p : I64) (n : I64) (kdim : I64) : Buf F32 :=
     if I64.lt p kdim
@@ -161,13 +161,13 @@ def ref_matmul_cell (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
 // ─── inputs and comparison ───────────────────────────────────────────
 
 /// `[i, i+1, ..., n-1]` as `F32`.
-#[terminating]
+#[partial]
 def index_list (n : I64) (i : I64) : List F32 :=
     if I64.lt i n
     then List.cons (F64.to_f32 (I64.to_f64 i)) (index_list n (i + 1))
     else List.empty
 
-#[terminating]
+#[partial]
 def repeat_f32 (n : I64) (v : F32) : List F32 :=
     if I64.lt 0 n then List.cons v (repeat_f32 (n - 1) v) else List.empty
 
@@ -179,7 +179,7 @@ def abs_f64 (x : F64) : F64 := if F64.gt 0.0 x then 0.0 - x else x
 def close_enough (a b : F32) : Bool :=
     F64.gt 0.001 (abs_f64 (F32.to_f64 a - F32.to_f64 b))
 
-#[terminating]
+#[partial]
 def same_buffer (a : Buf F32) (b : Buf F32) (i : I64) (n : I64) : IO Bool :=
     // Bare aliases: each buffer is read for the comparison AND handed to the
     // recursion, and a bare `let a2 := a` is exempt from the multi-read count.

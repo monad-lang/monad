@@ -164,6 +164,13 @@ def BTreeMap.fold (f : A -> K -> V -> A) (init : A) (m : BTreeMap K V) : A :=
     // list recurses ONE way, so one carry of `f` per step is exactly its budget.
     BTreeMap.fold_pairs f init (BTreeMap.to_list m)
 
+/// `#[terminating pairs]`: the recursion descends `pairs`, but position 1 is
+/// `f init k v` -- a COMPUTED accumulator, not `init` itself and not a subterm
+/// of it. The size-change rule stops at the first position that is not
+/// unchanged, so it refuses this call; the measure names the position that
+/// really does shrink, which is what makes it a checked claim rather than an
+/// assertion.
+#[terminating pairs]
 def BTreeMap.fold_pairs (f : A -> K -> V -> A) (init : A)
     (pairs : List (Pair K V)) : A :=
     match pairs {

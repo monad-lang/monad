@@ -32,9 +32,16 @@ def saxpy (dst : Buf F32) (x : Buf F32) (y : Buf F32)
     IO.pure dst
 }
 
-/// The permitted loop shape: a `#[terminating]` self-recursive def whose
-/// recursive call passes `i + 1` and its other parameters unchanged.
-#[terminating]
+/// The permitted loop shape: a self-recursive def whose recursive call passes
+/// `i + 1` and its other parameters unchanged.
+///
+/// `#[partial]`, not `#[terminating]`: the recursion descends an `I64` index
+/// toward a parameter bound. That is well-founded, but it is not a structural
+/// subterm, so no measure the checker can read states it (`#[terminating i]`
+/// would be a claim the walk refuses). `#[partial]` is the honest
+/// classification for an index walk, and it is what the rest of the corpus uses
+/// for the same shape.
+#[partial]
 def saxpy_loop (dst : Buf F32) (x : Shared (Buf F32)) (y : Shared (Buf F32))
     (i : I64) (n : I64) (a : F32) : IO (Buf F32) :=
     if I64.lt i n
@@ -55,7 +62,7 @@ def print_list (xs : List F32) : IO Unit := match xs {
 }
 
 /// `n` copies of `v`, for building the example's inputs.
-#[terminating]
+#[partial]
 def repeat_f32 (n : I64) (v : F32) : List F32 :=
     if I64.lt 0 n then List.cons v (repeat_f32 (n - 1) v) else List.empty
 
@@ -75,7 +82,7 @@ def matmul (a : Buf F32) (b : Buf F32) (c : Buf F32)
     IO.pure c
 }
 
-#[terminating]
+#[partial]
 def matmul_i (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
     (i : I64) (m : I64) (n : I64) (kdim : I64) : IO (Buf F32) :=
     if I64.lt i m
@@ -85,7 +92,7 @@ def matmul_i (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
     }
     else IO.pure c
 
-#[terminating]
+#[partial]
 def matmul_j (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
     (i : I64) (j : I64) (n : I64) (kdim : I64) : IO (Buf F32) :=
     if I64.lt j n
@@ -95,7 +102,7 @@ def matmul_j (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
     }
     else IO.pure c
 
-#[terminating]
+#[partial]
 def matmul_k (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
     (i : I64) (j : I64) (p : I64) (n : I64) (kdim : I64) : IO (Buf F32) :=
     if I64.lt p kdim
