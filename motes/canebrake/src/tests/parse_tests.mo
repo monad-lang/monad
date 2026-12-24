@@ -326,9 +326,29 @@ def test_a_class_is_refused : Bool :=
 def test_a_module_is_refused : Bool :=
     is_unsupported "import x from 'y';" && is_unsupported "export var x = 1;"
 
+/// Optional chaining landed with Phase 2b: all three `?.` forms parse, the
+/// chain continues through plain suffixes, and the spec's early errors hold --
+/// an optional chain is neither an assignment nor an update target.
 #[test]
-def test_optional_chaining_is_refused : Bool :=
-    is_unsupported "a?.b;"
+def test_optional_chaining_parses : Bool :=
+    Bool.and (I64.beq (code_of "a?.b;") 0i64)
+        (Bool.and (I64.beq (code_of "a?.[k];") 0i64)
+            (Bool.and (I64.beq (code_of "a?.();") 0i64)
+                (Bool.and (I64.beq (code_of "a?.b.c(d)?.e;") 0i64)
+                    (I64.beq (code_of "a?.b.c;") 0i64))))
+
+#[test]
+def test_an_optional_chain_is_not_an_assignment_or_update_target : Bool :=
+    Bool.and (I64.beq (code_of "a?.b = 1;") 3i64)
+        (Bool.and (I64.beq (code_of "a?.b++;") 3i64)
+            (I64.beq (code_of "a?.[k] = 1;") 3i64))
+
+/// A digit after `?.` is the conditional form (`a?.3:0` is `a ? .3 : 0`),
+/// which needs backtracking this descent parser does not do; it is a
+/// positioned parse error rather than a misparse.
+#[test]
+def test_optional_chaining_before_a_digit_is_a_positioned_error : Bool :=
+    I64.beq (code_of "a?.3:0;") 3i64
 
 /// `for` landed with Phase 2b, so this is no longer a refusal: the classic head, the
 /// empty head, and both iterator forms all parse. The forms that are STILL refused are

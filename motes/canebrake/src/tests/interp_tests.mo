@@ -707,6 +707,56 @@ def tmpl_tagged_call : Bool :=
 def tmpl_tagged_across_a_newline : Bool :=
     String.beq (val "function t(s) { return s[0]; } var r = t\n`xy`; r") "xy"
 
+// ─── optional chaining (Phase 2b) ───
+
+/// `?.` answers undefined for a nullish receiver instead of throwing, and
+/// reads normally otherwise. The control case -- the same read WITHOUT `?.`
+/// -- still throws, which is what makes the first assertion mean something.
+#[test]
+def opt_member_short_circuits : Bool :=
+    Bool.and (String.beq (val "var a = null; a?.b") "undefined")
+        (Bool.and (String.beq (val "var a = {b: 1}; a?.b") "1")
+            (String.beq (val "var a = null; a.b") "threw: TypeError"))
+
+/// The short-circuit propagates outward through the rest of the SAME chain:
+/// `a?.b.c` never reads `.c` of undefined, and `a?.b()` never calls.
+#[test]
+def opt_short_circuit_propagates : Bool :=
+    Bool.and (String.beq (val "var a = null; a?.b.c") "undefined")
+        (Bool.and (String.beq (val "var a = null; a?.b.c.d") "undefined")
+            (String.beq (val "var a = null; a?.b()") "undefined"))
+
+/// The call's own `?.` short-circuits on a nullish callee or method. The
+/// contrast case is load-bearing: `o?.m()` with a non-nullish `o` reads the
+/// member and then calls undefined, which THROWS -- the `?.` there is on the
+/// member, not the call -- while `o?.m?.()` short-circuits at the call.
+#[test]
+def opt_call_short_circuits : Bool :=
+    Bool.and (String.beq (val "var f = null; f?.()") "undefined")
+        (Bool.and (String.beq (val "var o = {m: null}; o.m?.()") "undefined")
+            (Bool.and (String.beq (val "var o = {}; o?.m()") "threw: TypeError")
+                (String.beq (val "var o = {}; o?.m?.()") "undefined")))
+
+/// A short-circuited chain evaluates NEITHER the key nor the arguments --
+/// the side effect counter stays at zero, which is the observable difference
+/// from evaluating them and discarding the result.
+#[test]
+def opt_short_circuit_skips_evaluation : Bool :=
+    Bool.and (String.beq (val "var n = 0; function g() { n = n + 1; return 1; } var a = null; a?.[g()]; n") "0")
+        (String.beq (val "var n = 0; function g() { n = n + 1; return 1; } var a = null; a?.b(g()); n") "0")
+
+/// Parentheses END the chain: `(a?.b)()` evaluates the group (short-circuit
+/// discarded) and then calls undefined, which throws -- the spec's rule, and
+/// the reason the flag is threaded rather than inferred from the value.
+#[test]
+def opt_parentheses_end_the_chain : Bool :=
+    String.beq (val "var a = null; (a?.b)()") "threw: TypeError"
+
+/// `delete` through a short-circuited chain answers true.
+#[test]
+def opt_delete_short_circuits_to_true : Bool :=
+    String.beq (val "var a = null; delete a?.b ? 1 : 2") "1"
+
 // ─── prototypes and the realm ───
 
 #[test]

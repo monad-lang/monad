@@ -506,8 +506,10 @@ def cb_eval_node (r : CbRun) (env : I64) (n : CbExprNode) (span : CbSpan) : CbVa
         CbExprNode.ex_cond c t f => cb_eval_cond r env c t f,
         CbExprNode.ex_assign op target value => cb_eval_assign r env op target value span,
         CbExprNode.ex_seq items => cb_eval_seq r env items,
-        CbExprNode.ex_member obj key computed => cb_eval_member r env obj key computed span,
-        CbExprNode.ex_call callee args => cb_eval_call r env callee args span,
+        CbExprNode.ex_member obj key computed optional =>
+            cb_chain_value (cb_eval_member_chain r env obj key computed optional span),
+        CbExprNode.ex_call callee args optional =>
+            cb_chain_value (cb_eval_call_chain r env callee args optional span),
         CbExprNode.ex_function name params body => cb_eval_function r env name params body,
         CbExprNode.ex_arrow params expr_body block_body =>
             cb_eval_arrow r env params expr_body block_body,
@@ -918,20 +920,55 @@ def cb_eval_bitnot (r : CbRun) (env : I64) (operand : CbExpr) : CbValue :=
 /// strict code and a `false` here.
 #[partial]
 def cb_eval_delete (r : CbRun) (env : I64) (operand : CbExpr) (span : CbSpan) : CbValue :=
-    match CbExpr.node operand {
-        CbExprNode.ex_member obj key computed => cb_delete_member r env obj key computed span,
+    let n := CbExpr.node operand in
+    match n {
+        CbExprNode.ex_member obj key computed optional =>
+            cb_delete_member r env obj key computed optional span,
         _ => CbValue.cb_value (cb_bool_of false) r,
     }
 
+/// `delete a?.b` short-circuits to `true` when the chain does -- the spec's
+/// rule that deleting through a short-circuited optional chain succeeds --
+/// so the receiver is chain-evaluated here rather than plainly evaluated.
 #[partial]
 def cb_delete_member (r : CbRun) (env : I64) (obj : CbExpr) (key : CbExpr) (computed : Bool)
-    (span : CbSpan) : CbValue :=
+    (optional : Bool) (span : CbSpan) : CbValue :=
     let _s : CbSpan := span in
-    match cb_eval_expr r env obj {
-        CbValue.cb_value ov r1 => cb_delete_key r1 env ov key computed,
-        CbValue.cb_throw e r1 => CbValue.cb_throw e r1,
-        CbValue.cb_halt r1 => CbValue.cb_halt r1,
-        CbValue.cb_broken err r1 => CbValue.cb_broken err r1,
+    let c := cb_eval_chain r env obj in
+    cb_delete_member_of r env c key computed optional
+
+#[partial]
+def cb_delete_member_of (r : CbRun) (env : I64) (c : CbChain) (key : CbExpr) (computed : Bool)
+    (optional : Bool) : CbValue :=
+    match c {
+        CbChain.cb_chain ov broken => cb_delete_member_step r env ov broken key computed optional,
+    }
+
+#[partial]
+def cb_delete_member_step (r : CbRun) (env : I64) (ov : CbValue) (broken : Bool) (key : CbExpr)
+    (computed : Bool) (optional : Bool) : CbValue :=
+    if broken then cb_delete_broken ov
+    else cb_delete_member_recv r env ov key computed optional
+
+/// A short-circuited delete answers TRUE -- the spec's rule for
+/// `delete a?.b` when `a` is nullish -- carrying the run the chain threaded so
+/// earlier store updates are not lost.
+def cb_delete_broken (v : CbValue) : CbValue :=
+    match v {
+        CbValue.cb_value _ r => CbValue.cb_value (cb_bool_of true) r,
+        CbValue.cb_throw e r => CbValue.cb_throw e r,
+        CbValue.cb_halt r => CbValue.cb_halt r,
+        CbValue.cb_broken err r => CbValue.cb_broken err r,
+    }
+
+#[partial]
+def cb_delete_member_recv (r : CbRun) (env : I64) (ov : CbValue) (key : CbExpr) (computed : Bool)
+    (optional : Bool) : CbValue :=
+    match ov {
+        CbValue.cb_value v r1 =>
+            if Bool.and optional (CbVal.is_nullish v) then CbValue.cb_value (cb_bool_of true) r1
+            else cb_delete_key r1 env v key computed,
+        _ => ov,
     }
 
 /// `delete o.name` / `delete o[k]`. The `computed` flag decides, as in
@@ -985,7 +1022,10 @@ def cb_eval_update (r : CbRun) (env : I64) (op : CbUpdateOp) (prefix : Bool) (ta
     (span : CbSpan) : CbValue :=
     match CbExpr.node target {
         CbExprNode.ex_ident name => cb_update_name r env op prefix name,
-        CbExprNode.ex_member obj key computed => cb_update_member r env op prefix obj key computed span,
+        // The parser rejects an optional chain as an update target, so the
+        // flag is unreachable here; it is bound to keep the match total.
+        CbExprNode.ex_member obj key computed _ =>
+            cb_update_member r env op prefix obj key computed span,
         _ => cb_broken_at r span "`++` on something that is not a reference",
     }
 
@@ -1425,18 +1465,189 @@ def cb_eval_seq_step (r : CbRun) (env : I64) (e : CbExpr) (rest : List CbExpr) :
 
 // ─── member access ───
 
-/// `a.b` / `a[b]`: a read through an object, or a `TypeError` for `null`/`undefined`.
-///
-/// The receiver and the key are evaluated exactly ONCE, by `cb_eval_member_parts`,
-/// because an assignment and an update both need the same reference.
+// ─── optional chaining: the short-circuit flag ───
+
+/// The answer to evaluating a chain RECEIVER: the value, and whether an
+/// earlier `?.` in the SAME chain already short-circuited it. Only member and
+/// call nodes propagate the flag; anything else -- a parenthesised group
+/// included, because the spec ends a chain at parentheses -- answers false.
+/// A throw, halt or engine break is never a short-circuit: it propagates as
+/// itself with the flag false.
+pub type CbChain {
+    cb_chain (v : CbValue) (broken : Bool),
+}
+
+/// The value a chain answer carries, discarding the flag. This is the arm a
+/// NON-chain position uses -- a statement expression, an argument, a binary
+/// operand -- where the chain has ended and `undefined` is simply the value.
+def cb_chain_value (c : CbChain) : CbValue :=
+    match c {
+        CbChain.cb_chain v _ => v,
+    }
+
+/// Evaluate an expression as a chain receiver: member and call nodes keep
+/// the flag, everything else is an ordinary evaluation with no short-circuit.
 #[partial]
-def cb_eval_member (r : CbRun) (env : I64) (obj : CbExpr) (key : CbExpr) (computed : Bool)
-    (span : CbSpan) : CbValue :=
-    match cb_eval_member_parts r env obj key computed span {
-        CbValue.cb_value ov r1 => cb_member_read r1 env ov key computed,
-        CbValue.cb_throw e r1 => CbValue.cb_throw e r1,
-        CbValue.cb_halt r1 => CbValue.cb_halt r1,
-        CbValue.cb_broken err r1 => CbValue.cb_broken err r1,
+def cb_eval_chain (r : CbRun) (env : I64) (e : CbExpr) : CbChain :=
+    let n := CbExpr.node e in
+    match n {
+        CbExprNode.ex_member obj key computed optional =>
+            cb_eval_member_chain r env obj key computed optional (CbExpr.span e),
+        CbExprNode.ex_call callee args optional =>
+            cb_eval_call_chain r env callee args optional (CbExpr.span e),
+        _ => CbChain.cb_chain (cb_eval_expr r env e) false,
+    }
+
+/// `undefined` carrying the run a broken chain already threaded, so store
+/// updates made before the short-circuit are not lost.
+def cb_chain_undefined (v : CbValue) : CbValue :=
+    match v {
+        CbValue.cb_value _ r => CbValue.cb_value CbVal.cb_undefined r,
+        CbValue.cb_throw e r => CbValue.cb_throw e r,
+        CbValue.cb_halt r => CbValue.cb_halt r,
+        CbValue.cb_broken err r => CbValue.cb_broken err r,
+    }
+
+/// `a.b` / `a[b]` / `a?.b` / `a?.[k]` as a chain step. The receiver is
+/// chain-evaluated, so a short-circuit inside it propagates outward without
+/// evaluating this node's key; a nullish receiver under `?.` short-circuits
+/// here; anything else reads through the ordinary path, which still throws
+/// a TypeError for a nullish receiver WITHOUT `?.`.
+#[partial]
+def cb_eval_member_chain (r : CbRun) (env : I64) (obj : CbExpr) (key : CbExpr) (computed : Bool)
+    (optional : Bool) (span : CbSpan) : CbChain :=
+    let c := cb_eval_chain r env obj in
+    cb_member_chain_of r env c key computed optional span
+
+#[partial]
+def cb_member_chain_of (r : CbRun) (env : I64) (c : CbChain) (key : CbExpr) (computed : Bool)
+    (optional : Bool) (span : CbSpan) : CbChain :=
+    match c {
+        CbChain.cb_chain ov broken =>
+            cb_member_chain_step r env ov broken key computed optional span,
+    }
+
+#[partial]
+def cb_member_chain_step (r : CbRun) (env : I64) (ov : CbValue) (broken : Bool) (key : CbExpr)
+    (computed : Bool) (optional : Bool) (span : CbSpan) : CbChain :=
+    if broken then CbChain.cb_chain (cb_chain_undefined ov) true
+    else cb_member_chain_read r env ov key computed optional span
+
+#[partial]
+def cb_member_chain_read (r : CbRun) (env : I64) (ov : CbValue) (key : CbExpr) (computed : Bool)
+    (optional : Bool) (span : CbSpan) : CbChain :=
+    let _s : CbSpan := span in
+    match ov {
+        CbValue.cb_value v r1 =>
+            if Bool.and optional (CbVal.is_nullish v) then
+                CbChain.cb_chain (CbValue.cb_value CbVal.cb_undefined r1) true
+            else CbChain.cb_chain (cb_member_read r1 env v key computed) false,
+        _ => CbChain.cb_chain ov false,
+    }
+
+/// `f(...)` / `o.m(...)` / `f?.(...)` / `o?.m(...)` as a chain step. The
+/// callee's SHAPE is inspected before evaluation, as the plain call path
+/// does, because a method call must keep its receiver as `this`:
+///
+/// - a member callee chain-evaluates its RECEIVER (so `a?.b.c()` propagates
+///   a short-circuit from `a?.b` through `.c` and the call), short-circuits
+///   on a nullish receiver under the member's own `?.`, reads the method,
+///   and short-circuits on a nullish method under the CALL's `?.`;
+/// - a parenthesised callee ends the chain -- `(a?.b)()` evaluates the group
+///   as an ordinary expression (short-circuit discarded) and calls the
+///   result, which is the spec's rule that parentheses break a chain;
+/// - anything else chain-evaluates the callee and short-circuits on a
+///   nullish callee under `?.`.
+#[partial]
+def cb_eval_call_chain (r : CbRun) (env : I64) (callee : CbExpr) (args : List CbExpr)
+    (optional : Bool) (span : CbSpan) : CbChain :=
+    let n := CbExpr.node callee in
+    match n {
+        CbExprNode.ex_member obj key computed m_opt =>
+            cb_call_method_chain r env obj key computed m_opt args optional span,
+        CbExprNode.ex_paren inner =>
+            CbChain.cb_chain (cb_eval_call r env inner args span) false,
+        _ => cb_call_plain_chain r env callee args optional span,
+    }
+
+#[partial]
+def cb_call_method_chain (r : CbRun) (env : I64) (obj : CbExpr) (key : CbExpr) (computed : Bool)
+    (m_opt : Bool) (args : List CbExpr) (c_opt : Bool) (span : CbSpan) : CbChain :=
+    let c := cb_eval_chain r env obj in
+    cb_call_method_chain_of r env c key computed m_opt args c_opt span
+
+#[partial]
+def cb_call_method_chain_of (r : CbRun) (env : I64) (c : CbChain) (key : CbExpr) (computed : Bool)
+    (m_opt : Bool) (args : List CbExpr) (c_opt : Bool) (span : CbSpan) : CbChain :=
+    match c {
+        CbChain.cb_chain ov broken =>
+            cb_call_method_chain_step r env ov broken key computed m_opt args c_opt span,
+    }
+
+#[partial]
+def cb_call_method_chain_step (r : CbRun) (env : I64) (ov : CbValue) (broken : Bool) (key : CbExpr)
+    (computed : Bool) (m_opt : Bool) (args : List CbExpr) (c_opt : Bool) (span : CbSpan) : CbChain :=
+    if broken then CbChain.cb_chain (cb_chain_undefined ov) true
+    else cb_call_method_chain_recv r env ov key computed m_opt args c_opt span
+
+#[partial]
+def cb_call_method_chain_recv (r : CbRun) (env : I64) (ov : CbValue) (key : CbExpr)
+    (computed : Bool) (m_opt : Bool) (args : List CbExpr) (c_opt : Bool) (span : CbSpan) : CbChain :=
+    match ov {
+        CbValue.cb_value v r1 =>
+            if Bool.and m_opt (CbVal.is_nullish v) then
+                CbChain.cb_chain (CbValue.cb_value CbVal.cb_undefined r1) true
+            else cb_call_method_chain_read r1 env v key computed args c_opt span,
+        _ => CbChain.cb_chain ov false,
+    }
+
+/// The method read, then the call's own optional check on the READ value:
+/// `o.m?.()` short-circuits when `o.m` is nullish, while `o?.m()` already
+/// short-circuited at the receiver.
+#[partial]
+def cb_call_method_chain_read (r : CbRun) (env : I64) (ov : CbVal) (key : CbExpr)
+    (computed : Bool) (args : List CbExpr) (c_opt : Bool) (span : CbSpan) : CbChain :=
+    match cb_member_read r env ov key computed {
+        CbValue.cb_value f r1 =>
+            if Bool.and c_opt (CbVal.is_nullish f) then
+                CbChain.cb_chain (CbValue.cb_value CbVal.cb_undefined r1) true
+            else CbChain.cb_chain (cb_call_args r1 env f ov args span) false,
+        CbValue.cb_throw e r1 => CbChain.cb_chain (CbValue.cb_throw e r1) false,
+        CbValue.cb_halt r1 => CbChain.cb_chain (CbValue.cb_halt r1) false,
+        CbValue.cb_broken err r1 => CbChain.cb_chain (CbValue.cb_broken err r1) false,
+    }
+
+/// A non-member callee: chain-evaluate it (so `f()()` propagates a
+/// short-circuit from the inner call), then the optional check, then the
+/// ordinary plain call with `this` undefined.
+#[partial]
+def cb_call_plain_chain (r : CbRun) (env : I64) (callee : CbExpr) (args : List CbExpr)
+    (optional : Bool) (span : CbSpan) : CbChain :=
+    let c := cb_eval_chain r env callee in
+    cb_call_plain_chain_of r env c args optional span
+
+#[partial]
+def cb_call_plain_chain_of (r : CbRun) (env : I64) (c : CbChain) (args : List CbExpr)
+    (optional : Bool) (span : CbSpan) : CbChain :=
+    match c {
+        CbChain.cb_chain cv broken => cb_call_plain_chain_step r env cv broken args optional span,
+    }
+
+#[partial]
+def cb_call_plain_chain_step (r : CbRun) (env : I64) (cv : CbValue) (broken : Bool)
+    (args : List CbExpr) (optional : Bool) (span : CbSpan) : CbChain :=
+    if broken then CbChain.cb_chain (cb_chain_undefined cv) true
+    else cb_call_plain_chain_val r env cv args optional span
+
+#[partial]
+def cb_call_plain_chain_val (r : CbRun) (env : I64) (cv : CbValue) (args : List CbExpr)
+    (optional : Bool) (span : CbSpan) : CbChain :=
+    match cv {
+        CbValue.cb_value f r1 =>
+            if Bool.and optional (CbVal.is_nullish f) then
+                CbChain.cb_chain (CbValue.cb_value CbVal.cb_undefined r1) true
+            else CbChain.cb_chain (cb_call_args r1 env f CbVal.cb_undefined args span) false,
+        _ => CbChain.cb_chain cv false,
     }
 
 /// The receiver alone. A member's KEY is evaluated after the receiver, which is what
@@ -1702,7 +1913,10 @@ def cb_eval_assign (r : CbRun) (env : I64) (op : CbAssignOp) (target : CbExpr) (
     (span : CbSpan) : CbValue :=
     match CbExpr.node target {
         CbExprNode.ex_ident name => cb_assign_name r env op name value span,
-        CbExprNode.ex_member obj key computed => cb_assign_member r env op obj key computed value span,
+        // The parser rejects an optional chain as an assignment target, so
+        // the flag is unreachable here; it is bound to keep the match total.
+        CbExprNode.ex_member obj key computed _ =>
+            cb_assign_member r env op obj key computed value span,
         _ => cb_broken_at r span "assignment to something that is not a reference",
     }
 
@@ -2010,7 +2224,12 @@ def cb_assign_member_logic_pick (r : CbRun) (ov : CbVal) (name : String) (old : 
 def cb_eval_call (r : CbRun) (env : I64) (callee : CbExpr) (args : List CbExpr)
     (span : CbSpan) : CbValue :=
     match CbExpr.node callee {
-        CbExprNode.ex_member obj key computed =>
+        // The optional flag is deliberately IGNORED on this path: cb_eval_call
+        // is reached only through a parenthesised callee, and parentheses END
+        // an optional chain -- `(a?.b)()` evaluates the group as an ordinary
+        // expression (a short-circuit inside it becomes plain `undefined`)
+        // and then calls the result. The chain-aware path is cb_eval_call_chain.
+        CbExprNode.ex_member obj key computed _ =>
             cb_call_method r env obj key computed args span,
         CbExprNode.ex_paren inner => cb_call_paren r env inner args span,
         _ => cb_call_plain r env callee args span,

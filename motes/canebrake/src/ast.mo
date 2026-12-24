@@ -265,9 +265,15 @@ pub type CbExprNode {
     ex_assign (op : CbAssignOp) (target : CbExpr) (value : CbExpr),
     /// `a, b`, from the comma operator.
     ex_seq (items : List CbExpr),
-    /// `obj.key` (`computed` false) or `obj[key]` (`computed` true).
-    ex_member (obj : CbExpr) (key : CbExpr) (computed : Bool),
-    ex_call (callee : CbExpr) (args : List CbExpr),
+    /// `obj.key` (`computed` false) or `obj[key]` (`computed` true). `optional`
+    /// marks the `?.` form: `a?.b` answers `undefined` when `a` is nullish
+    /// instead of throwing, and the short-circuit propagates outward through
+    /// the rest of the same chain (an enclosing member or call in the chain
+    /// also answers `undefined` without evaluating its own key or arguments).
+    ex_member (obj : CbExpr) (key : CbExpr) (computed : Bool) (optional : Bool),
+    /// `f(args)`, with `optional` marking `f?.(args)`: nullish `f` answers
+    /// `undefined` rather than throwing a TypeError.
+    ex_call (callee : CbExpr) (args : List CbExpr) (optional : Bool),
     /// `new F(args)`, and `new F` with no argument list: `args` is then empty and
     /// `parens` false, which keeps `new F()` from rendering as `new F`.
     ex_new (callee : CbExpr) (args : List CbExpr) (parens : Bool),
@@ -446,12 +452,13 @@ pub def CbExpr.render (e : CbExpr) : String :=
             String.concat_list ["(assign ", CbAssignOp.name op, " ", CbExpr.render target, " ",
                 CbExpr.render value, ")"],
         CbExprNode.ex_seq items => String.concat_list ["(seq ", render_list CbExpr.render items, ")"],
-        CbExprNode.ex_member obj key computed =>
-            String.concat_list ["(", if computed then "idx " else "dot ", CbExpr.render obj, " ",
+        CbExprNode.ex_member obj key computed optional =>
+            String.concat_list ["(", if computed then "idx " else "dot ",
+                if optional then "? " else "", CbExpr.render obj, " ",
                 CbExpr.render key, ")"],
-        CbExprNode.ex_call callee args =>
-            String.concat_list ["(call ", CbExpr.render callee, " ", render_list CbExpr.render args,
-                ")"],
+        CbExprNode.ex_call callee args optional =>
+            String.concat_list ["(call ", if optional then "? " else "",
+                CbExpr.render callee, " ", render_list CbExpr.render args, ")"],
         CbExprNode.ex_new callee args parens =>
             String.concat_list ["(new ", CbExpr.render callee, " ",
                 render_list CbExpr.render args, if parens then " )" else " noargs)"],

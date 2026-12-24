@@ -917,7 +917,14 @@ def cb_target_of (n : CbExprNode) (span : CbSpan) (op : String) : Option CbError
     match n {
         CbExprNode.ex_paren inner => cb_target_op inner op,
         CbExprNode.ex_ident _ => Option.none,
-        CbExprNode.ex_member _ _ _ => Option.none,
+        // An optional chain is never an assignment target: the spec makes
+        // `a?.b = 1` an early SyntaxError, so the parser rejects it rather
+        // than the interpreter guessing what a short-circuited write means.
+        CbExprNode.ex_member _ _ _ optional =>
+            if optional then Option.some (cb_parse_error span
+                (String.concat "an optional chain cannot be assigned to: invalid target for `"
+                    (String.concat op "`")))
+            else Option.none,
         _ => Option.some (cb_parse_error span
             (String.concat "invalid assignment target for `" (String.concat op "`"))),
     }
@@ -932,7 +939,10 @@ def cb_update_target_of (n : CbExprNode) (span : CbSpan) : Option CbError :=
     match n {
         CbExprNode.ex_paren inner => cb_check_update_target inner,
         CbExprNode.ex_ident _ => Option.none,
-        CbExprNode.ex_member _ _ _ => Option.none,
+        CbExprNode.ex_member _ _ _ optional =>
+            if optional then Option.some (cb_parse_error span
+                "an optional chain cannot be updated: invalid target for `++` or `--`")
+            else Option.none,
         _ => Option.some (cb_parse_error span "invalid target for `++` or `--`"),
     }
 
@@ -1021,13 +1031,94 @@ def cb_postfix_loop (e : CbExpr) (p : CbP) : ExStep :=
     if cb_is_punct p "." then cb_member_dot e p
     else if cb_is_punct p "[" then cb_member_index e p
     else if cb_is_punct p "(" then cb_call_args e p
-    else if cb_is_punct p "?." then
-        ExStep.ex_err (cb_deferred_at (cb_peek_span p) "optional chaining")
+    else if cb_is_punct p "?." then cb_optional_tail e p
     else if cb_is_punct p "++" then cb_postfix_update CbUpdateOp.cb_update_inc e p
     else if cb_is_punct p "--" then cb_postfix_update CbUpdateOp.cb_update_dec e p
     else if cb_is_template_head p then cb_tagged_template e p
     else if cb_is_template_plain p then cb_tagged_plain e p
     else ExStep.ex_ok e (cb_unnest p)
+
+// ─── optional chaining ───
+
+/// `e?.` followed by its operand: a property name (`a?.b`), a computed key
+/// (`a?.[k]`), or an argument list (`a?.(xs)`). The token after `?.` decides,
+/// which is why this is one dispatch rather than three entries in the loop.
+///
+/// Two spec corners are refused with positioned errors rather than guessed:
+/// a DIGIT after `?.` (`a?.3:0` is the conditional `a ? .3 : 0`, which needs
+/// backtracking this descent parser does not do), and a template after `?.`
+/// (an optional tagged template).
+#[terminating]
+def cb_optional_tail (e : CbExpr) (p : CbP) : ExStep :=
+    let k := CbTok.kind (cb_peek2 p) in
+    match k {
+        CbTokKind.cb_tk_ident _ => cb_member_dot_opt e p,
+        CbTokKind.cb_tk_keyword _ => cb_member_dot_opt e p,
+        CbTokKind.cb_tk_punct s =>
+            if String.beq s "[" then cb_member_index_opt e p
+            else if String.beq s "(" then cb_call_opt e p
+            else cb_optional_error e p,
+        _ => cb_optional_error e p,
+    }
+
+#[terminating]
+def cb_optional_error (e : CbExpr) (p : CbP) : ExStep :=
+    let _e : CbExpr := e in
+    ExStep.ex_err (cb_parse_error (cb_peek_span p)
+        (cb_expect_message p "a property name, `[` or `(` after `?.`"))
+
+/// `e?.name`: the optional dot member. A keyword after the dot is a legal
+/// property name here exactly as it is after a plain dot.
+#[terminating]
+def cb_member_dot_opt (e : CbExpr) (p : CbP) : ExStep :=
+    match cb_prop_name (cb_peek2 p) {
+        Option.some name => cb_member_dot_opt_build e name p,
+        Option.none => cb_expect_ex p "a property name after `?.`",
+    }
+
+#[terminating]
+def cb_member_dot_opt_build (e : CbExpr) (name : String) (p : CbP) : ExStep :=
+    let key := cb_ex (CbExprNode.ex_ident name) (CbTok.span (cb_peek2 p)) in
+    let after := cb_advance (cb_advance p) in
+    let span := cb_span_from (CbExpr.span e) (CbTok.span (cb_peek2 p)) in
+    cb_postfix_loop (cb_ex (CbExprNode.ex_member e key false true) span) after
+
+/// `e?.[key]`: `p` is on `?.`, so the `[` is the next token and the key
+/// expression starts two advances out.
+#[terminating]
+def cb_member_index_opt (e : CbExpr) (p : CbP) : ExStep :=
+    let k := cb_parse_expr (cb_advance (cb_advance p)) true in
+    match k {
+        ExStep.ex_err err => ExStep.ex_err err,
+        ExStep.ex_ok key q => cb_member_index_opt_close e key q,
+    }
+
+#[terminating]
+def cb_member_index_opt_close (e : CbExpr) (key : CbExpr) (p : CbP) : ExStep :=
+    let c := cb_eat_punct p "]" in
+    match c {
+        StStep.st_err err => ExStep.ex_err err,
+        StStep.st_ok q => cb_member_index_opt_build e key q,
+    }
+
+#[terminating]
+def cb_member_index_opt_build (e : CbExpr) (key : CbExpr) (p : CbP) : ExStep :=
+    let span := cb_span_from (CbExpr.span e) (cb_end_here p) in
+    cb_postfix_loop (cb_ex (CbExprNode.ex_member e key true true) span) p
+
+/// `e?.(args)`: the optional call.
+#[terminating]
+def cb_call_opt (e : CbExpr) (p : CbP) : ExStep :=
+    let a := cb_parse_args_paren (cb_advance (cb_advance p)) List.empty in
+    match a {
+        ArgsStep.args_err err => ExStep.ex_err err,
+        ArgsStep.args_ok args q => cb_call_opt_build e args q,
+    }
+
+#[terminating]
+def cb_call_opt_build (e : CbExpr) (args : List CbExpr) (p : CbP) : ExStep :=
+    let span := cb_span_from (CbExpr.span e) (cb_end_here p) in
+    cb_postfix_loop (cb_ex (CbExprNode.ex_call e args true) span) p
 
 /// Whether the cursor is on a template HEAD, which after an expression opens a
 /// TAGGED template. There is no line-terminator restriction here -- Node reads
@@ -1119,7 +1210,7 @@ def cb_member_dot_build (e : CbExpr) (name : String) (p : CbP) : ExStep :=
     let key := cb_ex (CbExprNode.ex_ident name) (CbTok.span (cb_peek2 p)) in
     let after := cb_advance (cb_advance p) in
     let span := cb_span_from (CbExpr.span e) (CbTok.span (cb_peek2 p)) in
-    cb_postfix_loop (cb_ex (CbExprNode.ex_member e key false) span) after
+    cb_postfix_loop (cb_ex (CbExprNode.ex_member e key false false) span) after
 
 /// `e[index]`.
 #[terminating]
@@ -1141,7 +1232,7 @@ def cb_member_index_close (e : CbExpr) (key : CbExpr) (p : CbP) : ExStep :=
 #[terminating]
 def cb_member_index_build (e : CbExpr) (key : CbExpr) (p : CbP) : ExStep :=
     let span := cb_span_from (CbExpr.span e) (cb_end_here p) in
-    cb_postfix_loop (cb_ex (CbExprNode.ex_member e key true) span) p
+    cb_postfix_loop (cb_ex (CbExprNode.ex_member e key true false) span) p
 
 /// `e(args)`.
 #[terminating]
@@ -1155,7 +1246,7 @@ def cb_call_args (e : CbExpr) (p : CbP) : ExStep :=
 #[terminating]
 def cb_call_build (e : CbExpr) (args : List CbExpr) (p : CbP) : ExStep :=
     let span := cb_span_from (CbExpr.span e) (cb_end_here p) in
-    cb_postfix_loop (cb_ex (CbExprNode.ex_call e args) span) p
+    cb_postfix_loop (cb_ex (CbExprNode.ex_call e args false) span) p
 
 /// An argument list after its `(`, through and including the `)`.
 #[terminating]
