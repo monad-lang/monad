@@ -667,6 +667,46 @@ def fn_length_stops_at_default_and_rest : Bool :=
     Bool.and (String.beq (val "function f(a, b = 1, ...c) {} f.length") "1")
         (String.beq (val "function f(a, b) {} f.length") "2")
 
+// ─── template literals (Phase 2b) ───
+
+#[test]
+def tmpl_splices_values : Bool :=
+    Bool.and (String.beq (val "`a${1}b${2}c`") "a1b2c")
+        (Bool.and (String.beq (val "`${1 + 1}`") "2")
+            (String.beq (val "var x = \"Q\"; `a${x}b`") "aQb"))
+
+/// A substitution is ToString'd, so a number formats the way String(n) does.
+#[test]
+def tmpl_tostring_of_number : Bool :=
+    String.beq (val "`${1.5}`") "1.5"
+
+/// Templates nest: the inner substitution is evaluated in the outer one's place.
+#[test]
+def tmpl_nested : Bool :=
+    String.beq (val "`a${`b${1}c`}d`") "ab1cd"
+
+/// The splice works on code units, so a lone surrogate in a string value
+/// survives: laundering it through text would replace it with U+FFFD and the
+/// equality would fail. (A boolean completion renders as its `typeof` under
+/// `val`, so the assertion goes through the conditional idiom.)
+#[test]
+def tmpl_preserves_lone_surrogates : Bool :=
+    String.beq (val "var s = \"\\uD800\"; `${s}` === s ? 1 : 2") "1"
+
+/// A tagged template calls the tag with the cooked-quasis array first and the
+/// substitution values after it.
+#[test]
+def tmpl_tagged_call : Bool :=
+    Bool.and (String.beq (val "function t(s, v) { return s[0] + v + s[1]; } t`a${1}b`") "a1b")
+        (Bool.and (String.beq (val "function t(s) { return s[0] + s.length; } t`a${1}b`") "a2")
+            (String.beq (val "function t(s) { return s[0]; } t`abc`") "abc"))
+
+/// A newline before the backtick does not break the tagged template -- Node
+/// reads `tag\n`abc`` as one expression, and so do we.
+#[test]
+def tmpl_tagged_across_a_newline : Bool :=
+    String.beq (val "function t(s) { return s[0]; } var r = t\n`xy`; r") "xy"
+
 // ─── prototypes and the realm ───
 
 #[test]
@@ -690,9 +730,9 @@ def proto_inherited_method : Bool :=
     String.beq (val "var a = []; (\"push\" in a) ? 1 : 2") "1"
 
 /// The Phase-2b constructs still refused by name are pinned here, so flipping one on
-/// turns its assertion red and forces the real test to be written. `for` and labels left
-/// this list when their grammar landed; `new`, classes, destructuring, templates and
-/// generators are still waiting.
+/// turns its assertion red and forces the real test to be written. `for`, labels,
+/// default/rest parameters and template literals left this list when their grammar
+/// landed; `new`, classes, destructuring and generators are still waiting.
 #[test]
 def new_is_still_refused_by_name : Bool := refuses "new TypeError('x')" "`new`"
 
@@ -700,19 +740,12 @@ def new_is_still_refused_by_name : Bool := refuses "new TypeError('x')" "`new`"
 def a_class_is_still_refused_by_name : Bool := refuses "class C { }" "a class declaration"
 
 /// A template literal with NO substitution (`\`x\`) lexes as an ordinary string and
-/// runs, which is correct — `\`x\`` IS the string `"x"`.
-///
-/// One WITH a substitution is refused by name, exit 7, because that needs the expression
-/// grammar and the substitution machinery Phase 2b owns. The plan's prose says template
-/// literals are refused wholesale; the precise rule is the substitution, and this pins
-/// both halves so the distinction cannot rot.
+/// runs, which is correct — `\`x\`` IS the string `"x"`. One WITH a substitution used
+/// to be refused by name; that pin was removed when the substitution grammar landed,
+/// and the `tmpl_*` tests above are its behavioural replacement.
 #[test]
 def a_template_literal_without_a_substitution_is_a_string : Bool :=
     String.beq (val "`plain`") "plain"
-
-#[test]
-def a_template_literal_with_a_substitution_is_refused_by_name : Bool :=
-    refuses "var s = `a${1}b`;" "a template literal"
 
 /// `new` needs Phase 2b's grammar (the parser refuses it by name). What Phase 3 must
 /// get right is the part underneath: calling the constructor builtin as a plain call

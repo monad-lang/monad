@@ -54,9 +54,14 @@ pub type CbTokKind {
     /// A numeric literal: its `F64` value, and whether the source said
     /// integer (no `.`, no exponent) so `1` and `1.0` stay distinguishable.
     cb_tk_number (value : F64) (is_int : Bool),
-    /// A string literal: its decoded value as UTF-16 code units. A template
-    /// literal without substitutions arrives as this too.
+    /// A string literal: its decoded value as UTF-16 code units.
     cb_tk_string (text : CbStr),
+    /// A template literal WITHOUT substitutions (`` `abc` ``), kept distinct
+    /// from a quoted string so the PARSER can tell a tagged template
+    /// (`` tag`abc` ``, which is one expression) from two adjacent expressions
+    /// (`a "b"`, which is a syntax error). A backtick string is not a quoted
+    /// string, and conflating the two would parse `a "b"` as a call.
+    cb_tk_template_plain (text : CbStr),
     /// A punctuator: its byte string (`"==="`, `">>="`), longest match first.
     cb_tk_punct (text : String),
     /// A regular-expression literal: pattern and flags, undecoded (the
@@ -129,6 +134,9 @@ pub def CbTokKind.name (k : CbTokKind) : String :=
             String.concat "number " (F64.to_string value),
         CbTokKind.cb_tk_string text =>
             String.concat "string \"" (String.concat (cb_text_of_units (CbStr.to_units text)) "\""),
+        CbTokKind.cb_tk_template_plain text =>
+            String.concat "template-plain \""
+                (String.concat (cb_text_of_units (CbStr.to_units text)) "\""),
         CbTokKind.cb_tk_punct text => String.concat "punct " text,
         CbTokKind.cb_tk_regex pattern flags =>
             String.concat "regex /" (String.concat pattern (String.concat "/" flags)),
@@ -159,6 +167,7 @@ pub def CbTokKind.ends_expression (k : CbTokKind) : Bool :=
         CbTokKind.cb_tk_keyword word => cb_keyword_ends_expression word,
         CbTokKind.cb_tk_number _ _ => true,
         CbTokKind.cb_tk_string _ => true,
+        CbTokKind.cb_tk_template_plain _ => true,
         CbTokKind.cb_tk_regex _ _ => true,
         CbTokKind.cb_tk_template_tail _ => true,
         CbTokKind.cb_tk_punct text => cb_punct_ends_expression text,

@@ -94,6 +94,9 @@ def first_string_of (toks : List CbTok) : List I64 :=
         List.cons t rest =>
             match CbTok.kind t {
                 CbTokKind.cb_tk_string s => CbStr.to_units s,
+                // A substitution-free template carries its units on its own
+                // token kind, and is just as much a string for these tests.
+                CbTokKind.cb_tk_template_plain s => CbStr.to_units s,
                 _ => first_string_of rest,
             },
     }
@@ -236,6 +239,7 @@ def units_of_first_string (toks : List CbTok) : List I64 :=
         List.cons t rest =>
             match CbTok.kind t {
                 CbTokKind.cb_tk_string s => CbStr.to_units s,
+                CbTokKind.cb_tk_template_plain s => CbStr.to_units s,
                 _ => units_of_first_string rest,
             },
     }
@@ -343,9 +347,12 @@ def test_a_short_unicode_escape_is_rejected : Bool :=
 
 // ─── templates ───
 
+/// A substitution-free template is its OWN token kind, not a string: the
+/// parser needs the difference to tell `` tag`abc` `` from `a "b"`.
 #[test]
-def test_a_template_without_substitutions_is_a_plain_string : Bool :=
-    String.beq (units_word (first_string_units "`ab`")) "97 98 "
+def test_a_template_without_substitutions_is_its_own_kind : Bool :=
+    Bool.and (is_kinds "`ab`" ["template-plain \"ab\"", "eof"])
+        (String.beq (units_word (first_string_units "`ab`")) "97 98 ")
 
 #[test]
 def test_a_template_head_and_tail_are_two_tokens : Bool :=

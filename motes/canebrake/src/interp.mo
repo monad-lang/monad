@@ -519,7 +519,7 @@ def cb_eval_node (r : CbRun) (env : I64) (n : CbExprNode) (span : CbSpan) : CbVa
         // and both of those unwrap it themselves.
         CbExprNode.ex_spread value => cb_eval_expr r env value,
         CbExprNode.ex_template tag quasis exprs =>
-            CbValue.cb_throw (cb_text_val "template literals are not supported yet") r,
+            cb_eval_template r env tag quasis exprs span,
         CbExprNode.ex_new callee args parens =>
             CbValue.cb_throw (cb_text_val "`new` is not supported yet") r,
     }
@@ -595,6 +595,119 @@ def cb_eval_array (r : CbRun) (env : I64) (items : List CbExpr) : CbValue :=
         CbListStep.cb_list_throw e r1 => CbValue.cb_throw e r1,
         CbListStep.cb_list_halt r1 => CbValue.cb_halt r1,
         CbListStep.cb_list_broken err r1 => CbValue.cb_broken err r1,
+    }
+
+// ─── template literals ───
+
+/// `` `a${x}b${y}c` `` and `` tag`…` ``. The tag (when there is one) is
+/// evaluated FIRST, then the substitutions left to right, then either the
+/// splice or the call -- which is the spec's order and the order a side-effecting
+/// substitution can observe.
+#[partial]
+def cb_eval_template (r : CbRun) (env : I64) (tag : Option CbExpr) (quasis : List CbStr)
+    (exprs : List CbExpr) (span : CbSpan) : CbValue :=
+    match tag {
+        Option.none => cb_template_eval_exprs r env Option.none quasis exprs span,
+        Option.some t => cb_template_eval_tag r env t quasis exprs span,
+    }
+
+#[partial]
+def cb_template_eval_tag (r : CbRun) (env : I64) (t : CbExpr) (quasis : List CbStr)
+    (exprs : List CbExpr) (span : CbSpan) : CbValue :=
+    match cb_eval_expr r env t {
+        CbValue.cb_value tv r1 =>
+            cb_template_eval_exprs r1 env (Option.some tv) quasis exprs span,
+        CbValue.cb_throw e r1 => CbValue.cb_throw e r1,
+        CbValue.cb_halt r1 => CbValue.cb_halt r1,
+        CbValue.cb_broken err r1 => CbValue.cb_broken err r1,
+    }
+
+#[partial]
+def cb_template_eval_exprs (r : CbRun) (env : I64) (tag : Option CbVal) (quasis : List CbStr)
+    (exprs : List CbExpr) (span : CbSpan) : CbValue :=
+    match cb_eval_list_step r env exprs {
+        CbListStep.cb_list_ok vs r1 => cb_template_finish r1 tag quasis vs span,
+        CbListStep.cb_list_throw e r1 => CbValue.cb_throw e r1,
+        CbListStep.cb_list_halt r1 => CbValue.cb_halt r1,
+        CbListStep.cb_list_broken err r1 => CbValue.cb_broken err r1,
+    }
+
+#[partial]
+def cb_template_finish (r : CbRun) (tag : Option CbVal) (quasis : List CbStr) (vs : List CbVal)
+    (span : CbSpan) : CbValue :=
+    match tag {
+        Option.none =>
+            CbValue.cb_value (cb_string (cb_str_new (cb_template_units r quasis vs))) r,
+        Option.some tv => cb_template_call r tv quasis vs span,
+    }
+
+/// The tagged call: `tag(strings, ...values)`, where `strings` is an array of
+/// the cooked quasis. DEVIATION from the spec, recorded rather than hidden: the
+/// array is not frozen and carries no `raw` property, because Phase 3 has no
+/// property attributes -- the cooked strings are what a realistic tag reads.
+#[partial]
+def cb_template_call (r : CbRun) (tv : CbVal) (quasis : List CbStr) (vs : List CbVal)
+    (span : CbSpan) : CbValue :=
+    match cb_array_from (CbRun.store r) (cb_template_str_vals quasis)
+        (CbRealm.arr_proto r.realm) {
+        Pair.pair id s1 =>
+            cb_call_values (CbRun.with_store r s1) tv CbVal.cb_undefined
+                (List.cons (cb_object id 0i64) vs) span,
+    }
+
+/// The quasis as string VALUES, for the template-strings array.
+#[terminating]
+def cb_template_str_vals (quasis : List CbStr) : List CbVal :=
+    match quasis {
+        List.empty => List.empty,
+        List.cons q rest => List.cons (cb_string q) (cb_template_str_vals rest),
+    }
+
+/// The spliced result as CODE UNITS: quasi0, then each substitution's ToString
+/// units followed by the next quasi. Units rather than text, so a lone
+/// surrogate in a string value survives -- the text boundary would replace it
+/// with U+FFFD.
+#[terminating]
+def cb_template_units (r : CbRun) (quasis : List CbStr) (vs : List CbVal) : List I64 :=
+    match quasis {
+        List.empty => List.empty,
+        List.cons q rest => List.append (CbStr.to_units q) (cb_template_splice r rest vs),
+    }
+
+#[terminating]
+def cb_template_splice (r : CbRun) (quasis : List CbStr) (vs : List CbVal) : List I64 :=
+    match vs {
+        List.empty => cb_template_all_units quasis,
+        List.cons v more => cb_template_splice_one r quasis v more,
+    }
+
+#[terminating]
+def cb_template_splice_one (r : CbRun) (quasis : List CbStr) (v : CbVal) (more : List CbVal)
+    : List I64 :=
+    match quasis {
+        List.empty => cb_units_of_val r v,
+        List.cons q rest =>
+            List.append (cb_units_of_val r v)
+                (List.append (CbStr.to_units q) (cb_template_splice r rest more)),
+    }
+
+/// Any quasis left when the values run out. The parser builds n+1 quasis for n
+/// values, so this is only reachable on a list-length bug, and appending what
+/// remains is the graceful answer.
+#[terminating]
+def cb_template_all_units (quasis : List CbStr) : List I64 :=
+    match quasis {
+        List.empty => List.empty,
+        List.cons q rest => List.append (CbStr.to_units q) (cb_template_all_units rest),
+    }
+
+/// A value's ToString as CODE UNITS: a string value contributes its own units
+/// (a lone surrogate survives), and anything else crosses the text boundary
+/// once.
+def cb_units_of_val (r : CbRun) (v : CbVal) : List I64 :=
+    match v {
+        CbVal.cb_str s => CbStr.to_units s,
+        _ => cb_units_of_text (cb_to_string r v),
     }
 
 /// `{ a: 1, b }`: an ordinary object with `Object.prototype` as its prototype.

@@ -912,8 +912,10 @@ def cb_string_finish (l : CbLex) (start : I64) (end : I64) (acc : List I64)
 /// `after` is the index just past the opening `` ` `` (a HEAD), or just past the
 /// `}` that closed a substitution (a MIDDLE-or-TAIL).
 ///
-/// A run that ends at an unescaped `` ` `` with no `${` in it is a plain string
-/// token, which is what an untagged template with no substitutions evaluates to.
+/// A run that ends at an unescaped `` ` `` with no `${` in it is a plain
+/// TEMPLATE token (`cb_tk_template_plain`), which the parser reads as an
+/// ordinary string in primary position and as a tagged template after an
+/// expression.
 def cb_scan_template (l : CbLex) (start : I64) (k : I64)
     : Result CbError (Pair CbTok CbLex) :=
     cb_template_body l start (start + 1i64) k List.empty
@@ -978,13 +980,15 @@ def cb_template_head_finish (kind : CbTokKind) (start : I64) (end : I64) (l : Cb
     let next : CbLex := cb_lex_with_stack (cb_lex_move l end) (List.cons 0i64 l.stack) in
     Result.ok (Pair.pair tok next)
 
-/// A run that ended at a backtick: the tail, or a whole plain string when the
-/// template had no substitutions at all.
+/// A run that ended at a backtick: the tail, or a whole plain template when the
+/// template had no substitutions at all. The no-substitution case is its OWN
+/// token kind rather than a string, so the parser can recognise a tagged
+/// template (`` tag`abc` ``) without mistaking `a "b"` for one.
 def cb_template_tail (l : CbLex) (start : I64) (end : I64) (k : I64) (acc : List I64)
     : Result CbError (Pair CbTok CbLex) :=
     let text : CbStr := cb_str_new (List.reverse acc) in
     let kind : CbTokKind :=
-        if I64.beq k 0i64 then CbTokKind.cb_tk_string text
+        if I64.beq k 0i64 then CbTokKind.cb_tk_template_plain text
         else CbTokKind.cb_tk_template_tail text in
     cb_finish kind start end l false
 

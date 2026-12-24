@@ -508,6 +508,39 @@ def test_the_arrow_lookahead_still_separates_groups : Bool :=
             (Bool.and (I64.beq (code_of "var c = (a + b) => c;") 3i64)
                 (I64.beq (code_of "var d = (a.b) => c;") 3i64)))
 
+// ─── template literals (landed with Phase 2b) ───
+
+/// Untagged templates with substitutions parse; the quasis are n+1 for n
+/// substitutions, and a substitution may hold any expression, commas included.
+#[test]
+def test_a_template_with_substitutions_parses : Bool :=
+    Bool.and (I64.beq (code_of "var s = `a${1}b`;") 0i64)
+        (Bool.and (I64.beq (code_of "var s = `${x}`;") 0i64)
+            (Bool.and (I64.beq (code_of "var s = `${a, b}`;") 0i64)
+                (I64.beq (code_of "var s = `${ `${x}` }`;") 0i64)))
+
+/// A substitution-free template is an ordinary string in primary position...
+#[test]
+def test_a_plain_template_parses_as_a_string : Bool :=
+    I64.beq (code_of "var s = `abc`;") 0i64
+
+/// ...and a TAGGED template after an expression, with or without substitutions,
+/// and with postfix suffixes still able to follow the whole literal.
+#[test]
+def test_a_tagged_template_parses : Bool :=
+    Bool.and (I64.beq (code_of "var s = tag`a${1}b`;") 0i64)
+        (Bool.and (I64.beq (code_of "var s = tag`abc`;") 0i64)
+            (Bool.and (I64.beq (code_of "var s = tag\n`abc`;") 0i64)
+                (I64.beq (code_of "var n = `a${1}`.length;") 0i64)))
+
+/// The token kind is what separates a tagged template from two adjacent
+/// expressions: `a "b"` on one line is still a syntax error, while the same
+/// two tokens across a line break are two statements by ASI.
+#[test]
+def test_a_quoted_string_after_a_name_is_not_a_tagged_template : Bool :=
+    Bool.and (I64.beq (code_of "var x = a \"b\";") 3i64)
+        (I64.beq (code_of "a\n\"b\";") 0i64)
+
 // `async` is context-sensitive: the lexer leaves it an identifier, so the parser is
 // the only place that can name the construct. Both forms must be refused as
 // `unsupported` (7), not as a stray "expected `;`" (3).

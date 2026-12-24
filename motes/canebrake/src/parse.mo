@@ -375,6 +375,7 @@ pub def cb_tok_text (t : CbTok) : String :=
         CbTokKind.cb_tk_punct s => String.concat "`" (String.concat s "`"),
         CbTokKind.cb_tk_number _ _ => "a number",
         CbTokKind.cb_tk_string _ => "a string",
+        CbTokKind.cb_tk_template_plain _ => "a template literal",
         CbTokKind.cb_tk_regex _ _ => "a regular expression",
         CbTokKind.cb_tk_template_head _ => "a template literal",
         CbTokKind.cb_tk_template_middle _ => "a template literal",
@@ -1024,7 +1025,86 @@ def cb_postfix_loop (e : CbExpr) (p : CbP) : ExStep :=
         ExStep.ex_err (cb_deferred_at (cb_peek_span p) "optional chaining")
     else if cb_is_punct p "++" then cb_postfix_update CbUpdateOp.cb_update_inc e p
     else if cb_is_punct p "--" then cb_postfix_update CbUpdateOp.cb_update_dec e p
+    else if cb_is_template_head p then cb_tagged_template e p
+    else if cb_is_template_plain p then cb_tagged_plain e p
     else ExStep.ex_ok e (cb_unnest p)
+
+/// Whether the cursor is on a template HEAD, which after an expression opens a
+/// TAGGED template. There is no line-terminator restriction here -- Node reads
+/// `tag\n`abc`` as one tagged template -- so the token kind alone decides.
+#[terminating]
+def cb_is_template_head (p : CbP) : Bool :=
+    let k := CbTok.kind (cb_peek p) in
+    match k {
+        CbTokKind.cb_tk_template_head _ => true,
+        _ => false,
+    }
+
+/// Whether the cursor is on a substitution-free template, which after an
+/// expression is a tagged template with one quasi and no values.
+#[terminating]
+def cb_is_template_plain (p : CbP) : Bool :=
+    let k := CbTok.kind (cb_peek p) in
+    match k {
+        CbTokKind.cb_tk_template_plain _ => true,
+        _ => false,
+    }
+
+/// `tag`head${e}...tail``: the tag is the expression already built, and the
+/// head token is at `p`.
+#[terminating]
+def cb_tagged_template (e : CbExpr) (p : CbP) : ExStep :=
+    let k := CbTok.kind (cb_peek p) in
+    match k {
+        CbTokKind.cb_tk_template_head text =>
+            cb_template_subst (cb_advance p) (Option.some e) (CbExpr.span e)
+                (List.cons text List.empty) List.empty,
+        _ => ExStep.ex_ok e (cb_unnest p),
+    }
+
+/// `tag`plain``: one quasi, no substitutions.
+#[terminating]
+def cb_tagged_plain (e : CbExpr) (p : CbP) : ExStep :=
+    let k := CbTok.kind (cb_peek p) in
+    match k {
+        CbTokKind.cb_tk_template_plain text =>
+            let span := cb_span_from (CbExpr.span e) (CbTok.span (cb_peek p)) in
+            let node := cb_ex (CbExprNode.ex_template (Option.some e)
+                (List.cons text List.empty) List.empty) span in
+            cb_postfix_loop node (cb_advance p),
+        _ => ExStep.ex_ok e (cb_unnest p),
+    }
+
+// ─── template literals ───
+
+/// A substitution's expression, then whatever template token follows it. The
+/// `}` that closes a substitution never reaches the parser -- the LEXER consumes
+/// it and resumes template scanning -- so the token after the expression IS the
+/// next middle or tail. `quasis` and `exprs` are accumulated reversed; a
+/// template with n substitutions has n+1 quasis.
+#[terminating]
+def cb_template_subst (p : CbP) (tag : Option CbExpr) (at : CbSpan) (quasis : List CbStr)
+    (exprs : List CbExpr) : ExStep :=
+    match cb_parse_expr p true {
+        ExStep.ex_err e => ExStep.ex_err e,
+        ExStep.ex_ok v q => cb_template_after_expr tag at quasis (List.cons v exprs) q,
+    }
+
+#[terminating]
+def cb_template_after_expr (tag : Option CbExpr) (at : CbSpan) (quasis : List CbStr)
+    (exprs : List CbExpr) (p : CbP) : ExStep :=
+    let k := CbTok.kind (cb_peek p) in
+    match k {
+        CbTokKind.cb_tk_template_middle text =>
+            cb_template_subst (cb_advance p) tag at (List.cons text quasis) exprs,
+        CbTokKind.cb_tk_template_tail text =>
+            let span := cb_span_from at (CbTok.span (cb_peek p)) in
+            let node := cb_ex (CbExprNode.ex_template tag (List.reverse (List.cons text quasis))
+                (List.reverse exprs)) span in
+            cb_postfix_loop node (cb_advance p),
+        _ => ExStep.ex_err (cb_parse_error (cb_peek_span p)
+            (cb_expect_message p "a template middle or tail")),
+    }
 
 /// `e.name`. A keyword after the dot is a legal property name (`a.if`).
 #[terminating]
@@ -1153,8 +1233,10 @@ def cb_primary_kind (k : CbTokKind) (p : CbP) : ExStep :=
         CbTokKind.cb_tk_number v is_int => cb_primary_lit (CbExprNode.ex_num v is_int) p,
         CbTokKind.cb_tk_string s => cb_primary_lit (CbExprNode.ex_str s) p,
         CbTokKind.cb_tk_regex pattern flags => cb_primary_lit (CbExprNode.ex_regex pattern flags) p,
-        CbTokKind.cb_tk_template_head _ =>
-            ExStep.ex_err (cb_deferred_at (cb_peek_span p) "a template literal"),
+        CbTokKind.cb_tk_template_head text =>
+            cb_template_subst (cb_advance p) Option.none (cb_peek_span p)
+                (List.cons text List.empty) List.empty,
+        CbTokKind.cb_tk_template_plain s => cb_primary_lit (CbExprNode.ex_str s) p,
         CbTokKind.cb_tk_ident name => cb_primary_ident name p,
         CbTokKind.cb_tk_keyword w => cb_primary_keyword w p,
         CbTokKind.cb_tk_punct _ => cb_primary_punct p,
