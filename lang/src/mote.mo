@@ -896,9 +896,16 @@ def Mote.policies_of_dir (dir : Path) (depth : I64) : IO (Pair AffineMode Termin
     }
 }
 
+/// `Mote.dir_above`, NOT `Path.parent`: `Path.parent` answers `none` when the
+/// path has no `/` left, so the walk would die one level above any RELATIVE
+/// path -- from `fixtures/wasm/` it stops at `fixtures` and never reads the
+/// repository root's `mote.toml`. That silently lost the workspace-level
+/// `[affine]`/`[termination]` fallback for every file under a top-level
+/// directory (`fixtures/`, `examples/`), which is the case `dir_above`'s own
+/// doc calls out: when the walk starts at a bare name, step to `..`.
 #[partial]
 def Mote.policies_above (dir : Path) (depth : I64) : IO (Pair AffineMode TerminationMode) :=
-    match Path.parent dir {
+    match Mote.dir_above dir {
         Option.some parent => Mote.policies_of_dir parent depth,
         Option.none => IO.pure (Pair.pair AffineMode.affine_error TerminationMode.termination_error),
     }
