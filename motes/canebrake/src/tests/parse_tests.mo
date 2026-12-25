@@ -318,9 +318,38 @@ def test_with_is_refused : Bool :=
 
 // ─── deferred constructs are refused BY NAME ───
 
+/// Classes landed with Phase 2b: declarations and expressions, a constructor
+/// and plain methods. `static()`/`get()` parse as METHODS named `static`/`get`
+/// (the token after the name decides), and a stray `;` is an empty element.
 #[test]
-def test_a_class_is_refused : Bool :=
-    is_unsupported "class C { }" && is_unsupported "var C = class { };"
+def test_a_class_parses : Bool :=
+    parses "class C { }" &&
+    parses "class C { constructor() { } m() { return 1; } }" &&
+    parses "var C = class { };" &&
+    parses "var D = class Inner { m() { } };" &&
+    parses "class C { static() { } get() { } }" &&
+    parses "class C { ; m() { } }"
+
+/// The class sub-forms that need later phases are still refused BY NAME:
+/// `extends`, the `static`/accessor/async modifiers, generator methods,
+/// computed names and field declarations.
+#[test]
+def test_class_subforms_are_refused : Bool :=
+    is_unsupported "class C extends B { }" &&
+    is_unsupported "class C { static m() { } }" &&
+    is_unsupported "class C { get x() { return 1; } }" &&
+    is_unsupported "class C { set x(v) { } }" &&
+    is_unsupported "class C { async m() { } }" &&
+    is_unsupported "class C { *m() { } }" &&
+    is_unsupported "class C { m *() { } }" &&
+    is_unsupported "class C { [k]() { } }" &&
+    is_unsupported "class C { x = 1; }" &&
+    is_unsupported "class C { x; }"
+
+/// A second `constructor` is an early ERROR (exit 3), not a refusal.
+#[test]
+def test_a_duplicate_constructor_is_a_parse_error : Bool :=
+    is_parse_error "class C { constructor() { } constructor() { } }"
 
 #[test]
 def test_a_module_is_refused : Bool :=

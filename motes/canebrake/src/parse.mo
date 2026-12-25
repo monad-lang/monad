@@ -76,6 +76,7 @@ use lib::string {CbStr, CbStr.to_units, cb_text_of_units}
 use lib::ast {
     CbBindKind, CbPat, CbAssignOp, CbBinOp, CbLogicOp, CbUnOp, CbUpdateOp, CbExprNode,
     CbExpr, CbStmtNode, CbStmt, CbProp, CbParam, CbCase, CbForHead, CbDeclarator,
+    CbClassElt,
     CbScript, cb_ex, cb_stmt, CbExpr.span, CbExpr.node, CbStmt.span, CbStmt.node,
 }
 
@@ -221,6 +222,12 @@ pub type NameStep {
 pub type ParamsStep {
     params_ok (v : List CbParam) (p : CbP),
     params_err (e : CbError),
+}
+
+/// A step that yields a class body's elements.
+pub type ClassStep {
+    class_ok (v : List CbClassElt) (p : CbP),
+    class_err (e : CbError),
 }
 
 /// A step that yields a property list.
@@ -1442,7 +1449,7 @@ def cb_primary_keyword (w : String) (p : CbP) : ExStep :=
     else if String.beq w "false" then cb_primary_lit (CbExprNode.ex_bool false) p
     else if String.beq w "new" then cb_parse_new p
     else if String.beq w "function" then cb_primary_function p
-    else if String.beq w "class" then ExStep.ex_err (cb_deferred_at (cb_peek_span p) "a class expression")
+    else if String.beq w "class" then cb_parse_class_expr p
     else if String.beq w "await" then ExStep.ex_err (cb_deferred_at (cb_peek_span p) "`await`")
     else if String.beq w "yield" then ExStep.ex_err (cb_deferred_at (cb_peek_span p) "`yield`")
     else if String.beq w "super" then ExStep.ex_err (cb_deferred_at (cb_peek_span p) "`super`")
@@ -1534,6 +1541,177 @@ def cb_new_build (at : CbSpan) (callee : CbExpr) (args : List CbExpr) (parens : 
     let finish : CbSpan := if parens then cb_end_here p else CbExpr.span callee in
     let span := cb_span_from at finish in
     ExStep.ex_ok (cb_ex (CbExprNode.ex_new callee args parens) span) (cb_unnest p)
+
+// ─── class ───
+//
+// The core form Phase 2b lands: `class C { constructor (…) { … } name (…) { … } }`,
+// as a declaration (the name is required and binds lexically) and as an expression
+// (the name is optional and binds inside the body). `extends`, `static` elements,
+// accessors, computed names, generator/async methods and fields are refused BY NAME
+// -- each names the phase that owns it -- so a class that uses one hears "not
+// supported yet" at the token that starts it rather than a misleading parse error.
+
+/// `class C { … }` as a statement. The name is required; a missing one is a
+/// positioned parse error, not a refusal.
+#[terminating]
+def cb_stmt_class (p : CbP) : StmtStep :=
+    let at : CbSpan := cb_peek_span p in
+    let q : CbP := cb_advance p in
+    match cb_ident_of (cb_peek q) {
+        Option.some name =>
+            let r : CbP := cb_advance q in
+            match cb_class_open r {
+                ClassStep.class_err e => StmtStep.stmt_err e,
+                ClassStep.class_ok elts z => cb_stmt_class_build at name elts z,
+            },
+        Option.none =>
+            StmtStep.stmt_err (cb_parse_error (cb_peek_span q) (cb_expect_message q "a class name")),
+    }
+
+#[terminating]
+def cb_stmt_class_build (at : CbSpan) (name : String) (elts : List CbClassElt) (p : CbP)
+    : StmtStep :=
+    StmtStep.stmt_ok (cb_stmt (CbStmtNode.st_class name elts) (cb_span_from at (cb_end_here p))) p
+
+/// `class C? { … }` as an expression. The name is optional; `extends` is a
+/// keyword token, so it cannot be mistaken for one.
+#[terminating]
+def cb_parse_class_expr (p : CbP) : ExStep :=
+    let at : CbSpan := cb_peek_span p in
+    let q : CbP := cb_advance p in
+    match cb_ident_of (cb_peek q) {
+        Option.some name =>
+            let r : CbP := cb_advance q in
+            cb_class_expr_open at (Option.some name) r,
+        Option.none => cb_class_expr_open at Option.none q,
+    }
+
+#[terminating]
+def cb_class_expr_open (at : CbSpan) (name : Option String) (p : CbP) : ExStep :=
+    match cb_class_open p {
+        ClassStep.class_err e => ExStep.ex_err e,
+        ClassStep.class_ok elts q =>
+            ExStep.ex_ok (cb_ex (CbExprNode.ex_class name elts) (cb_span_from at (cb_end_here q))) q,
+    }
+
+/// After the name: `extends` is refused by name (the prototype parent chain and
+/// `super` are later phases), then the body.
+#[terminating]
+def cb_class_open (p : CbP) : ClassStep :=
+    match CbTok.kind (cb_peek p) {
+        CbTokKind.cb_tk_keyword w =>
+            if String.beq w "extends" then
+                ClassStep.class_err (cb_deferred_at (cb_peek_span p) "class `extends`")
+            else cb_class_brace p,
+        _ => cb_class_brace p,
+    }
+
+#[terminating]
+def cb_class_brace (p : CbP) : ClassStep :=
+    match cb_eat_punct p "{" {
+        StStep.st_err e => ClassStep.class_err e,
+        StStep.st_ok q => cb_class_elts q List.empty false,
+    }
+
+/// The element loop. `seen_ctor` carries the duplicate-constructor early error:
+/// a second `constructor` is a positioned parse error, not a refusal.
+#[terminating]
+def cb_class_elts (p : CbP) (acc : List CbClassElt) (seen_ctor : Bool) : ClassStep :=
+    if cb_is_punct p "}" then ClassStep.class_ok (List.reverse acc) (cb_advance p)
+    else cb_class_elt p acc seen_ctor
+
+#[terminating]
+def cb_class_elt (p : CbP) (acc : List CbClassElt) (seen_ctor : Bool) : ClassStep :=
+    if cb_is_punct p ";" then cb_class_elts (cb_advance p) acc seen_ctor
+    else if cb_is_punct p "[" then
+        ClassStep.class_err (cb_deferred_at (cb_peek_span p) "computed class element names")
+    else if cb_is_punct p "*" then
+        ClassStep.class_err (cb_deferred_at (cb_peek_span p) "generator methods")
+    else
+        match cb_prop_name (cb_peek p) {
+            Option.some name => cb_class_elt_named name p acc seen_ctor,
+            Option.none =>
+                ClassStep.class_err (cb_parse_error (cb_peek_span p)
+                    (cb_expect_message p "a class element name")),
+        }
+
+/// A named element. The token AFTER the name decides what it is: `(` makes it a
+/// method (so `static() {}` is a method named `static`), and the contextual
+/// modifiers -- `static`, `get`, `set`, `async` -- are refused by name when they
+/// introduce one rather than name one.
+#[terminating]
+def cb_class_elt_named (name : String) (p : CbP) (acc : List CbClassElt) (seen_ctor : Bool)
+    : ClassStep :=
+    if cb_tok_is_punct (cb_peek2 p) "(" then cb_class_method name p acc seen_ctor
+    else if String.beq name "static" then
+        ClassStep.class_err (cb_deferred_at (cb_peek_span p) "static class elements")
+    else if String.beq name "get" then
+        ClassStep.class_err (cb_deferred_at (cb_peek_span p) "class accessors")
+    else if String.beq name "set" then
+        ClassStep.class_err (cb_deferred_at (cb_peek_span p) "class accessors")
+    else if String.beq name "async" then
+        ClassStep.class_err (cb_deferred_at (cb_peek_span p) "async class methods")
+    else if cb_tok_is_punct (cb_peek2 p) "*" then
+        ClassStep.class_err (cb_deferred_at (cb_peek_span p) "generator methods")
+    else if cb_tok_is_punct (cb_peek2 p) "=" then
+        ClassStep.class_err (cb_deferred_at (cb_peek_span p) "class fields")
+    else if cb_tok_is_punct (cb_peek2 p) ";" then
+        ClassStep.class_err (cb_deferred_at (cb_peek_span p) "class fields")
+    else
+        ClassStep.class_err (cb_parse_error (cb_peek_span p)
+            (cb_expect_message p "`(` after a class element name"))
+
+/// `name (params) { body }` -- p is ON the name, so the `(` is the next token.
+#[terminating]
+def cb_class_method (name : String) (p : CbP) (acc : List CbClassElt) (seen_ctor : Bool)
+    : ClassStep :=
+    let at : CbSpan := cb_peek_span p in
+    let is_ctor : Bool := String.beq name "constructor" in
+    if Bool.and is_ctor seen_ctor then
+        ClassStep.class_err (cb_parse_error at "duplicate constructor in a class body")
+    else
+        match cb_eat_punct (cb_advance p) "(" {
+            StStep.st_err e => ClassStep.class_err e,
+            StStep.st_ok q =>
+                cb_class_method_params at name is_ctor (cb_parse_params q List.empty) acc seen_ctor,
+        }
+
+#[terminating]
+def cb_class_method_params (at : CbSpan) (name : String) (is_ctor : Bool) (step : ParamsStep)
+    (acc : List CbClassElt) (seen_ctor : Bool) : ClassStep :=
+    match step {
+        ParamsStep.params_err e => ClassStep.class_err e,
+        ParamsStep.params_ok params q =>
+            cb_class_method_body at name is_ctor params q acc seen_ctor,
+    }
+
+#[terminating]
+def cb_class_method_body (at : CbSpan) (name : String) (is_ctor : Bool) (params : List CbParam)
+    (p : CbP) (acc : List CbClassElt) (seen_ctor : Bool) : ClassStep :=
+    match cb_eat_punct p "{" {
+        StStep.st_err e => ClassStep.class_err e,
+        StStep.st_ok q =>
+            cb_class_method_body_of at name is_ctor params (cb_parse_block_stmts q List.empty)
+                acc seen_ctor,
+    }
+
+#[terminating]
+def cb_class_method_body_of (at : CbSpan) (name : String) (is_ctor : Bool) (params : List CbParam)
+    (step : StmtsStep) (acc : List CbClassElt) (seen_ctor : Bool) : ClassStep :=
+    match step {
+        StmtsStep.stmts_err e => ClassStep.class_err e,
+        StmtsStep.stmts_ok body q =>
+            cb_class_method_build at name is_ctor params body q acc seen_ctor,
+    }
+
+#[terminating]
+def cb_class_method_build (at : CbSpan) (name : String) (is_ctor : Bool) (params : List CbParam)
+    (body : List CbStmt) (p : CbP) (acc : List CbClassElt) (seen_ctor : Bool) : ClassStep :=
+    let span : CbSpan := cb_span_from at (cb_end_here p) in
+    if is_ctor then
+        cb_class_elts p (List.cons (CbClassElt.cb_elt_ctor params body span) acc) true
+    else
+        cb_class_elts p (List.cons (CbClassElt.cb_elt_method name params body span) acc) seen_ctor
 
 /// A `function` EXPRESSION: `function name?(params) { body }`, with the name
 /// optional (and, when present, scoped to the function itself).
@@ -2073,7 +2251,7 @@ def cb_stmt_keyword (w : String) (p : CbP) : StmtStep :=
     else if String.beq w "continue" then cb_stmt_continue p
     else if String.beq w "debugger" then cb_stmt_debugger p
     else if String.beq w "with" then cb_deferred_stmt (cb_peek_span p) "`with`"
-    else if String.beq w "class" then cb_deferred_stmt (cb_peek_span p) "a class declaration"
+    else if String.beq w "class" then cb_stmt_class p
     else if String.beq w "import" then cb_deferred_stmt (cb_peek_span p) "a module `import`"
     else if String.beq w "export" then cb_deferred_stmt (cb_peek_span p) "a module `export`"
     else cb_expr_stmt p

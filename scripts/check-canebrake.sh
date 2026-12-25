@@ -120,7 +120,9 @@ for verb in parse run; do
     grep -q 'parse error' "$tmp/pe.out" || fail "$verb: parse-error message: $(cat "$tmp/pe.out")"
 done
 
-printf 'class A {}\n' >"$tmp/deferred.js"
+# A construct a later phase owns, still refused BY NAME now that plain classes
+# have landed: `extends` needs the prototype parent chain and `super`.
+printf 'class A extends B {}\n' >"$tmp/deferred.js"
 for verb in parse run; do
     code=0
     "$tmp/canebrake" "$verb" "$tmp/deferred.js" >"$tmp/df.out" 2>&1 || code=$?

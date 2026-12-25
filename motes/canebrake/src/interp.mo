@@ -92,6 +92,7 @@ use lib::realm {
 use lib::ast {
     CbExpr, CbExprNode, CbStmt, CbStmtNode, CbPat, CbBindKind, CbBinOp, CbLogicOp,
     CbUnOp, CbUpdateOp, CbAssignOp, CbProp, CbParam, CbCase, CbForHead, CbDeclarator,
+    CbClassElt,
     CbScript, cb_ex, cb_stmt, CbExpr.span, CbExpr.node, CbStmt.span, CbStmt.node, CbPat.name,
     CbBindKind.name,
 }
@@ -511,6 +512,7 @@ def cb_eval_node (r : CbRun) (env : I64) (n : CbExprNode) (span : CbSpan) : CbVa
         CbExprNode.ex_call callee args optional =>
             cb_chain_value (cb_eval_call_chain r env callee args optional span),
         CbExprNode.ex_function name params body => cb_eval_function r env name params body,
+        CbExprNode.ex_class name elts => cb_eval_class r env name elts,
         CbExprNode.ex_arrow params expr_body block_body =>
             cb_eval_arrow r env params expr_body block_body,
         // `( e )` is transparent to evaluation: the node exists so the PARSER can
@@ -925,11 +927,15 @@ def cb_native_is_ctor (key : String) : Bool :=
     else if String.beq key "SyntaxError" then true
     else String.beq key "ReferenceError"
 
-/// A user function: arrows are not constructible, and everything else builds
-/// the fresh object on `F.prototype`.
+/// A user function: arrows are not constructible, and neither is anything
+/// without a `.prototype` -- a class METHOD, which the spec's MethodDefinition
+/// makes without [[Construct]]. Everything else builds the fresh object on
+/// `F.prototype`.
 #[partial]
 def cb_new_user (r : CbRun) (clo : CbFn) (args : List CbVal) (span : CbSpan) : CbValue :=
     if clo.arrow then cb_throw_error r 1i64 "TypeError" "an arrow function is not a constructor"
+    else if I64.lt clo.proto 0i64 then
+        cb_throw_error r 1i64 "TypeError" (String.concat clo.name " is not a constructor")
     else cb_new_user_alloc r clo args span
 
 #[partial]
@@ -957,6 +963,157 @@ def cb_new_result (r : CbRun) (fresh : CbVal) (v : CbVal) : CbValue :=
     match v {
         CbVal.cb_obj _ _ => CbValue.cb_value v r,
         _ => CbValue.cb_value fresh r,
+    }
+
+// ─── class ───
+
+/// A class's value: the constructor function, with every method installed on
+/// its `.prototype` object. The shape mirrors `cb_eval_function`: the Option
+/// is matched FIRST, so each path holds a plain name (or none), and the
+/// element list travels as a `Shared` because it is read twice -- once to find
+/// the constructor, once to install the methods. The class name, when present,
+/// is bound in a child environment that the constructor and every method
+/// capture -- the same shape a named function expression uses for its own
+/// name, so `class C { m() { return C; } }` works. DEVIATION, recorded: the
+/// realm's prototype objects are siblings under one root, so a method read
+/// still walks that flat chain.
+#[partial]
+def cb_eval_class (r : CbRun) (env : I64) (name : Option String) (elts : List CbClassElt) : CbValue :=
+    match name {
+        Option.none => cb_eval_class_anon r env elts,
+        Option.some n => cb_eval_class_named r env n elts,
+    }
+
+/// The anonymous path: the constructor is named "" and no inner name is bound.
+def cb_eval_class_anon (r : CbRun) (env : I64) (elts : List CbClassElt) : CbValue :=
+    match cb_env_child r env {
+        Pair.pair cid r1 => cb_class_make r1 cid "" false elts,
+    }
+
+/// The named path: the name is bound in the child scope once the constructor
+/// exists, exactly what `cb_named_fn_store` does for a function expression.
+def cb_eval_class_named (r : CbRun) (env : I64) (name : String) (elts : List CbClassElt) : CbValue :=
+    match cb_env_child r env {
+        Pair.pair cid r1 => cb_class_make r1 cid name true elts,
+    }
+
+/// The shared core. `nameText` is the constructor's `.name` and `bindName` says
+/// whether it is also bound in `cid` (the named path); both are `Copy`, so they
+/// may be named freely. `elts` is read twice, so it goes through `Shared.of` --
+/// the sanctioned route for a `List`, which has no `Copy` instance.
+#[partial]
+def cb_class_make (r : CbRun) (cid : I64) (nameText : String) (bindName : Bool)
+    (elts : List CbClassElt) : CbValue :=
+    let shared : Shared (List CbClassElt) := Shared.of elts in
+    Shared.read shared (fn es => cb_class_make_ctor r cid nameText bindName shared es)
+
+/// The constructor half: find the `constructor` element (or the default empty
+/// one) and build the closure, capturing `cid` so the class name is in scope
+/// inside the body. Both scrutinees are bound before the match, per the step
+/// discipline.
+#[partial]
+def cb_class_make_ctor (r : CbRun) (cid : I64) (nameText : String) (bindName : Bool)
+    (shared : Shared (List CbClassElt)) (es : List CbClassElt) : CbValue :=
+    let ctor : Pair (List CbParam) (List CbStmt) := cb_class_ctor es in
+    match ctor {
+        Pair.pair cparams cbody =>
+            cb_class_make_ctor_go r cid nameText bindName shared cparams cbody,
+    }
+
+#[partial]
+def cb_class_make_ctor_go (r : CbRun) (cid : I64) (nameText : String) (bindName : Bool)
+    (shared : Shared (List CbClassElt)) (cparams : List CbParam) (cbody : List CbStmt) : CbValue :=
+    let made : Pair CbVal CbRun := cb_fn_with_proto r nameText cparams cbody cid in
+    match made {
+        Pair.pair ctorVal r1 => cb_class_make_methods r1 cid nameText bindName shared ctorVal,
+    }
+
+/// The methods half: bind the inner name if this is the named path, then read
+/// the element list a second time and install each method on the constructor's
+/// prototype.
+#[partial]
+def cb_class_make_methods (r : CbRun) (cid : I64) (nameText : String) (bindName : Bool)
+    (shared : Shared (List CbClassElt)) (ctorVal : CbVal) : CbValue :=
+    let r1 : CbRun := cb_class_bind_name r cid nameText bindName ctorVal in
+    Shared.read shared (fn es => cb_class_install_answer r1 cid es ctorVal)
+
+/// The inner name binding: the named path binds the class name in the child
+/// scope the constructor and the methods capture; the anonymous path binds
+/// nothing.
+def cb_class_bind_name (r : CbRun) (cid : I64) (nameText : String) (bindName : Bool)
+    (ctorVal : CbVal) : CbRun :=
+    if bindName then CbRun.with_store r (cb_env_bind (CbRun.store r) cid nameText ctorVal)
+    else r
+
+/// The answer: install the methods on the constructor's prototype (the handle
+/// is read out of the constructor's payload) and answer the constructor itself.
+#[partial]
+def cb_class_install_answer (r : CbRun) (cid : I64) (es : List CbClassElt) (ctorVal : CbVal)
+    : CbValue :=
+    match cb_val_as_fn ctorVal {
+        Option.some clo => CbValue.cb_value ctorVal (cb_class_install r cid clo.proto es),
+        Option.none => CbValue.cb_value ctorVal r,
+    }
+
+/// The constructor's params and body: the `constructor` element if the class
+/// has one, else the default empty constructor.
+def cb_class_ctor (elts : List CbClassElt) : Pair (List CbParam) (List CbStmt) :=
+    match elts {
+        List.empty => Pair.pair List.empty List.empty,
+        List.cons e rest => cb_class_ctor_step e rest,
+    }
+
+#[terminating]
+def cb_class_ctor_step (e : CbClassElt) (rest : List CbClassElt) : Pair (List CbParam) (List CbStmt) :=
+    match e {
+        CbClassElt.cb_elt_ctor p b _ => Pair.pair p b,
+        CbClassElt.cb_elt_method _ _ _ _ => cb_class_ctor rest,
+    }
+
+/// Install each method element on the prototype handle; constructor elements
+/// are skipped (the constructor was already built from them). The walk is
+/// structural -- `rest` shrinks at every step -- but the checker cannot see
+/// through the three-def helper chain, so the family carries `#[partial]`
+/// like the eval cycle around it.
+#[partial]
+def cb_class_install (r : CbRun) (cid : I64) (proto : I64) (elts : List CbClassElt) : CbRun :=
+    match elts {
+        List.empty => r,
+        List.cons e rest => cb_class_install_one r cid proto e rest,
+    }
+
+#[partial]
+def cb_class_install_one (r : CbRun) (cid : I64) (proto : I64) (e : CbClassElt)
+    (rest : List CbClassElt) : CbRun :=
+    match e {
+        CbClassElt.cb_elt_ctor _ _ _ => cb_class_install r cid proto rest,
+        CbClassElt.cb_elt_method name params body _ =>
+            cb_class_install_method r cid proto name params body rest,
+    }
+
+/// A method is built WITHOUT a `.prototype` object: the spec's MethodDefinition
+/// has no [[Construct]], so `new o.m()` must throw -- which `cb_new_user`
+/// answers from the -1 proto handle. `cb_fn_proto_read` already answers
+/// `undefined` for `.prototype` on such a function, which is also the spec's
+/// answer. This also saves one object allocation per method.
+#[partial]
+def cb_class_install_method (r : CbRun) (cid : I64) (proto : I64) (name : String)
+    (params : List CbParam) (body : List CbStmt) (rest : List CbClassElt) : CbRun :=
+    let mval : CbVal := cb_fn_of name params body cid -1i64 in
+    cb_class_install (CbRun.with_store r (cb_heap_put (CbRun.store r) proto name mval))
+        cid proto rest
+
+/// A class DECLARATION: evaluate the constructor, then bind the name. The
+/// hoisting pass already declared the TDZ slot, so this is the initialisation,
+/// exactly what a `let` with an initialiser does.
+#[partial]
+def cb_exec_class (r : CbRun) (env : I64) (name : String) (elts : List CbClassElt) : CbFlow :=
+    match cb_eval_class r env (Option.some name) elts {
+        CbValue.cb_value v r1 =>
+            CbFlow.cb_normal CbVal.cb_undefined (cb_bind_one_name r1 env name v true),
+        CbValue.cb_throw v r1 => CbFlow.cb_thrown v r1,
+        CbValue.cb_halt r1 => CbFlow.cb_stopped r1,
+        CbValue.cb_broken err r1 => CbFlow.cb_failed err r1,
     }
 
 // ─── unary, update, binary ───
@@ -3106,6 +3263,7 @@ def cb_exec_stmt_node (r : CbRun) (env : I64) (n : CbStmtNode) : CbFlow :=
         CbStmtNode.st_expr e _ => cb_exec_expr_stmt r env e,
         CbStmtNode.st_var kind decls => cb_exec_var r env kind decls,
         CbStmtNode.st_func name params body => cb_exec_func r env name params body,
+        CbStmtNode.st_class name elts => cb_exec_class r env name elts,
         CbStmtNode.st_block body => cb_exec_block r env body,
         CbStmtNode.st_if c t f => cb_exec_if r env c t f,
         CbStmtNode.st_while c b => cb_exec_while r env c b,
@@ -5006,6 +5164,7 @@ def cb_hoist_node (r : CbRun) (venv : I64) (n : CbStmtNode) : CbRun :=
     match n {
         CbStmtNode.st_var kind decls => cb_hoist_var r venv kind decls,
         CbStmtNode.st_func name params body => cb_hoist_func r venv name params body,
+        CbStmtNode.st_class name _ => cb_declare r venv name true,
         CbStmtNode.st_block body => cb_hoist_stmts r venv body,
         CbStmtNode.st_if _ t f => cb_hoist_if r venv t f,
         CbStmtNode.st_while _ b => cb_hoist_one r venv b,

@@ -282,6 +282,10 @@ pub type CbExprNode {
     /// An arrow function. The body is an EXPRESSION for `x => x + 1` and a
     /// statement list for `x => { return x; }`.
     ex_arrow (params : List CbParam) (expr_body : Option CbExpr) (block_body : List CbStmt),
+    /// A class expression. `name` is `none` for an anonymous one; the name, when
+    /// present, is bound inside the class body (the constructor and every method
+    /// capture it), exactly as a named function expression binds its own name.
+    ex_class (name : Option String) (elts : List CbClassElt),
     /// `...x`, in an argument list or an array literal.
     ex_spread (value : CbExpr),
     /// `( e )`, kept as a node rather than dropped.
@@ -330,6 +334,9 @@ pub type CbStmtNode {
     st_break (label : Option String),
     st_continue (label : Option String),
     st_labeled (label : String) (body : CbStmt),
+    /// `class C { … }` -- a lexical binding of the constructor, TDZ-declared by
+    /// the hoisting pass like a `let`.
+    st_class (name : String) (elts : List CbClassElt),
     st_empty,
     st_debugger,
 }
@@ -368,6 +375,19 @@ pub struct CbParam {
     default : Option CbExpr,
     rest : Bool,
     span : CbSpan,
+}
+
+/// One element of a class body. The core form Phase 2b lands: a constructor
+/// and prototype methods. `extends`/`super`, `static` elements, accessors,
+/// computed names, generator/async methods and fields are refused BY NAME at
+/// the parser (later phases own them), so they have no constructor here.
+pub type CbClassElt {
+    /// `constructor (params) { body }`. At most one per class -- a second is the
+    /// parser's positioned early error.
+    cb_elt_ctor (params : List CbParam) (body : List CbStmt) (span : CbSpan),
+    /// `name (params) { body }` -- installed on the class's prototype object, so
+    /// `new C().name()` finds it through the chain.
+    cb_elt_method (name : String) (params : List CbParam) (body : List CbStmt) (span : CbSpan),
 }
 
 /// One `case` arm of a `switch`.
@@ -468,6 +488,8 @@ pub def CbExpr.render (e : CbExpr) : String :=
         CbExprNode.ex_arrow params expr_body block_body =>
             String.concat_list ["(arrow [", render_list render_param params, "] ",
                 render_opt_expr expr_body, " ", render_list CbStmt.render block_body, ")"],
+        CbExprNode.ex_class name elts =>
+            String.concat_list ["(class ", render_opt_name name, " ", render_class_elts elts, ")"],
         CbExprNode.ex_spread value => String.concat_list ["(spread ", CbExpr.render value, ")"],
         CbExprNode.ex_paren value => String.concat_list ["(paren ", CbExpr.render value, ")"],
     }
@@ -506,6 +528,8 @@ pub def CbStmt.render (s : CbStmt) : String :=
         CbStmtNode.st_continue l => String.concat_list ["(continue ", render_opt_name l, ")"],
         CbStmtNode.st_labeled l b =>
             String.concat_list ["(label ", l, " ", CbStmt.render b, ")"],
+        CbStmtNode.st_class name elts =>
+            String.concat_list ["(class ", name, " ", render_class_elts elts, ")"],
         CbStmtNode.st_empty => "empty",
         CbStmtNode.st_debugger => "debugger",
     }
@@ -514,6 +538,20 @@ def render_opt_name (n : Option String) : String :=
     match n {
         Option.some s => s,
         Option.none => "_",
+    }
+
+/// A class body's elements, for the render only.
+def render_class_elts (elts : List CbClassElt) : String :=
+    render_list render_class_elt elts
+
+def render_class_elt (e : CbClassElt) : String :=
+    match e {
+        CbClassElt.cb_elt_ctor params body _ =>
+            String.concat_list ["(ctor [", render_list render_param params, "] ",
+                render_list CbStmt.render body, ")"],
+        CbClassElt.cb_elt_method name params body _ =>
+            String.concat_list ["(method ", name, " [", render_list render_param params, "] ",
+                render_list CbStmt.render body, ")"],
     }
 
 def render_opt_pat (p : Option CbPat) : String :=

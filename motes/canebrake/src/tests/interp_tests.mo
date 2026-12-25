@@ -781,10 +781,75 @@ def proto_inherited_method : Bool :=
 
 /// The Phase-2b constructs still refused by name are pinned here, so flipping one on
 /// turns its assertion red and forces the real test to be written. `for`, labels,
-/// default/rest parameters, template literals and `new` left this list when their
-/// grammar landed; classes, destructuring and generators are still waiting.
+/// default/rest parameters, template literals, `new` and classes left this list when
+/// their grammar landed; destructuring and generators are still waiting.
 #[test]
-def a_class_is_still_refused_by_name : Bool := refuses "class C { }" "a class declaration"
+def a_destructuring_pattern_is_still_refused_by_name : Bool :=
+    refuses "var [a] = b;" "a destructuring pattern"
+
+#[test]
+def a_generator_is_still_refused_by_name : Bool :=
+    refuses "function* g() { }" "a generator"
+
+// ─── class ───
+
+#[test]
+def class_declaration_binds_a_function : Bool :=
+    String.beq (val "class C { } typeof C") "function"
+
+#[test]
+def class_constructor_runs_on_new : Bool :=
+    String.beq (val "class C { constructor() { this.x = 1; } } var o = new C(); o.x") "1"
+
+#[test]
+def class_constructor_takes_arguments : Bool :=
+    String.beq (val "class C { constructor(x) { this.x = x; } } var o = new C(9); o.x") "9"
+
+#[test]
+def class_default_constructor_makes_an_object : Bool :=
+    String.beq (val "class C { } var o = new C(); typeof o") "object"
+
+#[test]
+def class_method_is_reachable_through_the_prototype : Bool :=
+    String.beq (val "class C { m() { return 7; } } var o = new C(); o.m()") "7"
+
+#[test]
+def class_method_this_is_the_instance : Bool :=
+    // `get` followed by `(` names a METHOD called get -- the contextual keyword
+    // only modifies when it introduces an element rather than naming one.
+    String.beq (val "class C { constructor() { this.x = 3; } get() { return this.x; } } var o = new C(); o.get()") "3"
+
+#[test]
+def class_methods_live_on_the_constructor_prototype : Bool :=
+    String.beq (val "class C { m() { return 1; } } C.prototype.m = function () { return 2; }; var o = new C(); o.m()") "2"
+
+#[test]
+def class_inner_name_is_bound_in_methods : Bool :=
+    String.beq (val "class C { m() { return typeof C; } } var o = new C(); o.m()") "function"
+
+#[test]
+def class_expression_anonymous : Bool :=
+    String.beq (val "var C = class { m() { return 5; } }; var o = new C(); o.m()") "5"
+
+#[test]
+def class_expression_named_binds_its_own_name : Bool :=
+    String.beq (val "var D = class Inner { m() { return typeof Inner; } }; var o = new D(); o.m()") "function"
+
+#[test]
+def class_instanceof_uses_the_prototype : Bool :=
+    String.beq (val "class C { } var o = new C(); String(o instanceof C)") "true"
+
+#[test]
+def class_read_before_declaration_throws : Bool :=
+    // The hoisting pass declares the TDZ slot, so the read throws ReferenceError
+    // rather than answering undefined -- the same shape a `let` read takes.
+    String.beq (val "C; class C { }") "threw: ReferenceError"
+
+#[test]
+def class_method_is_not_a_constructor : Bool :=
+    // The spec's MethodDefinition has no [[Construct]]: a method carries no
+    // `.prototype` and `new` on it throws, where a plain function would construct.
+    String.beq (val "class C { m() { return 1; } } var o = new C(); new o.m()") "threw: TypeError"
 
 // ─── new ───
 
