@@ -35,13 +35,13 @@ use lang::types {
     qn_of, qualified_symbol_name, show_identifier, show_module_path, show_name_path, union_ids,
 }
 use lib::surface {
-    ClassS, DeclS, DefS, InductiveS, InstanceS, SCon, SMatchCase, SStructLitField, StructS,
-    Surface,
+    ClassS, DeclS, DefS, InductConstructorS, InductiveS, InstanceS, SCon, SMatchCase,
+    SStructLitField, StructS, Surface,
 }
 use lang::scope {
     OpenAlias, alias_map_empty, alias_map_insert, alias_map_lookup,
     collect_open_aliases_s, decl_def_name_s, modpath_eq, modpath_of,
-    resolve_open_alias_decls_s,
+    resolve_open_alias_decls_s, str_list_contains,
 }
 
 /// One module as the entry sees it: its identity, its file (for the
@@ -706,10 +706,109 @@ def qualify_modules_go_s (modules : List QualifyModule)
                 (qualify_modules_go_s rest owners_map global_map ambig),
     }
 
+/// The (constructor, owner-type) name pairs a module's inductive
+/// declarations introduce -- what `protect_own_ctors_s` needs and owner
+/// collection cannot see (`decl_def_name_s` returns an inductive's TYPE
+/// name, never its constructors). Both halves are source spellings.
+def own_ctor_names_s (decls : List DeclS) : List (Pair String String) :=
+    own_ctor_names_go_s decls List.empty
+
+def own_ctor_names_go_s (decls : List DeclS) (acc : List (Pair String String)) : List (Pair String String) :=
+    match decls {
+        List.empty => acc,
+        List.cons d rest =>
+            match d {
+                DeclS.inductive_ds ind =>
+                    own_ctor_names_go_s rest
+                        (own_ctor_names_of_s (show_name_path ind.name) ind.constructors acc),
+                _ => own_ctor_names_go_s rest acc,
+            },
+    }
+
+def own_ctor_names_of_s (type_name : String) (cns : List InductConstructorS)
+    (acc : List (Pair String String)) : List (Pair String String) :=
+    match cns {
+        List.empty => acc,
+        List.cons cn rest =>
+            own_ctor_names_of_s type_name rest
+                (List.cons (Pair.pair (show_name_path cn.name) type_name) acc),
+    }
+
+/// The module's own top-level DEF name keys -- the spellings the rename
+/// table keys on. A bare reference the module itself defines as a def
+/// keeps pointing at that def (owner rule 1), so `protect_own_ctors_s`
+/// must not override it with a constructor spelling: weaver.tui_app
+/// declares both the `DetailAction.detail_refresh` constructor and a
+/// `def detail_refresh`, and its bare `detail_refresh st.store t.id`
+/// call means the def.
+def own_def_keys_s (decls : List DeclS) : List String :=
+    own_def_keys_go_s decls List.empty
+
+def own_def_keys_go_s (decls : List DeclS) (acc : List String) : List String :=
+    match decls {
+        List.empty => acc,
+        List.cons d rest =>
+            match d {
+                DeclS.def_ds dd => own_def_keys_go_s rest (List.cons (show_name_path dd.name) acc),
+                _ => own_def_keys_go_s rest acc,
+            },
+    }
+
+/// Keep a module's own constructor references on its own constructors.
+///
+/// Owner collection counts only defs (and type/class names), so the global
+/// rename map re-points EVERY bare reference to a singly-owned name --
+/// including references that mean a module's OWN inductive constructor.
+/// Live case (PR #361): tui gained a top-level `def table`, and toml.mo's
+/// bare `table (...)` -- its own `Toml.Value.table` constructor -- was
+/// re-pointed at tui's def, failing weaver's build with `expected
+/// Toml.Value, found Widget`. The rewrite target is the DOTTED
+/// type-qualified spelling (`Toml.Value.table`), the same shape a
+/// source-written `Option.some` reference takes: the build's scope stamps
+/// every decl with the TARGET's module path (prepare_decl_groups' one-owner
+/// rule), so a module-qualified `toml.toml::table` spelling cannot resolve
+/// there, while the dotted spelling resolves through the inductive lookup's
+/// unique-suffix fallback. Insert it for each own-ctor name the table
+/// already targets (the contested ones -- an uncontested name still
+/// resolves bare and stays untouched), EXCEPT names the module also
+/// declares as a def: there the bare reference means the def (rule 1) and
+/// the table already points at it.
+///
+/// Known limits, both pre-existing: a cross-module `open T {c}` reference
+/// is still stealable (owner rule 2 matches only module-spelled aliases),
+/// and two constructors sharing a bare name in one closure still collide
+/// on the scope's bare key.
+def protect_own_ctors_s (mi : QualifyModule) (renames : HashMap String String) : HashMap String String :=
+    match mi {
+        QualifyModule.mk _path _fp decls =>
+            protect_own_ctors_go_s (own_ctor_names_s decls) (own_def_keys_s decls) renames,
+    }
+
+def protect_own_ctors_go_s (names : List (Pair String String)) (own_defs : List String)
+    (renames : HashMap String String) : HashMap String String :=
+    match names {
+        List.empty => renames,
+        List.cons p rest =>
+            match p {
+                Pair.pair ctor type_name =>
+                    if str_list_contains own_defs ctor
+                    then protect_own_ctors_go_s rest own_defs renames
+                    else
+                        match alias_map_lookup ctor renames {
+                            Option.some _ =>
+                                protect_own_ctors_go_s rest own_defs
+                                    (alias_map_insert ctor
+                                        (String.concat type_name (String.concat "." ctor)) renames),
+                            Option.none => protect_own_ctors_go_s rest own_defs renames,
+                        },
+            },
+    }
+
 def qualify_one_module_s (mi : QualifyModule) (owners_map : HashMap String (List ModulePath))
     (global_map : HashMap String String) (ambig : List String) : QualifyModule :=
-    let renames := module_rename_map_s mi.path (collect_open_aliases_s mi.decls)
+    let renames0 := module_rename_map_s mi.path (collect_open_aliases_s mi.decls)
         (module_import_paths_s mi.decls) owners_map ambig global_map in
+    let renames := protect_own_ctors_s mi renames0 in
     // References first, then definitions: the rewriter matches a reference
     // by its BARE name, and only `Def.name`-shaped fields are renamed by
     // the definition half, so the two steps stay independent.

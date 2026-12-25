@@ -7,7 +7,7 @@ use lang::types {
     UseItem, Visibility, binder_named, sentinel, show_identifier, show_name_path,
 }
 use lang::surface {
-    ClassS, DeclS, DefS, InductiveS, StructFieldS, StructS, Surface,
+    ClassS, DeclS, DefS, InductConstructorS, InductiveS, StructFieldS, StructS, Surface,
 }
 use lang::module {
     ModuleInfo, best_effort_failed, elaborate_module_decls_reporting, module_decls_of,
@@ -49,6 +49,67 @@ def test_qualify_local_definition_wins : IO Bool := do {
     match r {
         Result.err _ => return false,
         Result.ok ms => return (list_contains_str (qtest_body_refs ms) "a::shared"),
+    }
+}
+
+/// RED (PR #361): a module's OWN constructor reference was stolen by a
+/// same-named def in another module. Owner collection counts only defs,
+/// so the global rename map re-pointed `a`'s bare `shared` -- which `a`
+/// means as its own inductive's constructor -- at `b`'s `def shared`.
+/// Live version: toml.mo's bare `table` lost to tui's `def table`,
+/// failing weaver's build with `expected Toml.Value, found Widget`.
+/// The fix rewrites the contested reference to the dotted type-qualified
+/// spelling (`Box.shared`), the shape a source-written `Option.some`
+/// reference takes.
+#[test]
+def test_qualify_own_constructor_reference_is_not_stolen : IO Bool := do {
+    let a := qtest_module "a" (List.cons (qtest_ctor_type "Box" "shared")
+        (List.cons (qtest_def_s "caller" "shared") List.empty));
+    let b := qtest_module "b" (List.cons (qtest_def_s "shared" "y") List.empty);
+    let r <- qualify_modules false (List.cons a (List.cons b List.empty));
+    match r {
+        Result.err _ => return false,
+        Result.ok ms => return (list_contains_str (qtest_body_refs ms) "Box.shared"),
+    }
+}
+
+/// The uncontested twin: with no def owning the name, an own-constructor
+/// reference keeps its bare spelling -- the scope's bare-key lookup finds
+/// the constructor, and only a contested name takes the qualified detour.
+#[test]
+def test_qualify_uncontested_own_constructor_reference_stays_bare : IO Bool := do {
+    let a := qtest_module "a" (List.cons (qtest_ctor_type "Box" "shared")
+        (List.cons (qtest_def_s "caller" "shared") List.empty));
+    let r <- qualify_modules false (List.cons a List.empty);
+    match r {
+        Result.err _ => return false,
+        Result.ok ms => return (list_contains_str (qtest_body_refs ms) "shared"),
+    }
+}
+
+/// The both-declared shape: the module declares the constructor AND a def
+/// with the same bare name, and a bare reference means the DEF --
+/// weaver.tui_app's `detail_refresh st.store t.id` call next to its
+/// `DetailAction.detail_refresh` constructor. The protective rewrite must
+/// not fire: owner rule 1 already points the reference at the module's own
+/// def, and overriding it with the constructor spelling broke weaver's
+/// build with `expected B, found DialogStep`.
+#[test]
+def test_qualify_own_def_wins_over_own_constructor : IO Bool := do {
+    let caller : DefS := DefS.mk (bare_npath "caller") Surface.hole
+        (Surface.app (Surface.var sentinel (DebugName.named (Identifier.id "shared")))
+            (Surface.var sentinel (DebugName.named (Identifier.id "y"))))
+        ([] : List TypeConstraint) ([] : List Attribute) Visibility.package_private List.empty;
+    let a := qtest_module "a" (List.cons (qtest_ctor_type "Box" "shared")
+        (List.cons (qtest_def_s "shared" "x") (List.cons (DeclS.def_ds caller) List.empty)));
+    let r <- qualify_modules false (List.cons a List.empty);
+    match r {
+        Result.err _ => return false,
+        Result.ok ms =>
+            let refs := qtest_body_refs ms in
+            return (if list_contains_str refs "a::shared"
+                then Bool.not (list_contains_str refs "Box.shared")
+                else false),
     }
 }
 
@@ -423,6 +484,14 @@ def struct_field_default_refs (fields : List StructField) : List String := match
                 },
         },
 }
+
+/// `type <name> { <ctor> }` -- one inductive whose single constructor
+/// carries the bare name these probes collide on.
+#[partial]
+def qtest_ctor_type (name : String) (ctor : String) : DeclS :=
+    DeclS.inductive_ds (InductiveS.mk (bare_npath name) List.empty Surface.hole
+        (List.cons (InductConstructorS.mk (bare_npath ctor) List.empty Surface.hole) List.empty)
+        List.empty Visibility.package_private)
 
 #[partial]
 def qtest_type (name : String) : DeclS :=
