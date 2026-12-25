@@ -82,7 +82,7 @@ pub struct CbFm {
 
 pub def cb_fm_empty : CbFm :=
     { flags := List.empty, includes := List.empty, features := List.empty,
-      neg_phase := Option.none, neg_type := Option.none }
+        neg_phase := Option.none, neg_type := Option.none }
 
 /// The text between the first `/*---` and the following `---*/`, or "" when
 /// the file carries no frontmatter. test262 puts the YAML block in the
@@ -199,13 +199,13 @@ def cb_fm_set_list_pick (which : I64) (items : List String) (flags : List String
     (neg_type : Option String) : CbFm :=
     if I64.beq which 1i64 then
         { flags := items, includes := includes, features := features,
-          neg_phase := neg_phase, neg_type := neg_type }
+            neg_phase := neg_phase, neg_type := neg_type }
     else if I64.beq which 2i64 then
         { flags := flags, includes := items, features := features,
-          neg_phase := neg_phase, neg_type := neg_type }
+            neg_phase := neg_phase, neg_type := neg_type }
     else
         { flags := flags, includes := includes, features := items,
-          neg_phase := neg_phase, neg_type := neg_type }
+            neg_phase := neg_phase, neg_type := neg_type }
 
 /// Append one block-list item to the mode's field.
 def cb_fm_add_item (fm : CbFm) (mode : I64) (item : String) : CbFm :=
@@ -219,13 +219,13 @@ def cb_fm_add_item_pick (mode : I64) (item : String) (flags : List String)
     (neg_type : Option String) : CbFm :=
     if I64.beq mode 1i64 then
         { flags := List.append flags [item], includes := includes, features := features,
-          neg_phase := neg_phase, neg_type := neg_type }
+            neg_phase := neg_phase, neg_type := neg_type }
     else if I64.beq mode 2i64 then
         { flags := flags, includes := List.append includes [item], features := features,
-          neg_phase := neg_phase, neg_type := neg_type }
+            neg_phase := neg_phase, neg_type := neg_type }
     else
         { flags := flags, includes := includes, features := List.append features [item],
-          neg_phase := neg_phase, neg_type := neg_type }
+            neg_phase := neg_phase, neg_type := neg_type }
 
 /// Set a `negative:` sub-key.
 def cb_fm_set_neg (fm : CbFm) (which : I64) (value : String) : CbFm :=
@@ -239,10 +239,10 @@ def cb_fm_set_neg_pick (which : I64) (value : String) (flags : List String)
     (neg_type : Option String) : CbFm :=
     if I64.beq which 1i64 then
         { flags := flags, includes := includes, features := features,
-          neg_phase := Option.some value, neg_type := neg_type }
+            neg_phase := Option.some value, neg_type := neg_type }
     else
         { flags := flags, includes := includes, features := features,
-          neg_phase := neg_phase, neg_type := Option.some value }
+            neg_phase := neg_phase, neg_type := Option.some value }
 
 // ─── skip policy ───
 
@@ -555,7 +555,7 @@ def cb_walk_bump (w : CbWalk) (dp : I64) (df : I64) (ds : I64) (dpr : I64) : CbW
     match w {
         { pass, fail, skip, ran, printed } =>
             { pass := pass + dp, fail := fail + df, skip := skip + ds,
-              ran := ran + 1i64, printed := printed + dpr },
+                ran := ran + 1i64, printed := printed + dpr },
     }
 
 // ─── the harness files ───
@@ -601,7 +601,7 @@ def cb_walk_add_of (p1 : I64) (f1 : I64) (s1 : I64) (r1 : I64) (pr1 : I64) (b : 
     match b {
         { pass, fail, skip, ran, printed } =>
             { pass := p1 + pass, fail := f1 + fail, skip := s1 + skip,
-              ran := r1 + ran, printed := pr1 + printed },
+                ran := r1 + ran, printed := pr1 + printed },
     }
 
 /// The machine-readable line a gate script greps: `RESULT <dir> <pass> <fail> <skip>`.
