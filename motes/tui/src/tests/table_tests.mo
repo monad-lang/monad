@@ -179,7 +179,7 @@ def test_unsorted_column_has_no_marker : Bool :=
 // A table whose state is right but whose window is drawn one row off is a
 // bug users see and a state test cannot.
 
-use lib::core {empty_screen, mk_screen, mk_rect, screen_get_cell}
+use lib::core {empty_screen, mk_screen, mk_rect, screen_get_cell, cell_char_of}
 use lib::render {render}
 use lib::widget {table}
 
@@ -193,12 +193,16 @@ def two_rows : List TableRow :=
 
 /// The character at `(row, col)` of a rendered 6x20 screen, or "-" when the
 /// cell is empty. A `Screen` is `Option Cell` per position, so every probe
-/// has to unwrap; "-" keeps a test readable when it fails.
+/// has to unwrap; "-" keeps a test readable when it fails. The read goes
+/// through `cell_char_of`, not the `cell.char` projection: bare `Cell`
+/// collides with `init.view.Cell` in the build's flattened scope, and the
+/// projection resolves the struct by that bare name (core.mo's own
+/// workaround for the same collision).
 def at (rows : I64) (cols : I64) (r : I64) (c : I64) (st : TableState) : String :=
     let screen : Screen := render (table st) (mk_rect 0 0 cols rows) (mk_screen rows cols) in
     match screen_get_cell screen r c {
         Option.none => "-",
-        Option.some cell => cell.char
+        Option.some cell => cell_char_of cell
     }
 
 /// The header lands on row 0 and the body starts on row 1 -- the one-row
