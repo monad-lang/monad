@@ -89,53 +89,77 @@ what it wanted either way.
 
 ## The Attributes
 
-Three attributes turn the check off for one definition, in both compilers.
-They are the only way to write recursion the structural rule cannot see.
+Two attributes decide what happens to a definition the structural rule cannot
+justify. They are the only two.
 
-### `#[terminating]`
+### A written measure: `#[terminating <param>]`
 
-"I have checked this by hand; it is well-founded." Use it when the recursion
-really does decrease but not structurally — the arithmetic case above.
+A bare `#[terminating]` is **rejected** unless the structural rule already
+proves the definition — it is not an assertion the compiler takes on trust any
+more. What used to be a bare attribute is now a claim you have to make
+falsifiable, by naming the parameter that shrinks:
 
 ```monad
-#[terminating]
+#[terminating rest]
+def fill (b : Buf F32) (i : I64) (rest : List F64) : Buf F32 :=
+    match rest {
+        List.empty => b,
+        // position 0 is COMPUTED, so the left-to-right rule stops there;
+        // `rest` is destructured to `more`, which is a strict subterm
+        List.cons x more => fill (Buf.set_f32_own b i (F64.to_f32 x)) (I64.add i 1i64) more,
+    }
+```
+
+The name must be a declared parameter, and **every** recursive call must pass a
+strict subterm of it. `#[decreasing <param>]` is the older spelling and is
+verified identically. A measure that does not hold is an error, in both modes:
+this is the difference between the old attribute and this one.
+
+A strict subterm means a constructor projection — `rest` to `more`,
+`Nat.succ s` to `s`. It does **not** include arithmetic:
+
+```monad
+#[decreasing n]
+def fact (n : I64) : I64 :=
+    if n == 0 then 1 else n * fact (n - 1)   // error: `n - 1` is not a subterm
+```
+
+### `#[partial]`
+
+"This may not terminate, and that is intended" — the one exemption that needs no
+justification. It is where a definition whose measure is not statable must go: an
+`I64` counter (`fact (n - 1)` above), an `F64` convergence loop, a `String` being
+shortened, an interpreter driver loop. It is the corpus idiom, not a rarity.
+
+```monad
+#[partial]
 def factorial (n : I64) : I64 :=
     if n == 0
     then 1
     else n * factorial (n - 1)
 ```
 
-### `#[partial]`
+So the difference between the two is what you are telling the reader and what
+the compiler does with it: a **measure** is a claim that is checked and may fail;
+`#[partial]` is an admission that is accepted and asserts nothing.
 
-"This may not terminate, and that is intended." Use it for interpreters, driver
-loops, and search that may not converge.
+## The Ratchet
 
-```monad
-#[partial]
-def spin (n : I64) : I64 := spin n
+A mote declares its enforcement in `mote.toml`:
+
+```toml
+[termination]
+mode = "warn"
 ```
 
-### `#[decreasing <measure>]`
+The default (no table) is `error`. `warn` demotes exactly one verdict — a bare
+`#[terminating]` on a definition the structural rule cannot justify — so a mote
+can migrate over time. It is narrower than the affine ratchet on purpose: a
+*written measure that does not hold* still fails in `warn` mode, because that is
+a false claim rather than debt. Delete the table when the mote reaches zero.
 
-`#[terminating]`, plus a note to the reader of *which* argument is meant to be
-shrinking. Use it where "it terminates" alone would leave the next reader
-guessing.
-
-```monad
-#[decreasing n]
-def fact_acc (n : I64) (acc : I64) : I64 :=
-    if n == 0 then acc else fact_acc (n - 1) (n * acc)
-```
-
-The named measure is **not checked** — not against the parameter list, not
-against the recursive calls. It is documentation the compiler agrees to accept,
-and it exempts the definition exactly as `#[terminating]` does.
-
-The difference between the three is what you are telling the reader:
-`#[terminating]` is a claim about the code, `#[decreasing x]` is the same claim
-with its reason named, and `#[partial]` is an admission. Nothing verifies any of
-them, so an incorrect `#[terminating]` passes both compilers — and a definition
-the host's checker unfolds while type-checking will hang it.
+`init` and `std` carry no table and are at `error`; the remaining motes are at
+`warn` while they migrate.
 
 ## Practical Guidance
 
