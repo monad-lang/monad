@@ -11,11 +11,23 @@
 /// is ever used twice and the interpreter is affine-clean by construction
 /// rather than by exception.
 ///
-/// The cost is that a write is a cons cell, not a store, so this is obviously
-/// not what Phase 4's VM does -- and that is the point (§4.3): the tree
-/// interpreter is the oracle, and an oracle wants the version whose
+/// The cost is that a write copies a root-to-leaf path, not a whole store, so
+/// this is obviously not what Phase 4's VM does -- and that is the point (§4.3):
+/// the tree interpreter is the oracle, and an oracle wants the version whose
 /// correctness can be read off the page. Phase 4's `Buf`-backed arena is graded
 /// against it (§8.1 law J8).
+///
+/// ## The spine is a tree, not a list
+///
+/// Cells live in `lib::idmap`'s `CbIdMap`, an I64-keyed persistent AVL, so a
+/// lookup, an insert and a replace all cost O(log n) with path copying. The
+/// first version kept them in a newest-first association list whose write walk
+/// rebuilt the spine; writing a FRESH id rebuilt the WHOLE spine, so a loop
+/// whose body opens a block scope -- one environment cell per iteration --
+/// copied an i-entry spine on iteration i. MEASURED (2026-12-24): the gate's
+/// 10000-iteration fuel test peaked at 2.8 GB and was OOM-killed, where the
+/// same loop without braces peaked at 54 MB. `lib::idmap`'s own doc comment
+/// records the measurement and why `std::map`'s `BTreeMap` was not used.
 ///
 /// ## One store, two users
 ///
@@ -32,6 +44,7 @@
 /// could not tell apart from "undeclared".
 use std::list {}
 use lib::value {CbVal}
+use lib::idmap {CbIdMap, cb_idmap_empty, cb_idmap_lookup, cb_idmap_insert, cb_idmap_count}
 
 /// An object's or environment's contents.
 ///
@@ -67,25 +80,13 @@ pub instance Copy CbObj {
     def copy (o : CbObj) : Pair CbObj CbObj := Pair.pair o o
 }
 
-pub instance Copy (Pair I64 CbCell) {
-    def copy (p : Pair I64 CbCell) : Pair (Pair I64 CbCell) (Pair I64 CbCell) := Pair.pair p p
-}
-
-pub instance Clone (Pair I64 CbCell) {
-    def clone (p : Pair I64 CbCell) : Pair (Pair I64 CbCell) (Pair I64 CbCell) := Pair.pair p p
-}
-
-pub instance Copy (List (Pair I64 CbCell)) {
-    def copy (l : List (Pair I64 CbCell))
-        : Pair (List (Pair I64 CbCell)) (List (Pair I64 CbCell)) := Pair.pair l l
-}
-
 /// The store: cells by id, and the next id to hand out.
 ///
-/// Newest-first, so a redefinition (`var x = 1; var x = 2`) shadows rather than
-/// collides, and a lookup finds the latest binding in one walk.
+/// Ids come from a monotonic counter and are never reused, so every key is
+/// unique and the map needs no shadowing order: a write REPLACES the cell at
+/// its id, which `cb_idmap_insert` guarantees structurally.
 pub struct CbStore {
-    head : List (Pair I64 CbCell),
+    cells : CbIdMap CbCell,
     next : I64,
     /// The lines `console.log` has written, newest LAST.
     ///
@@ -104,20 +105,13 @@ pub instance Copy CbStore {
 /// The empty store. Ids start at 0; `-1` is reserved as "no handle", so a
 /// `parent` of `-1` means "chain ends here" without a second flag.
 pub def cb_store_empty : CbStore :=
-    let s : CbStore := { head := List.empty, next := 0i64, out := List.empty } in s
+    let s : CbStore := { cells := cb_idmap_empty, next := 0i64, out := List.empty } in s
 
 pub def cb_store_next (s : CbStore) : I64 := s.next
 
-/// Diagnostic: how many cells the store's spine holds. Used to verify that a write
+/// Diagnostic: how many cells the store holds. Used to verify that a write
 /// REPLACES rather than shadows; not part of the engine's surface.
-pub def cb_store_cell_count (s : CbStore) : I64 := cb_count_cells s.head
-
-#[terminating]
-def cb_count_cells (cells : List (Pair I64 CbCell)) : I64 :=
-    match cells {
-        List.empty => 0i64,
-        List.cons _ rest => 1i64 + cb_count_cells rest,
-    }
+pub def cb_store_cell_count (s : CbStore) : I64 := cb_idmap_count s.cells
 
 /// The captured output lines, oldest first.
 pub def cb_store_out (s : CbStore) : List String := List.reverse s.out
@@ -125,7 +119,7 @@ pub def cb_store_out (s : CbStore) : List String := List.reverse s.out
 /// Append one line of output.
 pub def cb_store_say (s : CbStore) (line : String) : CbStore :=
     match s {
-        { head, next, out } => { head := head, next := next, out := List.cons line out }
+        { cells, next, out } => { cells := cells, next := next, out := List.cons line out }
     }
 
 /// The captured output as text, one newline per line and one at the end. A host
@@ -145,30 +139,14 @@ def cb_output_join (lines : List String) (acc : List String) : String :=
 /// window in which an id names nothing.
 pub def cb_store_alloc (s : CbStore) : Pair I64 CbStore :=
     match s {
-        { head, next, out } =>
-            let t : CbStore := { head := head, next := next + 1i64, out := out } in
+        { cells, next, out } =>
+            let t : CbStore := { cells := cells, next := next + 1i64, out := out } in
             Pair.pair next t,
     }
 
-/// The cell named by `id`, or `none`. Newest-first, so the LATEST binding wins.
+/// The cell named by `id`, or `none`.
 pub def cb_store_get (s : CbStore) (id : I64) : Option CbCell :=
-    match s {
-        { head, next, .. } => cb_store_get_go head id,
-    }
-
-#[terminating]
-def cb_store_get_go (cells : List (Pair I64 CbCell)) (id : I64) : Option CbCell :=
-    match cells {
-        List.empty => Option.none,
-        List.cons p rest => cb_store_get_cell p rest id,
-    }
-
-#[terminating]
-def cb_store_get_cell (p : Pair I64 CbCell) (rest : List (Pair I64 CbCell)) (id : I64)
-    : Option CbCell :=
-    match p {
-        Pair.pair k v => if I64.beq k id then Option.some v else cb_store_get_go rest id,
-    }
+    cb_idmap_lookup id s.cells
 
 /// Write `id` to `cell`, REPLACING an earlier cell with the same id.
 ///
@@ -185,61 +163,27 @@ def cb_store_get_cell (p : Pair I64 CbCell) (rest : List (Pair I64 CbCell)) (id 
 ///   *twice* that -- but the shadowing figure was for a 13-cell prefix and a growing
 ///   spine, so it understates the real curve at large N.
 ///
+/// Replacement alone was not enough, though: the list spine's write walk still rebuilt
+/// the entries it passed, and writing a FRESH id walked the whole spine. A block-scope
+/// loop therefore paid O(i) on iteration i -- the measurement in `lib::idmap`'s doc
+/// comment. The tree charges one root-to-leaf path per write instead.
+///
 /// ## The snapshot property is preserved
 ///
 /// The old store is a VALUE: `test_a_write_does_not_reach_the_old_store` asserts that a
 /// write through the new store is invisible in the old one, and the affine-clean design
-/// depends on it. Replacing does NOT break that, because the new store gets a NEW SPINE:
-/// the cell list is rebuilt with one slot changed, so the old list is untouched and the
-/// entries after the match are shared rather than copied. What changes is that the new
-/// store holds ONE cell per id instead of one per write.
+/// depends on it. Replacing does NOT break that, because the insert path-copies: the new
+/// tree shares every subtree the walk did not touch, so the old tree is untouched. What
+/// changes is that the new store holds ONE cell per id instead of one per write.
 ///
 /// `cb_re_store_growth` in `tests/heap_tests.mo` asserts the size property directly: 1010
-/// writes to one id must leave the spine small, which the shadowing version failed.
-#[terminating]
+/// writes to one id must leave the store small, which the shadowing version failed.
 pub def cb_store_set (s : CbStore) (id : I64) (cell : CbCell) : CbStore :=
     match s {
-        { head, next, out } =>
-            let t : CbStore := { head := cb_set_walk head id cell, next := next, out := out } in
+        { cells, next, out } =>
+            let t : CbStore := { cells := cb_idmap_insert id cell cells, next := next, out := out } in
             t
     }
-
-/// Rebuild the cell list with `id` bound to `cell`.
-///
-/// An existing entry keeps its POSITION (a reassignment must not reorder keys), and an
-/// absent id is PREPENDED, which is the old newest-first behaviour. Prepending a new id
-/// and replacing an old one are the same single pass, so a write costs one walk of the
-/// list either way -- the same cost a lookup already paid.
-#[terminating]
-def cb_set_walk (cells : List (Pair I64 CbCell)) (id : I64) (cell : CbCell)
-    : List (Pair I64 CbCell) :=
-    cb_set_walk_go cells id cell List.empty
-
-/// `acc` holds the entries already rebuilt, reversed. The walk stops at the match and
-/// appends the untouched tail, so a replacement does not copy the entries after it.
-#[terminating]
-def cb_set_walk_go (cells : List (Pair I64 CbCell)) (id : I64) (cell : CbCell)
-    (acc : List (Pair I64 CbCell)) : List (Pair I64 CbCell) :=
-    match cells {
-        List.empty => List.cons (Pair.pair id cell) (List.reverse acc),
-        List.cons p rest => cb_set_walk_step p rest id cell acc,
-    }
-
-#[terminating]
-def cb_set_walk_step (p : Pair I64 CbCell) (rest : List (Pair I64 CbCell)) (id : I64)
-    (cell : CbCell) (acc : List (Pair I64 CbCell)) : List (Pair I64 CbCell) :=
-    match p {
-        Pair.pair k v => cb_set_walk_match k v rest id cell acc,
-    }
-
-/// The match test. `v` is carried rather than read from `p`, because the arm binder for
-/// `p` is affine and `k` is needed for the miss case.
-#[terminating]
-def cb_set_walk_match (k : I64) (v : CbCell) (rest : List (Pair I64 CbCell)) (id : I64)
-    (cell : CbCell) (acc : List (Pair I64 CbCell)) : List (Pair I64 CbCell) :=
-    if I64.beq k id then
-        List.append (List.reverse (List.cons (Pair.pair id cell) acc)) rest
-    else cb_set_walk_go rest id cell (List.cons (Pair.pair k v) acc)
 
 // ─── reading an object back ───
 

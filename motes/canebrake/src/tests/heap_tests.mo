@@ -260,20 +260,22 @@ def is_tdz (c : CbCell) : Bool :=
 
 // ─── a write must not grow the store ───
 
-/// A repeated write to ONE id must not lengthen the spine.
+/// A repeated write to ONE id must not grow the store.
 ///
 /// This is the property that makes a long-running script possible at all. The store used
 /// to shadow: every write consed a new cell and kept every earlier one, so a binding
 /// assigned in a loop retained one cell per iteration and every lookup walked the whole
 /// history. `cb_store_set` now REPLACES, and this is the assertion that it still does --
-/// it fails against the shadowing version, which is how it was checked.
+/// it fails against the shadowing version, which is how it was checked. The cells live
+/// in `lib::idmap`'s tree, which guarantees one node per key structurally; the test
+/// stays as the regression guard against a write path that ever reintroduces shadowing.
 #[test]
 def test_a_repeated_write_does_not_grow_the_store : Bool :=
     match cb_heap_object cb_store_empty (-1i64) {
         Pair.pair id s0 =>
             let start : Pair I64 CbStore := Pair.pair id s0 in
             let after : Pair I64 CbStore := cb_rewrite start 1010i64 0i64 in
-            cb_spine_small after,
+            cb_store_stays_small after,
     }
 
 /// Rewrite one id `n` times. The id and the store travel as a `Pair` because a def's
@@ -292,9 +294,9 @@ def cb_rewrite_once (state : Pair I64 CbStore) (i : I64) : Pair I64 CbStore :=
 def cb_write_and_keep (id : I64) (s : CbStore) (i : I64) : Pair I64 CbStore :=
     Pair.pair id (cb_heap_put s id "x" (cb_number_of_i64 i))
 
-/// After 1010 writes to one id the spine holds the object plus one cell, so "small" is
+/// After 1010 writes to one id the store holds the one object cell, so "small" is
 /// generous at 10. Under the old shadowing write this was 1011.
-def cb_spine_small (state : Pair I64 CbStore) : Bool :=
+def cb_store_stays_small (state : Pair I64 CbStore) : Bool :=
     match state {
         Pair.pair _ s => I64.lt (cb_store_cell_count s) 10i64,
     }
