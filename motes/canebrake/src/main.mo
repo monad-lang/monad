@@ -7,11 +7,12 @@
 ///     canebrake run FILE [--fuel N]
 ///     canebrake lex FILE
 ///     canebrake parse FILE
+///     canebrake test262 DIR [--limit N] [--fuel N] [--harness DIR]
 ///
 /// Exit codes are `CbError.exit_code`'s: `0` success, `1` usage/trap, `2` lex,
 /// `3` parse, `4` link, `5` throw, `6` out of fuel, `7` unsupported feature.
 use std::io {IO.println, IO.read_file, IO.write_stderr}
-use std::path {Path}
+use std::path {Path, Path.of, Path.parent, Path.child, Path.unsafe}
 use lib::error {CbError, CbErrorKind, CbSpan, cb_error, CbError.render_message, CbError.exit_code}
 use lib::pipeline {CbProgram, cb_host_stdout, cb_compile, cb_run_reporting}
 use lib::lexer {cb_lex}
@@ -20,9 +21,10 @@ use lib::parse {cb_tok_text}
 use lib::error {CbError.render_message}
 use lib::parse {cb_parse_tokens, cb_tok_text}
 use lib::ast {CbScript.render}
+use lib::test262 {cb_test262_run}
 
 def usage : String :=
-    "usage: canebrake run FILE [--fuel N]\n       canebrake lex FILE\n       canebrake parse FILE"
+    "usage: canebrake run FILE [--fuel N]\n       canebrake lex FILE\n       canebrake parse FILE\n       canebrake test262 DIR [--limit N] [--fuel N] [--harness DIR]"
 
 def main (args : List String) : IO I64 :=
     match args {
@@ -62,6 +64,7 @@ def dispatch (verb : String) (rest : List String) : IO I64 :=
     if String.beq verb "run" then run_file rest
     else if String.beq verb "lex" then show_file rest lex_source
     else if String.beq verb "parse" then show_file rest parse_source
+    else if String.beq verb "test262" then test262_cmd rest
     else if String.beq verb "help" then refuse usage
     else if String.beq verb "--help" then refuse usage
     else refuse (String.concat "unknown command: " (String.concat verb (String.concat "\n" usage)))
@@ -234,3 +237,87 @@ def cb_parse_digit (b : U8) (rest : List U8) (acc : I64) : I64 :=
     let d : I64 := U8.to_i64 b in
     if Bool.or (I64.lt d 48i64) (I64.gt d 57i64) then 10000000i64
     else cb_parse_i64_go rest (acc * 10i64 + (d - 48i64))
+
+// ─── the test262 harness verb ───
+
+/// `test262 DIR [--limit N] [--fuel N] [--harness DIR]`: run the Test262
+/// harness (lib::test262) over DIR -- the test262 `test/` directory -- and
+/// print one RESULT line per top-level directory plus a TOTAL. The exit code
+/// is 0 unless the arguments are wrong: conformance failures are DATA in the
+/// report, not a process failure, because the gate asserts floors on the
+/// pass counts rather than demanding zero failures.
+def test262_cmd (args : List String) : IO I64 :=
+    match args {
+        List.empty => refuse usage,
+        List.cons dir rest => test262_dir dir rest,
+    }
+
+def test262_dir (dir : String) (rest : List String) : IO I64 := do {
+    match Path.of dir {
+        Result.err _ => refuse (String.concat "empty path\n" usage),
+        Result.ok root => run_test262 root rest,
+    }
+}
+
+/// The argument list is affine and three option scans would each need it,
+/// so it is cloned into three owners up front -- the same idiom parse.mo
+/// uses for a list read twice.
+def run_test262 (root : Path) (args : List String) : IO I64 :=
+    match Clone.clone args {
+        Pair.pair a_limit a_rest => run_test262_split root a_limit a_rest,
+    }
+
+def run_test262_split (root : Path) (a_limit : List String) (a_rest : List String) : IO I64 :=
+    match Clone.clone a_rest {
+        Pair.pair a_fuel a_harness => run_test262_owned root a_limit a_fuel a_harness,
+    }
+
+def run_test262_owned (root : Path) (a_limit : List String) (a_fuel : List String)
+    (a_harness : List String) : IO I64 := do {
+    let limit := cb_limit_arg a_limit;
+    let fuel := cb_fuel_arg a_fuel;
+    let harness := cb_harness_arg a_harness root;
+    let rc <- cb_test262_run root harness limit fuel;
+    return rc
+}
+
+/// `--limit N`, defaulting to 0 (no cap). The cap applies per top-level
+/// directory, which is what makes a bounded gate leg representative.
+def cb_limit_arg (args : List String) : I64 :=
+    match cb_flag_value args "--limit" {
+        Option.some v => cb_parse_i64 v,
+        Option.none => 0i64,
+    }
+
+/// `--harness DIR`, defaulting to the test262 layout: the `harness/`
+/// sibling of the `test/` directory the cases were read from.
+def cb_harness_arg (args : List String) (root : Path) : Path :=
+    match cb_flag_value args "--harness" {
+        Option.some d => Path.unsafe d,
+        Option.none => cb_default_harness root,
+    }
+
+def cb_default_harness (root : Path) : Path :=
+    match Path.parent root {
+        Option.some p => Path.child p "harness",
+        Option.none => root,
+    }
+
+/// The value after a `--flag`, or none when the flag is absent or last.
+#[terminating]
+def cb_flag_value (args : List String) (flag : String) : Option String :=
+    match args {
+        List.empty => Option.none,
+        List.cons a rest => cb_flag_value_step a rest flag,
+    }
+
+#[terminating]
+def cb_flag_value_step (a : String) (rest : List String) (flag : String) : Option String :=
+    if String.beq a flag then cb_flag_value_head rest
+    else cb_flag_value rest flag
+
+def cb_flag_value_head (rest : List String) : Option String :=
+    match rest {
+        List.empty => Option.none,
+        List.cons v _ => Option.some v,
+    }

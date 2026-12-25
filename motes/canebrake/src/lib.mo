@@ -96,3 +96,7 @@ pub use lib::pipeline {
     cb_run_reporting, CbRunOut, CbRunOut.stop, CbRunOut.printed, cb_run_pure,
     cb_host_deny, cb_host_stdout, CbHost.write, CbHost.diagnose, CbHost.fuel,
 }
+pub use lib::test262 {
+    CbFm, CbVerdict, CbWalk, cb_test262_run, cb_fm_parse, cb_fm_text, cb_walk_zero,
+    CbVerdict.cb_pass, CbVerdict.cb_fail, CbVerdict.cb_skip,
+}

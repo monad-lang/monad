@@ -14,6 +14,8 @@
 #     stdout, every diagnostic on stderr;
 #   * the differential leg (`scripts/canebrake-diff.sh`) agrees with `node` on
 #     `fixtures/canebrake/*.js`, byte for byte, recording the Node version;
+#   * the Test262 harness leg (Phase 2.5) runs a bounded slice of the pinned
+#     corpus and asserts per-directory pass-count floors;
 #   * the Rust bootstrap host accepts the mote too, because
 #     `scripts/check-corpus.sh` sweeps `motes/` through it.
 #
@@ -32,6 +34,19 @@ trap 'rm -rf "$tmp"' EXIT
 fail() {
     echo "FAIL: $*" >&2
     exit 1
+}
+
+# Assert a RESULT line's pass count (field 3) is at least the floor. The
+# floors are the measured counts at the pinned test262 commit; the plan
+# records them and they may only rise.
+t262_floor() {
+    local out="$1" dir="$2" floor="$3"
+    local line pass
+    line=$(grep -E "^RESULT $dir " "$out" | head -1)
+    [ -n "$line" ] || fail "no RESULT line for test262 directory $dir"
+    pass=$(echo "$line" | awk '{print $3}')
+    [ "$pass" -ge "$floor" ] \
+        || fail "test262 $dir: pass count $pass is below the floor $floor (a regression, or the floor needs raising in the plan)"
 }
 
 mote=motes/canebrake
@@ -147,6 +162,31 @@ if command -v node >/dev/null 2>&1; then
         || fail "the differential leg disagreed with node"
 else
     echo "SKIP canebrake: node is not installed, so the differential leg cannot run"
+fi
+
+echo "== canebrake: the Test262 harness leg (Phase 2.5) =="
+# The corpus is a pinned submodule (fixtures/canebrake/test262, upstream commit
+# recorded in plans/library-ideas/javascript-engine.md); a checkout without it
+# skips LOUDLY, the same way the node leg skips when node is absent. The leg is
+# BOUNDED: --limit caps the cases run per top-level directory, because the tree
+# interpreter is far too slow for the full ~54k-file corpus in a gate. The
+# floors below are the measured pass counts at the pinned commit; the plan
+# records them and they may only RISE -- a regression that drops a directory
+# below its floor fails the gate.
+if [ -d fixtures/canebrake/test262/test ]; then
+    "$tmp/canebrake" test262 fixtures/canebrake/test262/test/language \
+        --harness fixtures/canebrake/test262/harness --limit 15 --fuel 200000 \
+        >"$tmp/t262.out" 2>&1 \
+        || fail "the test262 runner failed: $(tail -5 "$tmp/t262.out")"
+    grep -qE '^RESULT TOTAL ' "$tmp/t262.out" \
+        || fail "the test262 runner printed no TOTAL line: $(tail -5 "$tmp/t262.out")"
+    grep -E '^RESULT ' "$tmp/t262.out"
+    t262_floor "$tmp/t262.out" comments 11
+    t262_floor "$tmp/t262.out" punctuators 10
+    t262_floor "$tmp/t262.out" keywords 14
+    t262_floor "$tmp/t262.out" asi 11
+else
+    echo "SKIP canebrake: the test262 submodule is not checked out (run: git submodule update --init fixtures/canebrake/test262)"
 fi
 
 echo "== canebrake: the Rust host accepts the mote =="
