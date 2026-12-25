@@ -772,6 +772,18 @@ static rt_word view_scope_impl(rt_word handle, rt_word f) {
     return (rt_word)(intptr_t)apply_closure1_impl(RT_PTR(f), (int64_t)(intptr_t)c->payload);
 }
 
+/* `View.map`: apply `f` to the payload and wrap the result in a FRESH cell.
+   The original cell is untouched. The result is a `View B` — the payload
+   never escapes the View wrapper as an owner, which is what makes this
+   sound where `view_scope_impl` (returning a bare `B`) is not. See
+   plans/type-system/view-read-map.md. */
+static rt_word view_map_impl(rt_word handle, rt_word f) {
+    CellObj* c = cell_of(handle);
+    if (!c) return 0;
+    rt_word result = (rt_word)(intptr_t)apply_closure1_impl(RT_PTR(f), (int64_t)(intptr_t)c->payload);
+    return view_new_impl(result);
+}
+
 /* Applying a function held in a view (`View.call1`/`View.call2`,
    `init/src/view.mo`). A `View (A -> B)`'s payload word IS the closure, so
    this is `view_payload_impl` followed by the ordinary apply. The view is
@@ -2283,6 +2295,7 @@ rt_word monad_view_free(rt_word handle) { return view_free_impl(handle); }
    stay their own natives -- no `view_*` op is atomic, and `Ref` is shared
    across fibers (see `ref_update_impl`). */
 rt_word monad_view_scope(rt_word handle, rt_word f) { return view_scope_impl(handle, f); }
+rt_word monad_view_map(rt_word handle, rt_word f) { return view_map_impl(handle, f); }
 rt_word monad_view_update(rt_word handle, rt_word f) { return ref_update_impl(handle, f); }
 int64_t monad_view_add_i64(rt_word handle, int64_t delta) { return ref_add_i64_impl(handle, delta); }
 

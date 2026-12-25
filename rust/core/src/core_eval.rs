@@ -418,6 +418,10 @@ fn fire_or_accumulate(
       // `View.read` applies its continuation too, but returns the bare
       // result rather than a `RawIO` action (`init/src/view.mo`).
       crate::core_native::view_read(&args, globals, natives, cache)
+    } else if name.as_str() == "view_map" {
+      // `View.map` applies its function and wraps the result in a fresh
+      // cell, returning a `View B` (`init/src/view.mo`).
+      crate::core_native::view_map(&args, globals, natives, cache)
     } else if name.as_str() == "view_update" {
       // `Ref.update` applies its function against the registry: the full
       // evaluator, exactly like `await_fiber`.

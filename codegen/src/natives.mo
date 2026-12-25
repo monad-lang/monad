@@ -277,6 +277,12 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             // `passthrough`, not `raw_io_passthrough`: `View.with` returns the
             // continuation's plain result, not an `IO` action.
             else if String.beq target "view_read" then Option.some (NativeWrapKind.passthrough "monad_view_scope")
+            // `View.map` (`init/src/view.mo`): apply `f` to the payload and
+            // wrap the result in a FRESH cell, returning a `View B`. The
+            // payload never escapes the View wrapper as an owner — this is
+            // the sound replacement for `View.read`'s elimination shape.
+            // See plans/type-system/view-read-map.md.
+            else if String.beq target "view_map" then Option.some (NativeWrapKind.passthrough "monad_view_map")
             else if String.beq target "view_set" then Option.some (NativeWrapKind.passthrough "monad_view_set")
             else if String.beq target "view_free" then Option.some (NativeWrapKind.passthrough "monad_view_free")
             // `view_scope` takes a CLOSURE, so it returns `RawIO` and its
@@ -1411,6 +1417,7 @@ pub def runtime_declarations_for_with_ownership (kind : TargetKind) (ownership_o
     let d123 := mk_decl "monad_view_set" ["i64", "i64"] "i64" in
     let d124 := mk_decl "monad_view_free" ["i64"] "i64" in
     let d_view_scope := mk_decl "monad_view_scope" ["i64", "i64"] "i64" in
+    let d_view_map := mk_decl "monad_view_map" ["i64", "i64"] "i64" in
     // `init/src/view.mo`'s `Slot`: the handle is one i64 word, the empty
     // constructor takes none, and `take`/`peek` return a built `Pair`.
     let d160 := mk_decl "monad_slot_new" ["i64"] "i64" in
@@ -1585,7 +1592,7 @@ pub def runtime_declarations_for_with_ownership (kind : TargetKind) (ownership_o
         d88, d91, d91a, d92, d93, d94, d95, d96, d97, d98, d99, d99a, d99a1, d99b, d100, d101, d102, d103,
         d104, d105, d106, d107, d111, d112, d113, d114, d115, d116,
         d117, d118, d119, d120, d121, d122, d123, d124, d150, d_view_split,
-        d_view_scope, d_view_call1, d_view_call2, d_view_call2v,
+        d_view_scope, d_view_map, d_view_call1, d_view_call2, d_view_call2v,
         d160, d161, d162, d163, d164, d165,
         d200, d201, d202, d203, d204, d205, d206, d207, d208,
         d125, d126, d127, d128, d129, d130, d131, d132, d132a, d132b, d132c,

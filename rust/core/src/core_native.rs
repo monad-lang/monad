@@ -2820,6 +2820,40 @@ pub fn view_read(
   crate::core_eval::apply(f, payload, globals, natives, cache)
 }
 
+/// `View.map (f : A -> B) (v : View A) : View B` (`init/src/view.mo`).
+///
+/// The sound replacement for `View.read`'s elimination shape: apply `f` to
+/// the payload and wrap the result in a FRESH cell, returning a `View B`.
+/// The payload never escapes the View wrapper as an owner. See
+/// plans/type-system/view-read-map.md.
+pub fn view_map(
+  args: &[Value],
+  globals: &crate::core_value::GlobalTable,
+  natives: &NativeTable,
+  cache: &mut crate::core_value::GlobalCache,
+) -> Result<Value, CoreEvalError> {
+  if args.len() < 2 {
+    return Err(CoreEvalError::NativeArgError(
+      "view_map needs 2 args".into(),
+    ));
+  }
+  let handle = extract_handle_id(&args[0])?;
+  let idx = view_slot(handle, "view_map")?;
+  let payload = views()?
+    .get(idx)
+    .and_then(|slot| slot.as_ref())
+    .cloned()
+    .ok_or_else(|| CoreEvalError::NativeArgError(format!("view_map: no such Cell {handle}")))?;
+  let f = args[1].clone();
+  let result = crate::core_eval::apply(f, payload, globals, natives, cache)?;
+  // Allocate a fresh cell holding the result, exactly like `view_new`.
+  let mut reg = views()?;
+  reg.push(Some(result));
+  let id = (reg.len() - 1) as u64;
+  drop(reg);
+  Ok(handle_value(VIEW_HANDLE_BASE + id))
+}
+
 /// `Ref.add_i64 (r : Ref I64) (delta : I64) : IO I64`.
 fn view_add_i64(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEvalError> {
   if args.len() < 2 {
@@ -6209,6 +6243,69 @@ mod tests {
       matches!(out, Value::Lit(IrLit::Num(42, _))),
       "view_read must return the bare continuation result, got {out:?}"
     );
+  }
+
+  /// `view_map` applies its function to the payload and wraps the result in
+  /// a FRESH cell, returning the new cell's handle. The original cell is
+  /// untouched. This is the sound replacement for `view_read`'s elimination
+  /// shape -- the result is a `View B`, never a bare `B`. See
+  /// plans/type-system/view-read-map.md.
+  #[test]
+  fn test_view_map_wraps_result_in_fresh_cell() {
+    let natives = test_natives();
+    let globals = crate::core_value::GlobalTable::new(vec![]);
+    let mut cache = crate::core_value::GlobalCache::new(0);
+
+    let created = view_new(&[int(41)], &natives).unwrap();
+    let handle = extract_handle_id(&created).unwrap();
+
+    // `fn x => 42`: the body ignores its binder and answers a literal.
+    let f = Value::Closure {
+      body: std::sync::Arc::new(CoreIr::Lit(IrLit::Num(42, NumSuffix::I64))),
+      env: crate::core_value::Env::nil(),
+    };
+
+    let mapped = view_map(&[handle_value(handle), f], &globals, &natives, &mut cache).unwrap();
+    let mapped_handle = extract_handle_id(&mapped).unwrap();
+
+    // The result is a DIFFERENT handle (fresh cell), not the input handle.
+    assert_ne!(
+      mapped_handle, handle,
+      "view_map must allocate a fresh cell, not return the input handle"
+    );
+
+    // The fresh cell holds the result (42), readable via `view_copy`.
+    let read = view_copy(&[handle_value(mapped_handle)], &natives).unwrap();
+    let pair_ctor = require_ctor(natives.well_known.pair_pair, "Pair.pair").unwrap();
+    match read {
+      Value::Con {
+        tag,
+        args: ref args,
+      } => {
+        assert_eq!(tag, pair_ctor.tag);
+        assert!(
+          matches!(args.first(), Some(Value::Lit(IrLit::Num(42, _)))),
+          "fresh cell must hold the mapped result 42"
+        );
+      }
+      _ => panic!("view_copy on mapped cell did not return a Pair: {read:?}"),
+    }
+
+    // The ORIGINAL cell is untouched -- it still holds 41.
+    let original = view_copy(&[handle_value(handle)], &natives).unwrap();
+    match original {
+      Value::Con {
+        tag: orig_tag,
+        args: ref orig_args,
+      } => {
+        assert_eq!(orig_tag, pair_ctor.tag);
+        assert!(
+          matches!(orig_args.first(), Some(Value::Lit(IrLit::Num(41, _)))),
+          "original cell must still hold 41"
+        );
+      }
+      _ => panic!("view_copy on original cell did not return a Pair: {original:?}"),
+    }
   }
 
   #[test]

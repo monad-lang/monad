@@ -18,7 +18,7 @@
 /// To obtain an OWNER from one, use `Clone`: that is the explicit,
 /// cost-bearing escape (`Clone.clone` is being retyped to `A -> Pair A A`).
 use init::copy {Copy}
-use init::view {Cell, View, View.clone}
+use init::view {Cell, View, View.clone, View.map, View.read_with}
 
 pub type Shared A {
     of_view (view : View A)
@@ -82,6 +82,39 @@ pub def Shared.read (s : Shared A) (f : A -> B) : B :=
         Shared.of_view view => View.read view f,
     }
 
+// ── Shared.map / Shared.read_with: the sound API ────────────────────
+//
+// `Shared.read` above has the same elimination shape as `View.read`: it
+// returns a bare `B`. For `Shared` this is less exploitable because `Shared
+// (Cell I64)` is rejected by the re-readable-container rule -- but the shape
+// is still wrong in principle. The sound API keeps the payload wrapped.
+//
+// See plans/type-system/view-read-map.md.
+
+/// Transform the payload of a `Shared A` while keeping it wrapped. Apply `f`
+/// to the payload; the result lives in a fresh cell owned by the new
+/// `Shared B`. Sound for any `A` and `B`.
+pub def Shared.map (f : A -> B) (s : Shared A) : Shared B :=
+    match s {
+        Shared.of_view view => Shared.of_view (View.map f view),
+    }
+
+/// Controlled elimination: apply `f` to the payload and return the bare
+/// result, but only when `B` is `Copy`. The `[Copy B]` gate prevents the
+/// identity escape for linear payloads. This is the workhorse for reading
+/// `Copy` scalars out of non-`Copy` payloads.
+pub def Shared.read_with [Copy B] (f : A -> B) (s : Shared A) : B :=
+    match s {
+        Shared.of_view view => View.read_with f view,
+    }
+
+/// `Shared` is a `Functor`: `map` transforms the payload while keeping it
+/// wrapped in a `Shared`. Sound because the result type is `Shared B`, never
+/// a bare `B`.
+pub instance Functor Shared {
+    def map (f : A -> B) (s : Shared A) : Shared B := Shared.map f s
+}
+
 #[test]
 def test_shared_holds_a_payload : Bool :=
     match Shared.of 7 { Shared.of_view _v => true }
@@ -129,4 +162,40 @@ def test_shared_of_payload_is_readable : Bool :=
 def test_shared_of_string_payload_is_readable : Bool :=
     match Shared.of "hi" {
         Shared.of_view v => String.beq (View.clone v) "hi",
+    }
+
+// ── Tests: Shared.map / Shared.read_with ─────────────────────────────
+
+#[test]
+def test_shared_map_transforms_payload : Bool :=
+    let s := Shared.of 41 in
+    let mapped := Shared.map (fn x => x + 1) s in
+    match mapped {
+        Shared.of_view v => I64.beq (View.clone v) 42,
+    }
+
+#[test]
+def test_shared_map_preserves_original : Bool :=
+    let s := Shared.of 41 in
+    let _mapped := Shared.map (fn x => x + 1) s in
+    match s {
+        Shared.of_view v => I64.beq (View.clone v) 41,
+    }
+
+#[test]
+def test_shared_read_with_extracts_copy : Bool :=
+    let s := Shared.of 42 in
+    I64.beq (Shared.read_with (fn x => x) s) 42
+
+#[test]
+def test_shared_read_with_transforms : Bool :=
+    let s := Shared.of 10 in
+    I64.beq (Shared.read_with (fn x => x * 3) s) 30
+
+#[test]
+def test_functor_shared_map_works : Bool :=
+    let s := Shared.of 7 in
+    let mapped := Functor.map (fn x => x + 10) s in
+    match mapped {
+        Shared.of_view v => I64.beq (View.clone v) 17,
     }

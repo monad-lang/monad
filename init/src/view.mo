@@ -219,6 +219,53 @@ priv def view_read_raw (v : View A) (f : A -> B) : B
 pub def View.read (v : View A) (f : A -> B) : B :=
     view_read_raw v f
 
+// ── View.map: the sound transformation ──────────────────────────────
+//
+// `View.read` above is an ELIMINATION: it returns a bare `B`, and when `A`
+// is linear, `View.read v (fn x => x)` extracts the payload as an owner
+// (`B = A`). Since `View A` is `Copy`, this can be repeated -- two owners of
+// one allocation, a double free. See plans/type-system/view-read-map.md and
+// slow_tests/src/view_read_adversarial_tests.mo.
+//
+// `View.map` is the sound replacement: it applies `f` to the payload and
+// wraps the result in a FRESH cell, returning a `View B`. The payload never
+// escapes the View wrapper as an owner -- the result type is `View B`, not
+// `B`. The original cell is untouched.
+//
+// `View.map` IS `Functor.map` for `View`; the instance is below.
+
+#[native view_map]
+priv def view_map_raw (v : View A) (f : A -> B) : View B
+
+/// Transform the payload of a `View A` while keeping it wrapped. Apply `f`
+/// to the payload; the result lives in a fresh cell and is returned as a
+/// `View B`. Sound for any `A` and `B` -- linear payloads included -- because
+/// the result never appears as a bare value.
+///
+/// Note: the public API takes `f` first (matching `Functor.map`), while the
+/// native `view_map_raw` takes the view first (matching the C ABI's
+/// `(handle, f)` convention). The wrapper swaps them.
+pub def View.map (f : A -> B) (v : View A) : View B :=
+    view_map_raw v f
+
+/// Controlled elimination: apply `f` to the payload and return the bare
+/// result, but only when `B` is `Copy`. The `[Copy B]` gate prevents
+/// `B = A` when `A` is linear (linear types have no `Copy` instance), so the
+/// identity escape `View.read_with (fn x => x) v` is untypeable for a linear
+/// payload. This is the workhorse for reading `Copy` scalars out of non-`Copy`
+/// payloads (e.g. `Buf.get_u8` from a `Shared (Buf U8)`).
+pub def View.read_with [Copy B] (f : A -> B) (v : View A) : B :=
+    View.clone (View.map f v)
+
+/// `View` is a `Functor`: `map` transforms the payload while keeping it
+/// wrapped in a `View`. Sound because the result type is `View B`, never a
+/// bare `B`. (Note: `Monad View` would NOT be sound -- `bind` hands the
+/// payload to the continuation as an owned `A`, which is the same hole as
+/// `View.read`. See plans/type-system/view-read-map.md §3.7.)
+pub instance Functor View {
+    def map (f : A -> B) (v : View A) : View B := View.map f v
+}
+
 /// `View A` is `Copy` REGARDLESS of `A` (M6). Duplicating a read view copies
 /// the word and the availability fact, never the payload -- which is sound
 /// because a view cannot write and cannot extract.
@@ -553,3 +600,80 @@ pub def Slice.split_at {n : Nat} (s : Slice n A) (k : Nat)
 /// collector-owned; this POISONS the handle, see `Cell.free`).
 pub def Slice.free {n : Nat} (s : Slice n A) : Unit :=
     slice_free_raw s
+
+// ── Tests: View.map / View.read_with ────────────────────────────────
+
+#[test]
+def test_view_map_transforms_payload : Bool :=
+    match Cell.view (Cell.new 41) {
+        Pair.pair _owner v =>
+            let mapped := View.map (fn x => x + 1) v in
+            I64.beq (View.clone mapped) 42,
+    }
+
+#[test]
+def test_view_map_preserves_original : Bool :=
+    match Cell.view (Cell.new 41) {
+        Pair.pair owner v =>
+            let _mapped := View.map (fn x => x + 1) v in
+            match Cell.copy owner {
+                Pair.pair original _rest => I64.beq original 41,
+            },
+    }
+
+#[test]
+def test_view_map_chain : Bool :=
+    match Cell.view (Cell.new 5) {
+        Pair.pair _owner v =>
+            let doubled := View.map (fn x => x * 2) v in
+            let incremented := View.map (fn x => x + 1) doubled in
+            I64.beq (View.clone incremented) 11,
+    }
+
+#[test]
+def test_view_read_with_extracts_copy : Bool :=
+    match Cell.view (Cell.new 42) {
+        Pair.pair _owner v =>
+            I64.beq (View.read_with (fn x => x) v) 42,
+    }
+
+#[test]
+def test_view_read_with_transforms : Bool :=
+    match Cell.view (Cell.new 10) {
+        Pair.pair _owner v =>
+            I64.beq (View.read_with (fn x => x * 3) v) 30,
+    }
+
+#[test]
+def test_functor_view_map_works : Bool :=
+    match Cell.view (Cell.new 7) {
+        Pair.pair _owner v =>
+            let mapped := Functor.map (fn x => x + 10) v in
+            I64.beq (View.clone mapped) 17,
+    }
+
+/// `View.map` works for non-`Copy` payloads -- the whole point of the new
+/// API. A `List I64` has no `Copy` instance, but `View.map` transforms it
+/// while keeping the result wrapped. The function returns a `Copy` `I64`
+/// (the list length), which `View.clone` can extract.
+#[test]
+def test_view_map_non_copy_payload : Bool :=
+    match Cell.view (Cell.new [1, 2, 3]) {
+        Pair.pair _owner v =>
+            let mapped := View.map (fn xs => List.length xs) v in
+            I64.beq (View.clone mapped) 3,
+    }
+
+/// `View.map` with a non-`Copy` RESULT type: the result stays wrapped in
+/// `View (List I64)` and cannot be extracted with `View.clone` (no `Copy`
+/// instance for `List I64`). This is the soundness property in action.
+#[test]
+def test_view_map_non_copy_result_stays_wrapped : Bool :=
+    match Cell.view (Cell.new [1, 2, 3]) {
+        Pair.pair _owner v =>
+            let mapped := View.map (fn xs => xs) v in
+            // mapped : View (List I64). We can map over it again but cannot
+            // View.clone it. Verify by mapping to a Copy type.
+            let length := View.map (fn xs => List.length xs) mapped in
+            I64.beq (View.clone length) 3,
+    }
