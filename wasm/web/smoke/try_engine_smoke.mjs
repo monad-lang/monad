@@ -115,7 +115,7 @@ await expect('type Shape {\n    circle (r : I64),\n    square (s : I64),\n}\n\nd
 await expect('def double (x : I64) : I64 := x * 2\n\ndef inc (x : I64) : I64 := x + 1\n\ndef main : I64 := 5 |> double |> inc\n', 0, '11', 'I64');
 await expect('struct Point {\n    x : I64,\n    y : I64,\n}\n\ndef bump (p : Point) : Point := { p with x := p.x + 1 }\n\ndef main : I64 :=\n    let p : Point := { x := 1, y := 2 } in\n    let q : Point := bump p in\n    q.x\n', 0, '2', 'I64');
 await expect('use init::foldable {Foldable}\n\ndef main : I64 :=\n    Foldable.foldl (fn (acc : I64) => fn (x : I64) => acc + x) 0 [1, 2, 3, 4]\n', 0, '10', 'I64');
-await expect('#[decreasing n]\ndef fact (n : I64) : I64 :=\n    if n == 0\n    then 1\n    else n * fact (n - 1)\n\ndef main : I64 := fact 6\n', 0, '720', 'I64');
+await expect('#[partial]\ndef fact (n : I64) : I64 :=\n    if n == 0\n    then 1\n    else n * fact (n - 1)\n\ndef main : I64 := fact 6\n', 0, '720', 'I64');
 await expect('def main : String :=\n    String.to_lowercase ("MONAD " ++ I64.to_string 42)\n', 0, '"monad 42"', 'String');
 await expect('class Twice A {\n    def twice (a : A) : A\n}\n\ninstance Twice I64 {\n    def twice (a : I64) : I64 := a * 2\n}\n\ndef main : I64 := Twice.twice 21\n', 0, '42', 'I64');
 
