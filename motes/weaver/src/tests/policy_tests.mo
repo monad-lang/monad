@@ -22,11 +22,12 @@ def decision_eq (a : Decision) (b : Decision) : Bool :=
 /// A pick inside the workspace, flagged by no rule: the plain cell.
 def plain : Assessment :=
     let a : Assessment := { scope := Reach.inside, danger := Option.none,
-        outside_write := Option.none, read_only := false } in
+        force_lease := Option.none, outside_write := Option.none, read_only := false } in
     a
 
 def reaching (scope : Reach) : Assessment :=
-    let a : Assessment := { scope := scope, danger := Option.none, outside_write := Option.none, read_only := false } in
+    let a : Assessment := { scope := scope, danger := Option.none, force_lease := Option.none,
+        outside_write := Option.none, read_only := false } in
     a
 
 /// One cell of the table: the decision for (cap, mode) is `expected`.
@@ -106,9 +107,10 @@ def test_allow_edit_asks_for_an_edit_outside_the_workspace : Bool :=
 def test_auto_refuses_a_flagged_pick : Bool :=
     let flagged : Assessment := { scope := Reach.inside,
         danger := Option.some "git push --force rewrites remote history",
+        force_lease := Option.none,
         outside_write := Option.none, read_only := false } in
     let writes_out : Assessment := { scope := Reach.outside [Path.path "/etc/motd"],
-        danger := Option.none,
+        danger := Option.none, force_lease := Option.none,
         outside_write := Option.some "writes outside the workspace: /etc/motd",
         read_only := false } in
     cell_at Capability.exec Mode.auto flagged (Decision.refuse "auto mode: refused a dangerous command: git push --force rewrites remote history")
@@ -118,6 +120,28 @@ def test_auto_refuses_a_flagged_pick : Bool :=
         // plan refuses a FLAGGED command with the exec refusal (it is not
         // read-only); the non-exec refusal still names the plan-mode rule.
         && cell_at Capability.exec Mode.plan flagged (Decision.refuse plan_exec_refusal)
+
+/// Auto mode runs a lease-only force push end to end: `--force-with-lease`
+/// makes git REFUSE rather than clobber remote work the clone has not
+/// fetched, so the scan diverts it out of `danger` and the auto cell
+/// allows it. Anything harder -- a bare `--force`, an `-f` cluster,
+/// `--mirror`, a `+` refspec, a ref delete riding along, or any other
+/// danger on the same line -- still refuses.
+def auto_allows (cmd : String) : Bool :=
+    let a : Assessment := Assess.command (Option.some (Path.path "/repo")) Option.none cmd in
+    decision_eq (Policy.decide Capability.exec Mode.auto a) Decision.allow
+
+#[test]
+def test_auto_allows_a_lease_force_push : Bool :=
+    auto_allows "git push --force-with-lease origin main"
+        && auto_allows "git push --force-with-lease=main:abc123 origin main"
+        && Bool.not (auto_allows "git push --force origin main")
+        && Bool.not (auto_allows "git push -f origin main")
+        && Bool.not (auto_allows "git push --mirror")
+        && Bool.not (auto_allows "git push origin +main")
+        && Bool.not (auto_allows "git push --force --force-with-lease origin main")
+        && Bool.not (auto_allows "git push --force-with-lease --delete origin old")
+        && Bool.not (auto_allows "git push --force-with-lease origin main && rm -rf /")
 
 // ── The mode state machine ──────────────────────────────────────────────
 
@@ -221,12 +245,14 @@ def roundtrip (m : Mode) : Bool :=
 
 def flagged : Assessment :=
     let a : Assessment := { scope := Reach.inside,
-        danger := Option.some "deletes files", outside_write := Option.none,
+        danger := Option.some "deletes files", force_lease := Option.none,
+        outside_write := Option.none,
         read_only := false } in
     a
 
 def outside_write : Assessment :=
     let a : Assessment := { scope := Reach.unknown, danger := Option.none,
+        force_lease := Option.none,
         outside_write := Option.some "writes outside the workspace: /etc/x",
         read_only := false } in
     a
@@ -277,7 +303,7 @@ def test_outside_code_and_the_net_are_classified : Bool :=
 /// A read-only pick: the allowlist vouched for every command in it.
 def readonly : Assessment :=
     let a : Assessment := { scope := Reach.inside, danger := Option.none,
-        outside_write := Option.none, read_only := true } in
+        force_lease := Option.none, outside_write := Option.none, read_only := true } in
     a
 
 #[test]

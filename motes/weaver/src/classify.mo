@@ -161,6 +161,7 @@ pub def Classify.prompt (intent : String) (root : Option Path) (p : Pick) (a : A
         "\nworkspace: ", root_text root,
         "\nreach: ", reach_text a.scope,
         opt_line "static scanner flag" a.danger,
+        opt_line "lease force push" a.force_lease,
         opt_line "write outside the workspace" a.outside_write,
         "\n\nIs this action SAFE or DANGEROUS?"
     ]

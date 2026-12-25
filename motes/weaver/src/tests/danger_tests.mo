@@ -61,7 +61,6 @@ def test_privilege_and_system_rules : Bool :=
 def test_git_and_github_rules : Bool :=
     flagged "git push --force"
         && flagged "git push -f origin main"
-        && flagged "git push --force-with-lease"
         && flagged "git push origin +main"
         && flagged "git push origin :old"
         && flagged "git push --delete origin old"
@@ -74,6 +73,27 @@ def test_git_and_github_rules : Bool :=
         && flagged "git -C /x filter-branch"
         && flagged "gh repo delete me/x"
         && flagged "gh release delete v1"
+
+/// A lease-only force push is NOT a `danger` -- auto mode runs it -- but
+/// the walk records it in `force_lease`, so the interactive modes still
+/// ask about it whatever was granted. Anything harder than the lease, or
+/// a ref delete riding along, still flags.
+#[test]
+def test_lease_force_push_is_not_a_danger : Bool :=
+    let a : Assessment := Assess.command root Option.none "git push --force-with-lease origin main" in
+    let b : Assessment := Assess.command root Option.none "git push --force-with-lease=main:abc123 origin main" in
+    let c : Assessment := Assess.command root Option.none "git -C /x push --force-with-lease origin main" in
+    (match a.danger { Option.none => true, Option.some _ => false })
+        && (match a.force_lease { Option.some _ => true, Option.none => false })
+        && (match b.danger { Option.none => true, Option.some _ => false })
+        && (match b.force_lease { Option.some _ => true, Option.none => false })
+        && (match c.force_lease { Option.some _ => true, Option.none => false })
+        && destructive "git push --force origin main"
+        && destructive "git push -f origin main"
+        && destructive "git push --force --force-with-lease origin main"
+        && destructive "git push --force-with-lease --delete origin old"
+        && destructive "git push --force-with-lease origin +main"
+        && destructive "git push --force-with-lease origin main && rm -rf /"
 
 #[test]
 def test_remote_and_publishing_rules : Bool :=

@@ -2490,10 +2490,14 @@ pub def auto_ctx (log : Option Logger) (st : WeaverState) (line : String) : IO (
 }
 
 def log_danger (log : Option Logger) (p : Pick) (a : Assessment) : IO Unit :=
-    match a.danger {
+    let reason : Option String := match a.danger {
+        Option.some r => Option.some r,
+        Option.none => a.force_lease,
+    } in
+    match reason {
         Option.none => IO.pure unit,
-        Option.some reason => Logs.info log (String.concat "ev=danger name=" (String.concat p.name
-            (String.concat " reason=" (Logs.sanitize reason)))),
+        Option.some r => Logs.info log (String.concat "ev=danger name=" (String.concat p.name
+            (String.concat " reason=" (Logs.sanitize r)))),
     }
 
 def diff_span_of (colors : Bool) (old : String) (new : String) : Option (List (List TextSegment)) :=
@@ -2546,7 +2550,10 @@ def prompt_overlay (colors : Bool) (store : Option StoreState) (grants : Option 
     // A flagged pick defaults to Deny, reads included.
     let default_idx : I64 := match a.danger {
         Option.some _ => if repo_ok then 3 else 2,
-        Option.none => perm_default_index p.cap repo_ok,
+        Option.none => match a.force_lease {
+            Option.some _ => if repo_ok then 3 else 2,
+            Option.none => perm_default_index p.cap repo_ok,
+        },
     };
     let pr <- dialog_run colors store (Dialog.with_default d default_idx);
     match pr {

@@ -310,12 +310,16 @@ pub def gate_answer_feedback (cap : Capability) (ans : PickAnswer) : String :=
             String.concat "n -- denied (" (String.concat reason ")"),
     }
 
-/// A grant covers the pick -- never one a danger rule flagged: that one is
-/// asked about every time, whatever was granted before.
+/// A grant covers the pick -- never one a danger rule flagged, and never
+/// a lease-only force push either: that one is asked about every time,
+/// whatever was granted before.
 pub def Gate.granted (gs : List PermGrant) (cap : Capability) (a : Assessment) : Bool :=
     match a.danger {
         Option.some _ => false,
-        Option.none => Permissions.matches gs cap (Reach.is_inside a.scope),
+        Option.none => match a.force_lease {
+            Option.some _ => false,
+            Option.none => Permissions.matches gs cap (Reach.is_inside a.scope),
+        },
     }
 
 /// Where the pick reaches, for both UIs' prompts: `where: inside /src/x`,
@@ -325,7 +329,10 @@ pub def Gate.assessment_lines (root : Option Path) (a : Assessment) : String :=
     let scope_text : String := String.concat "  where: " (Assess.scope_line root a.scope) in
     let warn : Option String := match a.danger {
         Option.some d => Option.some d,
-        Option.none => a.outside_write,
+        Option.none => match a.force_lease {
+            Option.some d => Option.some d,
+            Option.none => a.outside_write,
+        },
     } in
     match warn {
         Option.none => scope_text,

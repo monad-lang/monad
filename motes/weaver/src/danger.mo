@@ -136,12 +136,42 @@ def git_rule (sub : String) (ts : List String) : Option String :=
 
 def git_push (ts : List String) : Option String :=
     let forced : Bool := has_prefix "--force" ts || Danger.short_flag "f" ts || has "--mirror" ts in
-    let deletes : Bool := has "--delete" ts || Danger.short_flag "d" ts || has "--prune" ts
-        || List.any (fn (t : String) => String.starts_with ":" t) ts in
     let plus : Bool := List.any (fn (t : String) => String.starts_with "+" t) ts in
     if Bool.or forced plus then Option.some "git push --force rewrites remote history"
-    else if deletes then Option.some "git push deletes remote refs"
+    else if push_deletes ts then Option.some "git push deletes remote refs"
     else Option.none
+
+/// A push that deletes remote refs (`--delete`, `-d`, `--prune`, a `:ref`
+/// refspec).
+def push_deletes (ts : List String) : Bool :=
+    has "--delete" ts || Danger.short_flag "d" ts || has "--prune" ts
+        || List.any (fn (t : String) => String.starts_with ":" t) ts
+
+/// `git push --force-with-lease` and nothing harder. The lease makes git
+/// REFUSE the push when the remote has moved past what the local clone
+/// has fetched, so auto mode runs it; a bare `--force`, an `-f` cluster,
+/// `--mirror`, a `+` refspec or a ref delete riding along still flags.
+/// `name` is the command word as written (`/usr/bin/git` reads as `git`).
+pub def Danger.lease_force_push (name : String) (args : List ShellWord) : Bool :=
+    Bool.and (String.beq (Danger.base_name name) "git") (git_lease_only (texts args))
+
+def git_lease_only (ts : List String) : Bool :=
+    match git_sub ts {
+        List.empty => false,
+        List.cons sub rest =>
+            Bool.and (String.beq sub "push")
+                (Bool.and (has_prefix "--force-with-lease" rest)
+                    (Bool.not (hard_force rest))),
+    }
+
+/// Everything a lease does not cover: the bare `--force`, a short-flag
+/// cluster, `--mirror`, a `+` refspec, a ref delete.
+def hard_force (ts : List String) : Bool :=
+    Bool.or (has "--force" ts)
+        (Bool.or (Danger.short_flag "f" ts)
+            (Bool.or (has "--mirror" ts)
+                (Bool.or (List.any (fn (t : String) => String.starts_with "+" t) ts)
+                    (push_deletes ts))))
 
 /// `git checkout -- <paths>`, `git checkout .` and `-f` overwrite local
 /// changes.

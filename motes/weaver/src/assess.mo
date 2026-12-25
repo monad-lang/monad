@@ -11,7 +11,7 @@ use shuttle::gate {Pick, Capability}
 use json::json {Json, Json.get_object, Json.object_get, Json.get_str}
 use std::path {Path, Path.of, Path.to_string, Path.beq}
 use std::list {List.intercalate, List.any, List.filter}
-use weaver::danger {Danger.command, Danger.base_name, Danger.short_flag, Danger.read_only}
+use weaver::danger {Danger.command, Danger.base_name, Danger.short_flag, Danger.read_only, Danger.lease_force_push}
 use weaver::shell_words {ShellWord, ShellRedir, ShellCmd, ShellScript, ShellWords.parse}
 use weaver::permissions {Permissions.within, Permissions.normalize}
 
@@ -29,11 +29,17 @@ pub type Reach {
 
 /// The gate's reading of one pick. `danger` names why a command is
 /// destructive: it is asked about in every mode, whatever was granted.
-/// `outside_write` names a write outside the workspace: auto mode asks
-/// before it, but an `anywhere` grant covers it.
+/// `force_lease` is a `git push --force-with-lease` and nothing harder:
+/// not a `danger`, so auto mode runs it (the lease refuses to clobber
+/// remote work the clone has not fetched), but the interactive modes
+/// still treat it as flagged -- no grant covers it and the dialog
+/// defaults to Deny. `outside_write` names a write outside the
+/// workspace: auto mode asks before it, but an `anywhere` grant covers
+/// it.
 pub struct Assessment {
     scope : Reach,
     danger : Option String,
+    force_lease : Option String,
     outside_write : Option String,
     /// Every simple command in the line is on `Danger.read_only`'s allowlist
     /// and nothing in it writes (no output redirect, no write-shaped flag, no
@@ -75,7 +81,7 @@ def file_pick (root : Option Path) (scratch : Option Path) (cap : Capability) (p
 
 pub def Assess.unknown : Assessment :=
     let a : Assessment := { scope := Reach.unknown, danger := Option.none,
-        outside_write := Option.none, read_only := false } in
+        force_lease := Option.none, outside_write := Option.none, read_only := false } in
     a
 
 /// A file tool's target.
@@ -153,6 +159,9 @@ struct Walk {
     outside : List Path,
     unknown : Bool,
     danger : Option String,
+    /// A lease-only force push, diverted here so auto mode runs it while
+    /// the interactive modes still ask (see `Assessment.force_lease`).
+    force_lease : Option String,
     outside_write : Option String,
     /// Whether any word resolved as a path, and whether one was in the
     /// workspace / the scratch dir.
@@ -173,7 +182,8 @@ struct Walk {
 
 def walk_start (root : Option Path) (scratch : Option Path) (base : Option Path) : Walk :=
     let w : Walk := { root := root, scratch := scratch, base := base, outside := List.empty,
-        unknown := false, danger := Option.none, outside_write := Option.none, saw_path := false,
+        unknown := false, danger := Option.none, force_lease := Option.none,
+        outside_write := Option.none, saw_path := false,
         saw_workspace := false, saw_scratch := false, expand_scratch := true, prev := "",
         read_only := true } in
     w
@@ -186,8 +196,8 @@ def walk_result (w : Walk) : Assessment :=
         else if Bool.not (List.is_empty w.outside) then Reach.outside (List.reverse w.outside)
         else if only_scratch w then Reach.scratch
         else Reach.inside in
-    let a : Assessment := { scope := scope, danger := w.danger, outside_write := w.outside_write,
-        read_only := w.read_only } in
+    let a : Assessment := { scope := scope, danger := w.danger, force_lease := w.force_lease,
+        outside_write := w.outside_write, read_only := w.read_only } in
     a
 
 /// Every path the pick names is in the scratch dir, or none is named and
@@ -220,6 +230,14 @@ def add_danger (reason : String) (w : Walk) : Walk :=
         Option.some _ => w,
         Option.none =>
             let w2 : Walk := { w with danger := Option.some reason } in
+            w2,
+    }
+
+def add_force_lease (reason : String) (w : Walk) : Walk :=
+    match w.force_lease {
+        Option.some _ => w,
+        Option.none =>
+            let w2 : Walk := { w with force_lease := Option.some reason } in
             w2,
     }
 
@@ -299,7 +317,12 @@ def walk_named (depth : I64) (name : ShellWord) (args : List ShellWord) (w : Wal
     else
         let w2 : Walk := note_words args w in
         let w3 : Walk := match Danger.command name.text args {
-            Option.some reason => add_danger reason w2,
+            Option.some reason =>
+                // A lease-only force push is diverted out of `danger`:
+                // auto mode runs it, the interactive modes still ask.
+                if Danger.lease_force_push name.text args
+                then add_force_lease reason w2
+                else add_danger reason w2,
             Option.none => path_danger (Danger.base_name name.text) args w2,
         } in
         match Assess.inline_script name.text args {
