@@ -113,9 +113,12 @@ pub def add_comm (a : Nat) (b : Nat) : Path Nat (Nat.add a b) (Nat.add b a) :=
 // The def below is the minimal statement of what that blocked, and it is the
 // tool every distributivity proof needs: `Nat.add b` is a congruence. The
 // captured parameter is named `b` on purpose -- that is the name that
-// collided, so this def fails on the unfixed checker and passes on the fixed
-// one. `proofs/src/checker/paths_props.mo` pins both directions, and this is
-// the same rule reached through the real `ap` at a def boundary.
+// collided, so `add_left_congr` is the corpus-level pin: it fails to check on
+// the unfixed compiler and checks on the fixed one. The leaf-rule pins for
+// the walk itself live in
+// `lang/src/typecheck/name_subst.mo` (`test_name_subst_term_leaves_a_NAMED_
+// bound_var_untouched` and its sibling), which is where the rule is, and they
+// are mutation-checked: they fail on the old arm and pass on the new one.
 //
 // The fix is in `lang/src/typecheck/name_subst.mo`: a de Bruijn-BOUND
 // occurrence is never a substitution target, whatever its debug name. That is
