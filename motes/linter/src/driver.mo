@@ -509,7 +509,6 @@ pub instance Copy Located {
 // pairing; pairing the raw parse with it would drift in any file that uses
 // `#[cfg]` or a `with` block.
 
-
 pub def pair_surface
     (ds : List DeclS) (rs : List DeclRange) (acc : List LocatedS) : List LocatedS :=
     match ds {
@@ -541,7 +540,6 @@ def reverse_located_s (xs : List LocatedS) (acc : List LocatedS) : List LocatedS
 /// The surface declarations with positions: what a file-level rule walks.
 pub def located_surface (f : LintFile) : List LocatedS :=
     pair_surface (lint_file_surface_decls f) (lint_file_ranges f) List.empty
-
 
 // ─── Running the rules ─────────────────────────────────────────────────
 
@@ -693,7 +691,6 @@ def attr_list_words (args : List AttrArg) (acc : List String) : List String :=
         List.empty => acc,
         List.cons a rest => attr_list_words rest (List.append acc (attr_arg_words a)),
     }
-
 
 /// A located declaration's kind, read once.
 def decl_kind_of (l : Located) : ParseDeclKind :=
