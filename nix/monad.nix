@@ -554,6 +554,12 @@
           # clang's `-L` path, which is the only way `-static` finds
           # `libc.a` -- the default glibc output has no archives.
           glibcStatic ? pkgs.glibc.static,
+          # The rung whose `share/monad/monad.ll` this release relinks.
+          # `nightlyRung1` (the pinned previous nightly) for every published
+          # leg; `rung1` (the interpreted Rust host) for the darwin leg's
+          # fallback when the pinned aarch64-darwin asset was never
+          # published -- see `monadRustHosted` below and nightly.yml's probe.
+          rung1ll ? nightlyRung1,
           # Extra `makeWrapper` arguments for the INSTALLED binary's wrapper,
           # spliced as the tail of that one backslash-continued command.
           # Empty for every existing leg, so their wrappers are unchanged.
@@ -581,7 +587,7 @@
             # from rather than the one its host happens to have.
             #
             # No HOST is here either: this derivation runs nothing but llc and
-            # clang. It reads `nightlyRung1`'s output instead -- the pin's host
+            # clang. It reads the rung's output instead -- the rung's host
             # has already done the compiling, and this is the per-commit half.
             nativeBuildInputs = [
               pkgs.llvm
@@ -600,8 +606,8 @@
             buildPhase = ''
               runHook preBuild
 
-              # The nightly-hosted rung 1's IR, linked here with this commit's
-              # revision. `nightlyRung1` is a build input and not a runtime one:
+              # The rung-1 host's IR, linked here with this commit's
+              # revision. `rung1ll` is a build input and not a runtime one:
               # the `.ll` is copied out of its store path, and `llc` records the
               # path it was GIVEN -- this build directory -- so the finished
               # binary should name no store path of the rung's. That is checked
@@ -609,7 +615,7 @@
               # derivation's output, not asserted here.
               ${
                 lib.optionalString (ccPath != null) "export PATH=${ccPath}:$PATH\n"
-              }install -Dm644 ${nightlyRung1}/share/monad/monad.ll "$PWD/monad.ll"
+              }install -Dm644 ${rung1ll}/share/monad/monad.ll "$PWD/monad.ll"
 
               llc -filetype=obj${llcFlags} "$PWD/monad.ll" -o "$PWD/monad.o"
               clang -pthread -c runtime/src/runtime.c \
@@ -662,6 +668,30 @@
         {
           gc = gcStatic;
           gcLink = "${lib.getLib gcStatic}/lib/libgc.a";
+        }
+        // lib.optionalAttrs (!pkgs.stdenv.hostPlatform.isDarwin) {
+          linkFlags = " -static";
+        }
+      );
+
+      # The same release linked from the INTERPRETED rung (`rung1`, hosted by
+      # the in-tree Rust host) instead of the pinned nightly's. This is the
+      # darwin leg's fallback: when the pin names a nightly that never
+      # published an aarch64-darwin asset (nix/nightly.nix's known gap), the
+      # pinned host cannot be fetched and no darwin rung downstream of it can
+      # build -- so the leg probes the pin (nightly.yml) and builds THIS
+      # instead. Same relink, same revision stamp, same checks as `monad`;
+      # only the rung-1 host differs, and the in-tree Rust host knows the
+      # current native table (CI's two-rung-bootstrap proves it reads this
+      # tree). The night it publishes restores a darwin asset, the next pin
+      # bump adopts it, and this output goes dormant again. What it costs when
+      # it runs: the ~26-minute interpretation the nightly host exists to
+      # avoid, paid once on the broken nights only.
+      monadRustHosted = monadFor (
+        {
+          gc = gcStatic;
+          gcLink = "${lib.getLib gcStatic}/lib/libgc.a";
+          rung1ll = rung1;
         }
         // lib.optionalAttrs (!pkgs.stdenv.hostPlatform.isDarwin) {
           linkFlags = " -static";
@@ -933,7 +963,7 @@
       #
       # The compiler emits monadup's IR ONCE (natively) from the commit-free
       # rung-1 compiler; every published platform relinks that same `.ll`.
-      # Using `nightlyRung1` rather than the stamped `monad` keeps this
+      # Using the rung rather than the stamped `monad` keeps this
       # derivation's hash off the per-commit revision: the emitted IR does
       # not depend on the stamp, and keying on it made every compiler change
       # rebuild the rung. The header's triple is
@@ -941,31 +971,38 @@
       # relink), so one emission serves all four platforms. The relink
       # is `monadFor`'s shape without the makeWrapper: a consumer downloads
       # the bare binary, not a store wrapper.
-      monadupIr = pkgs.stdenv.mkDerivation {
-        pname = "monadup-ir";
-        version = monadVersion;
-        src = monadupSrc;
-        nativeBuildInputs = [ nightlyRung1 pkgs.llvm pkgs.clang pkgs.coreutils pkgs.bash ];
-        buildPhase = ''
-          runHook preBuild
-          export MONAD_ROOT="$PWD"
-          export MONAD_TARGET_DIR="$TMPDIR/monad-target"
-          ${lib.getExe nightlyRung1} build motes/monadup --bin monadup \
-            --release --no-cache -o "$PWD/monadup"
-          test -f "$PWD/monadup.ll"
-          runHook postBuild
-        '';
-        installPhase = ''
-          runHook preInstall
-          install -Dm644 "$PWD/monadup.ll" $out/share/monadup/monadup.ll
-          runHook postInstall
-        '';
-        meta = {
-          description = "monadup's emitted IR";
-          homepage = "https://monad-lang.org";
-          license = lib.licenses.asl20;
+      #
+      # `rung` is `nightlyRung1` for every published leg and `rung1` (the
+      # interpreted Rust host) for the darwin fallback's `monadupRustHosted`.
+      monadupIrFor =
+        { rung ? nightlyRung1 }:
+        pkgs.stdenv.mkDerivation {
+          pname = "monadup-ir";
+          version = monadVersion;
+          src = monadupSrc;
+          nativeBuildInputs = [ rung pkgs.llvm pkgs.clang pkgs.coreutils pkgs.bash ];
+          buildPhase = ''
+            runHook preBuild
+            export MONAD_ROOT="$PWD"
+            export MONAD_TARGET_DIR="$TMPDIR/monad-target"
+            ${lib.getExe rung} build motes/monadup --bin monadup \
+              --release --no-cache -o "$PWD/monadup"
+            test -f "$PWD/monadup.ll"
+            runHook postBuild
+          '';
+          installPhase = ''
+            runHook preInstall
+            install -Dm644 "$PWD/monadup.ll" $out/share/monadup/monadup.ll
+            runHook postInstall
+          '';
+          meta = {
+            description = "monadup's emitted IR";
+            homepage = "https://monad-lang.org";
+            license = lib.licenses.asl20;
+          };
         };
-      };
+
+      monadupIr = monadupIrFor { };
 
       monadupCrossShim =
         { crossPkgs, gc, glibcStatic }:
@@ -990,6 +1027,10 @@
           ccPath ? null,
           linkFlags ? "",
           checkPhase ? null,
+          # The emitted IR to relink: `monadupIr` (emitted by nightlyRung1)
+          # for every published leg, `monadupIrFor { rung = rung1; }` for the
+          # darwin fallback's `monadupRustHosted`.
+          ir ? monadupIr,
         }:
         pkgs.stdenv.mkDerivation (
           {
@@ -1007,7 +1048,7 @@
             buildInputs = [ gc ] ++ lib.optionals (linkFlags != "") [ glibcStatic ];
             buildPhase = ''
               runHook preBuild
-              ${lib.optionalString (ccPath != null) "export PATH=${ccPath}:$PATH\n"}install -Dm644 ${monadupIr}/share/monadup/monadup.ll "$PWD/monadup.ll"
+              ${lib.optionalString (ccPath != null) "export PATH=${ccPath}:$PATH\n"}install -Dm644 ${ir}/share/monadup/monadup.ll "$PWD/monadup.ll"
               llc -filetype=obj${llcFlags} "$PWD/monadup.ll" -o "$PWD/monadup.o"
               clang -pthread -c runtime/src/runtime.c \
                 "-DMONAD_BUILD_COMMIT=\"${commit}\"" \
@@ -1037,6 +1078,20 @@
         gc = gcStatic;
         gcLink = "${lib.getLib gcStatic}/lib/libgc.a";
         linkFlags = lib.optionalString (!pkgs.stdenv.hostPlatform.isDarwin) " -static";
+        checkPhase = ''
+          runHook preCheck
+          "$PWD/monadup" --version | grep -q '^monadup '
+          runHook postCheck
+        '';
+      };
+
+      # The darwin fallback's monadup: same relink and checks as `monadup`,
+      # but its IR is emitted by the interpreted rung -- see `monadRustHosted`.
+      monadupRustHosted = monadupFor {
+        gc = gcStatic;
+        gcLink = "${lib.getLib gcStatic}/lib/libgc.a";
+        linkFlags = lib.optionalString (!pkgs.stdenv.hostPlatform.isDarwin) " -static";
+        ir = monadupIrFor { rung = rung1; };
         checkPhase = ''
           runHook preCheck
           "$PWD/monadup" --version | grep -q '^monadup '
@@ -1114,6 +1169,12 @@
         # not in the output closure a `cachix push` walks.
         monadNightlyRung1 = nightlyRung1;
         monadup = monadup;
+        # The darwin leg's fallback release, linked from the interpreted rung
+        # when the pinned aarch64-darwin host is undownloadable. Named in
+        # nightly.yml's probe-driven build and push steps; dormant on a
+        # healthy pin. See `monadRustHosted`'s comment for the whole story.
+        monadRustHosted = monadRustHosted;
+        monadupRustHosted = monadupRustHosted;
       }
       // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
         # Named for the platform they are FOR, which is not one this flake

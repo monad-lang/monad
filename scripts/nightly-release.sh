@@ -48,6 +48,22 @@ bin="$root/dist/monad-nightly-${MONAD_PLATFORM}"
 # choice between different answers.
 commit_file="$root/dist/commit.txt"
 
+# Which rung-1 host the release is linked from: `pinned` (default) is the
+# pinned previous nightly, `rust` is the interpreted rung (.#monadRung1,
+# hosted by the in-tree Rust host). The darwin leg sets `rust` when its probe
+# finds the pinned aarch64-darwin asset undownloadable -- nix/nightly.nix's
+# known gap, where no darwin rung downstream of the pin can build at all.
+# Cross legs never set it: their attrs are built on the healthy linux pin.
+# See `monadRustHosted` in nix/monad.nix for the whole story.
+rung1_host="${MONAD_RUNG1_HOST:-pinned}"
+case "$rung1_host" in
+  pinned | rust) ;;
+  *)
+    echo "nightly-release: unknown MONAD_RUNG1_HOST '$rung1_host' (want pinned or rust)" >&2
+    exit 1
+    ;;
+esac
+
 # Which flake output holds this platform's binary, and whether that binary can
 # be run by the machine that built it. The two questions have the same answer,
 # and it is the one `MONAD_PLATFORM` and `MONAD_NATIVE_PLATFORM` disagree on: a
@@ -55,6 +71,9 @@ commit_file="$root/dist/commit.txt"
 if [ "$MONAD_PLATFORM" = "$MONAD_NATIVE_PLATFORM" ]; then
   attr=monad
   runs_here=yes
+  if [ "$rung1_host" = rust ]; then
+    attr=monadRustHosted
+  fi
 else
   attr="monad-${MONAD_PLATFORM}"
   runs_here=no
@@ -169,6 +188,8 @@ fi
 up_attr="monadup"
 if [ "$runs_here" = no ]; then
   up_attr="monadup-${MONAD_PLATFORM}"
+elif [ "$rung1_host" = rust ]; then
+  up_attr="monadupRustHosted"
 fi
 up_out="$(nix build --no-link --print-out-paths --accept-flake-config ".#${up_attr}")"
 up_bin="$root/dist/monadup-${MONAD_PLATFORM}"

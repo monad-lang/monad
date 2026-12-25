@@ -45,12 +45,16 @@ jobs:
   # cache redoes minutes, not a night -- and the cross legs below consume
   # this same derivation, which is what `needs:` orders them after.
   #
-  # NOTHING monad-rs-based is built by this workflow: the interpreted ladder
-  # (`.#monadHost`, `.#monadRung1`) belongs to the PR pipeline and the
-  # bootstrap ladder, not to a release. ci.yml's compiler job builds and
-  # pushes `.#monadHost` itself; `.#monadRung1` is the ladder's own
-  # interpreted reference (scripts/bootstrap-compile.sh), built by whoever
-  # needs that comparison -- no release leg.
+  # NOTHING monad-rs-based is built by this workflow's linux legs: the
+  # interpreted ladder (`.#monadHost`, `.#monadRung1`) belongs to the PR
+  # pipeline and the bootstrap ladder, not to a release. ci.yml's compiler
+  # job builds and pushes `.#monadHost` itself; `.#monadRung1` is the
+  # ladder's own interpreted reference (scripts/bootstrap-compile.sh), built
+  # by whoever needs that comparison. The one exception is the darwin leg's
+  # pinned-host probe below: when the pinned aarch64-darwin asset is
+  # undownloadable it falls back to `.#monadRustHosted` (the interpreted
+  # rung) so the leg can still publish the asset that unbreaks the pin --
+  # see that leg's probe step.
   linux-native:
     if: github.repository == 'monad-lang/monad'
     runs-on: [self-hosted, linux]
@@ -183,31 +187,60 @@ jobs:
 
       # NOT `nix develop`: nix/packages.nix declares `util-linux` for `lscpu`, which
       # has no darwin build, so the default shell cannot be realised here at
+      # The pinned aarch64-darwin host is FETCHED, not built: when the pin
+      # names a nightly that never published a darwin asset (nix/nightly.nix's
+      # known gap -- the view retype raised the host floor past the newest
+      # tag that has one), this fetch 404s and every darwin rung downstream
+      # of it fails, so the leg could never publish the asset that would
+      # unbreak the pin. Probe it once; the build and push steps read the
+      # answer. A healthy pin costs one ~7 MB download that the real build
+      # then reuses from the store. On a miss the leg falls back to the
+      # interpreted rung (.#monadRustHosted, hosted by the in-tree Rust host,
+      # which CI's two-rung-bootstrap proves reads this tree): slower -- the
+      # ~26-minute interpretation the nightly host exists to avoid -- but it
+      # publishes the darwin asset, the next pin bump adopts it, and the
+      # fallback goes dormant again.
+      - name: Probe the pinned darwin host
+        id: pin
+        run: |
+          if nix build --no-link --accept-flake-config .#monadNightlyHost 2>/dev/null; then
+            echo "host=pinned" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::the pinned aarch64-darwin nightly is not downloadable; building rung 1 with the in-tree Rust host instead"
+            echo "host=rust" >> "$GITHUB_OUTPUT"
+          fi
+
       # all. The tools the script reaches for are named instead -- it is a
       # script's worth of coreutils rather than a toolchain's, because the
       # build itself is the flake's and happens in its own derivation.
       - name: Build and verify the nightly binary
         run: |
+          export MONAD_RUNG1_HOST=${{ steps.pin.outputs.host }}
           nix shell nixpkgs#bash nixpkgs#coreutils nixpkgs#file nixpkgs#gnugrep \
             nixpkgs#gnused nixpkgs#gnutar -c \
             scripts/nightly-release.sh aarch64-darwin
 
       # So a re-run of this same commit -- which is what iterating on a leg
       # that has never run here looks like -- substitutes the rung and the
-      # release instead of recompiling them. `.#monadNightlyRung1` is named
-      # for the same reason as on the linux leg: a build input is not in
-      # the output closure `cachix push` walks. Nothing monad-rs-based is
-      # built or pushed here either -- a cold darwin cargo build plus a
-      # cold interpretation used to be most of this leg's wall, and a
-      # release has no use for either. `cachix` comes from its own
+      # release instead of recompiling them. The rung is named for the same
+      # reason as on the linux leg: a build input is not in the output
+      # closure `cachix push` walks. Which rung and release get pushed follows
+      # the probe above: the pinned pair on a healthy pin, the interpreted
+      # pair on the fallback night (both already built by the step above, so
+      # this is a store hit either way). `cachix` comes from its own
       # `nix shell` because the push script documents `nix develop` as its
       # caller and cannot be entered that way on this runner.
       - name: Push the nightly to the binary cache
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
         run: |
-          paths="$(nix build --no-link --print-out-paths --accept-flake-config \
-            .#monadNightlyRung1 .#monad)"
+          if [ "${{ steps.pin.outputs.host }}" = rust ]; then
+            paths="$(nix build --no-link --print-out-paths --accept-flake-config \
+              .#monadRung1 .#monadRustHosted)"
+          else
+            paths="$(nix build --no-link --print-out-paths --accept-flake-config \
+              .#monadNightlyRung1 .#monad)"
+          fi
           nix shell nixpkgs#cachix nixpkgs#coreutils nixpkgs#gnugrep -c \
             scripts/push-to-cache.sh $paths
 
