@@ -60,11 +60,29 @@ pub def name_subst_term (target : Identifier) (replacement : Term) (t : Term) : 
     match t {
         // The ONLY node this walk treats specially: a free, named
         // reference matching `target` becomes `replacement`.
+        //
+        // FREE means `sentinel`. A de Bruijn-BOUND variable (index >= 0) can
+        // also carry a `named` debug name -- it is the binder's own name,
+        // recorded as an annotation -- and rewriting it was ISSUE-20: the
+        // checker instantiates a callee's return type through this walk with
+        // the callee's implicit parameters as targets, so `ap`'s `{b : A}`
+        // solved to the caller's `n` rewrote the caller's CAPTURED `b` inside
+        // the argument lambda (a bound occurrence, one binder in), and every
+        // proof needing a congruence under a capturing function came back
+        // with the wrong endpoint. Measured both ways: renaming the capture
+        // or the callee's binder made the program check, which is what
+        // identified the walk rather than the boundary rule.
+        //
+        // So: a bound occurrence is never a substitution target, whatever its
+        // debug name. That is also what this module's own doc always claimed
+        // ("leaving every bound index alone untouched"); the code did not.
         Term.var idx dbg =>
-            match dbg {
-                DebugName.named id => if id_eq id target then replacement else Term.var idx dbg,
-                DebugName.unnamed => Term.var idx dbg,
-            },
+            if not (I64.beq idx sentinel) then Term.var idx dbg
+            else
+                match dbg {
+                    DebugName.named id => if id_eq id target then replacement else Term.var idx dbg,
+                    DebugName.unnamed => Term.var idx dbg,
+                },
         // `name!` macro-call references are a different reference kind
         // entirely (see `lang/types.mo`'s own `Term.var_macro` doc
         // comment) -- never a plain param reference, so never a
@@ -503,6 +521,49 @@ def test_name_subst_term_leaves_bound_var_untouched : Bool :=
     let bound : Term := Term.var 0 DebugName.unnamed in
     match name_subst_term t_ident replacement bound {
         Term.var idx _ => I64.beq idx 0,
+        _ => false,
+    }
+
+#[test]
+def test_name_subst_term_leaves_a_NAMED_bound_var_untouched : Bool :=
+    // ISSUE-20's pin. A de Bruijn-BOUND occurrence carries the BINDER's name
+    // as its debug name, so it looks exactly like a free reference to a
+    // name-keyed walk -- and the walk used to rewrite it. The pin above
+    // passes either way (its binder is `unnamed`), which is why the hole
+    // survived it; this one names the binder and fails on the old code.
+    let replacement : Term := Term.sort (SortLevel.concrete 7) in
+    let bound : Term := Term.var 0 (DebugName.named t_ident) in
+    match name_subst_term t_ident replacement bound {
+        Term.var idx _ => I64.beq idx 0,
+        _ => false,
+    }
+
+#[test]
+def test_name_subst_term_does_not_rewrite_under_a_matching_binder : Bool :=
+    // `fn T => <bound T>`: the BODY's occurrence is bound, so the walk must
+    // leave it. On the broken code it became the replacement, which is the
+    // shape that turned `ap`'s caller-captured variable into the callee's
+    // solved endpoint.
+    let replacement : Term := Term.sort (SortLevel.concrete 7) in
+    let bound : Term := Term.var 0 (DebugName.named t_ident) in
+    let t : Term := Term.lam (binder_named t_ident) (Term.sort (SortLevel.concrete 0)) bound in
+    match name_subst_term t_ident replacement t {
+        Term.lam _ _ body => match body {
+            Term.var idx _ => I64.beq idx 0,
+            _ => false,
+        },
+        _ => false,
+    }
+
+#[test]
+def test_name_subst_term_still_rewrites_a_free_reference_under_a_binder : Bool :=
+    // The other side of the pin: a FREE occurrence (`sentinel`) inside a
+    // binder of a DIFFERENT name is still substituted. Without this, a fix
+    // that simply stopped descending would pass the pin above.
+    let replacement : Term := Term.sort (SortLevel.concrete 7) in
+    let t : Term := Term.lam (binder_named other_ident) (Term.sort (SortLevel.concrete 0)) (named_ref t_ident) in
+    match name_subst_term t_ident replacement t {
+        Term.lam _ _ body => I64.beq (term_type_level body) 7,
         _ => false,
     }
 

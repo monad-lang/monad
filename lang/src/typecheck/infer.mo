@@ -7872,6 +7872,11 @@ def is_scope_type_name (vid : Identifier) (scope : Scope) : Bool :=
 /// entry after another, `B := A` (the caller's own rigid `A`) followed by
 /// `A := Unit` (the callee's `A`) rewrote the caller's `A` as well, and
 /// `Monad.bind (ca rest) (fn _ => await_fiber f) : IO A` came back `IO Unit`.
+///
+/// FREE references only: `name_subst_term` leaves a de Bruijn-BOUND
+/// occurrence alone whatever its debug name, which is what makes it safe to
+/// hand it a type whose argument terms came from the CALLER. See that def for
+/// ISSUE-20, the bug the bound case caused.
 #[partial]
 def subst_typevars_term (t : Term) (subst : List (Pair Identifier Term)) : Term :=
     match subst {

@@ -101,28 +101,53 @@ pub def add_comm (a : Nat) (b : Nat) : Path Nat (Nat.add a b) (Nat.add b a) :=
     nat_elim (add_comm_fam b) (add_zero b)
         (fn k ih => trans (succ_add k b) (ap Nat.succ ih)) a
 
-// ── Multiplication: what proves, and what is BLOCKED ──────────────────
+// ── Congruence under a capture (ISSUE-20's corpus pin) ────────────────
+//
+// Until 2026-12-25 NO proof could congrue under a function that CAPTURES a
+// variable. The checker instantiates a callee's return type by rewriting free
+// NAMES, and `ap`'s own implicit parameters are literally `{a : A}`
+// `{b : A}`, so a caller's captured `b` was rewritten into `ap`'s solved `b`
+// (the path's right endpoint) and the reported type no longer met the written
+// one. Filed as `plans/implementations/ap-mangles-a-captured-argument.md`.
+//
+// The def below is the minimal statement of what that blocked, and it is the
+// tool every distributivity proof needs: `Nat.add b` is a congruence. The
+// captured parameter is named `b` on purpose -- that is the name that
+// collided, so this def fails on the unfixed checker and passes on the fixed
+// one. `proofs/src/checker/paths_props.mo` pins both directions, and this is
+// the same rule reached through the real `ap` at a def boundary.
+//
+// The fix is in `lang/src/typecheck/name_subst.mo`: a de Bruijn-BOUND
+// occurrence is never a substitution target, whatever its debug name. That is
+// what the walk's own doc had always claimed ("leaving every bound index
+// alone untouched"); the code matched on the name alone.
+pub def add_left_congr (b : Nat) (m : Nat) (n : Nat) (p : Path Nat m n) :
+    Path Nat (Nat.add b m) (Nat.add b n) :=
+    ap (fn x => Nat.add b x) p
+
+/// The same congruence on the RIGHT, whose capture is `Nat.add`'s second
+/// argument -- the shape `mul_add`'s step needs, and the one that made the
+/// failure look like an `ap` bug rather than a name collision.
+pub def add_right_congr (b : Nat) (m : Nat) (n : Nat) (p : Path Nat m n) :
+    Path Nat (Nat.add m b) (Nat.add n b) :=
+    ap (fn x => Nat.add x b) p
+
+// ── Multiplication: what proves, and what is still open ───────────────
 //
 // `mul_zero`, `zero_mul` and `mul_succ` above are the equations that need no
-// capture. The next law is distributivity --
+// capture. Distributivity --
 //
 //     mul_add : a * (b + c) = a * b + a * c
 //
-// -- and it CANNOT be written today. Its induction step must lift the
-// hypothesis INSIDE an addition, i.e. `ap (fn m => Nat.add X m) ih`. Any `ap`
-// whose function captures a variable is mis-typed by the checker: the captured
-// variable comes out as the path's right endpoint. Measured 2026-12-16; filed as
-// `plans/implementations/ap-mangles-a-captured-argument.md`.
+// -- is now UNBLOCKED (its step is `ap (fn x => Nat.add x a) ih`, a capture,
+// which is why `add_right_congr` above is stated first) but not yet written:
+// the step also needs `add_comm` woven through `add_assoc` at two places, and
+// getting that algebra right is its own piece of work rather than a
+// side-effect of fixing the checker. It gates `mul_assoc`, which gates
+// `mul_comm`.
 //
-// The bug is not a soundness hole (a deliberately wrong ascription is still
-// rejected), but it makes the whole multiplicativity half unwritable:
-// `mul_add` gates `mul_assoc`, which gates `mul_comm`. `add_comm` above lands
-// only because its step is `ap Nat.succ ih`, and `Nat.succ` captures nothing.
-//
-// Do NOT route around it with `Clone.clone`/`Shared.of`: the captured values
-// here are additions of `Nat`, which is `Copy`, so a laundering dance would
-// type-check -- and it would be a workaround for a checker bug, hidden inside
-// the library that is supposed to be the honest statement of what holds. Wait
-// for the fix. (An earlier draft of this comment pointed at the wrong reason:
-// `Nat` IS `Copy`, so the dance is possible, not impossible -- it is simply the
-// wrong thing to put in a proof module.)
+// Do NOT route around a gap like that with `Clone.clone`/`Shared.of`: the
+// captured values here are additions of `Nat`, which is `Copy`, so a
+// laundering dance would type-check -- and it would be a workaround hidden
+// inside the library that is supposed to be the honest statement of what
+// holds.
