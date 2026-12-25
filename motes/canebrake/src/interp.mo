@@ -1067,7 +1067,7 @@ def cb_class_ctor (elts : List CbClassElt) : Pair (List CbParam) (List CbStmt) :
 def cb_class_ctor_step (e : CbClassElt) (rest : List CbClassElt) : Pair (List CbParam) (List CbStmt) :=
     match e {
         CbClassElt.cb_elt_ctor p b _ => Pair.pair p b,
-        CbClassElt.cb_elt_method _ _ _ _ => cb_class_ctor rest,
+        CbClassElt.cb_elt_method _name _params _body _span => cb_class_ctor rest,
     }
 
 /// Install each method element on the prototype handle; constructor elements
@@ -1227,7 +1227,7 @@ def cb_delete_member (r : CbRun) (env : I64) (obj : CbExpr) (key : CbExpr) (comp
 def cb_delete_member_of (r : CbRun) (env : I64) (c : CbChain) (key : CbExpr) (computed : Bool)
     (optional : Bool) : CbValue :=
     match c {
-        CbChain.cb_chain ov broken => cb_delete_member_step r env ov broken key computed optional,
+        { v, broken } => cb_delete_member_step r env v broken key computed optional,
     }
 
 #[partial]
@@ -1766,17 +1766,27 @@ def cb_eval_seq_step (r : CbRun) (env : I64) (e : CbExpr) (rest : List CbExpr) :
 /// call nodes propagate the flag; anything else -- a parenthesised group
 /// included, because the spec ends a chain at parentheses -- answers false.
 /// A throw, halt or engine break is never a short-circuit: it propagates as
-/// itself with the flag false.
-pub type CbChain {
-    cb_chain (v : CbValue) (broken : Bool),
+/// itself with the flag false. A struct, per the style rule for
+/// single-constructor types: named-field construction and field patterns.
+pub struct CbChain {
+    /// The value so far; `undefined` once the chain short-circuited.
+    v : CbValue,
+    /// Whether an earlier `?.` in the SAME chain already short-circuited.
+    broken : Bool,
 }
+
+/// Build a chain answer. The struct literal lives in this def -- with a
+/// declared return type -- rather than at the call sites, because a bare
+/// struct literal in argument or return position is the shape that
+/// miscompiles self-hosted.
+def cb_chain_of (val : CbValue) (broken : Bool) : CbChain := { v := val, broken := broken }
 
 /// The value a chain answer carries, discarding the flag. This is the arm a
 /// NON-chain position uses -- a statement expression, an argument, a binary
 /// operand -- where the chain has ended and `undefined` is simply the value.
 def cb_chain_value (c : CbChain) : CbValue :=
     match c {
-        CbChain.cb_chain v _ => v,
+        { v, .. } => v,
     }
 
 /// Evaluate an expression as a chain receiver: member and call nodes keep
@@ -1789,7 +1799,7 @@ def cb_eval_chain (r : CbRun) (env : I64) (e : CbExpr) : CbChain :=
             cb_eval_member_chain r env obj key computed optional (CbExpr.span e),
         CbExprNode.ex_call callee args optional =>
             cb_eval_call_chain r env callee args optional (CbExpr.span e),
-        _ => CbChain.cb_chain (cb_eval_expr r env e) false,
+        _ => cb_chain_of (cb_eval_expr r env e) false,
     }
 
 /// `undefined` carrying the run a broken chain already threaded, so store
@@ -1817,14 +1827,14 @@ def cb_eval_member_chain (r : CbRun) (env : I64) (obj : CbExpr) (key : CbExpr) (
 def cb_member_chain_of (r : CbRun) (env : I64) (c : CbChain) (key : CbExpr) (computed : Bool)
     (optional : Bool) (span : CbSpan) : CbChain :=
     match c {
-        CbChain.cb_chain ov broken =>
-            cb_member_chain_step r env ov broken key computed optional span,
+        { v, broken } =>
+            cb_member_chain_step r env v broken key computed optional span,
     }
 
 #[partial]
 def cb_member_chain_step (r : CbRun) (env : I64) (ov : CbValue) (broken : Bool) (key : CbExpr)
     (computed : Bool) (optional : Bool) (span : CbSpan) : CbChain :=
-    if broken then CbChain.cb_chain (cb_chain_undefined ov) true
+    if broken then cb_chain_of (cb_chain_undefined ov) true
     else cb_member_chain_read r env ov key computed optional span
 
 #[partial]
@@ -1834,9 +1844,9 @@ def cb_member_chain_read (r : CbRun) (env : I64) (ov : CbValue) (key : CbExpr) (
     match ov {
         CbValue.cb_value v r1 =>
             if Bool.and optional (CbVal.is_nullish v) then
-                CbChain.cb_chain (CbValue.cb_value CbVal.cb_undefined r1) true
-            else CbChain.cb_chain (cb_member_read r1 env v key computed) false,
-        _ => CbChain.cb_chain ov false,
+                cb_chain_of (CbValue.cb_value CbVal.cb_undefined r1) true
+            else cb_chain_of (cb_member_read r1 env v key computed) false,
+        _ => cb_chain_of ov false,
     }
 
 /// `f(...)` / `o.m(...)` / `f?.(...)` / `o?.m(...)` as a chain step. The
@@ -1860,7 +1870,7 @@ def cb_eval_call_chain (r : CbRun) (env : I64) (callee : CbExpr) (args : List Cb
         CbExprNode.ex_member obj key computed m_opt =>
             cb_call_method_chain r env obj key computed m_opt args optional span,
         CbExprNode.ex_paren inner =>
-            CbChain.cb_chain (cb_eval_call r env inner args span) false,
+            cb_chain_of (cb_eval_call r env inner args span) false,
         _ => cb_call_plain_chain r env callee args optional span,
     }
 
@@ -1874,14 +1884,14 @@ def cb_call_method_chain (r : CbRun) (env : I64) (obj : CbExpr) (key : CbExpr) (
 def cb_call_method_chain_of (r : CbRun) (env : I64) (c : CbChain) (key : CbExpr) (computed : Bool)
     (m_opt : Bool) (args : List CbExpr) (c_opt : Bool) (span : CbSpan) : CbChain :=
     match c {
-        CbChain.cb_chain ov broken =>
-            cb_call_method_chain_step r env ov broken key computed m_opt args c_opt span,
+        { v, broken } =>
+            cb_call_method_chain_step r env v broken key computed m_opt args c_opt span,
     }
 
 #[partial]
 def cb_call_method_chain_step (r : CbRun) (env : I64) (ov : CbValue) (broken : Bool) (key : CbExpr)
     (computed : Bool) (m_opt : Bool) (args : List CbExpr) (c_opt : Bool) (span : CbSpan) : CbChain :=
-    if broken then CbChain.cb_chain (cb_chain_undefined ov) true
+    if broken then cb_chain_of (cb_chain_undefined ov) true
     else cb_call_method_chain_recv r env ov key computed m_opt args c_opt span
 
 #[partial]
@@ -1890,9 +1900,9 @@ def cb_call_method_chain_recv (r : CbRun) (env : I64) (ov : CbValue) (key : CbEx
     match ov {
         CbValue.cb_value v r1 =>
             if Bool.and m_opt (CbVal.is_nullish v) then
-                CbChain.cb_chain (CbValue.cb_value CbVal.cb_undefined r1) true
+                cb_chain_of (CbValue.cb_value CbVal.cb_undefined r1) true
             else cb_call_method_chain_read r1 env v key computed args c_opt span,
-        _ => CbChain.cb_chain ov false,
+        _ => cb_chain_of ov false,
     }
 
 /// The method read, then the call's own optional check on the READ value:
@@ -1904,11 +1914,11 @@ def cb_call_method_chain_read (r : CbRun) (env : I64) (ov : CbVal) (key : CbExpr
     match cb_member_read r env ov key computed {
         CbValue.cb_value f r1 =>
             if Bool.and c_opt (CbVal.is_nullish f) then
-                CbChain.cb_chain (CbValue.cb_value CbVal.cb_undefined r1) true
-            else CbChain.cb_chain (cb_call_args r1 env f ov args span) false,
-        CbValue.cb_throw e r1 => CbChain.cb_chain (CbValue.cb_throw e r1) false,
-        CbValue.cb_halt r1 => CbChain.cb_chain (CbValue.cb_halt r1) false,
-        CbValue.cb_broken err r1 => CbChain.cb_chain (CbValue.cb_broken err r1) false,
+                cb_chain_of (CbValue.cb_value CbVal.cb_undefined r1) true
+            else cb_chain_of (cb_call_args r1 env f ov args span) false,
+        CbValue.cb_throw e r1 => cb_chain_of (CbValue.cb_throw e r1) false,
+        CbValue.cb_halt r1 => cb_chain_of (CbValue.cb_halt r1) false,
+        CbValue.cb_broken err r1 => cb_chain_of (CbValue.cb_broken err r1) false,
     }
 
 /// A non-member callee: chain-evaluate it (so `f()()` propagates a
@@ -1924,13 +1934,13 @@ def cb_call_plain_chain (r : CbRun) (env : I64) (callee : CbExpr) (args : List C
 def cb_call_plain_chain_of (r : CbRun) (env : I64) (c : CbChain) (args : List CbExpr)
     (optional : Bool) (span : CbSpan) : CbChain :=
     match c {
-        CbChain.cb_chain cv broken => cb_call_plain_chain_step r env cv broken args optional span,
+        { v, broken } => cb_call_plain_chain_step r env v broken args optional span,
     }
 
 #[partial]
 def cb_call_plain_chain_step (r : CbRun) (env : I64) (cv : CbValue) (broken : Bool)
     (args : List CbExpr) (optional : Bool) (span : CbSpan) : CbChain :=
-    if broken then CbChain.cb_chain (cb_chain_undefined cv) true
+    if broken then cb_chain_of (cb_chain_undefined cv) true
     else cb_call_plain_chain_val r env cv args optional span
 
 #[partial]
@@ -1939,9 +1949,9 @@ def cb_call_plain_chain_val (r : CbRun) (env : I64) (cv : CbValue) (args : List 
     match cv {
         CbValue.cb_value f r1 =>
             if Bool.and optional (CbVal.is_nullish f) then
-                CbChain.cb_chain (CbValue.cb_value CbVal.cb_undefined r1) true
-            else CbChain.cb_chain (cb_call_args r1 env f CbVal.cb_undefined args span) false,
-        _ => CbChain.cb_chain cv false,
+                cb_chain_of (CbValue.cb_value CbVal.cb_undefined r1) true
+            else cb_chain_of (cb_call_args r1 env f CbVal.cb_undefined args span) false,
+        _ => cb_chain_of cv false,
     }
 
 /// The receiver alone. A member's KEY is evaluated after the receiver, which is what

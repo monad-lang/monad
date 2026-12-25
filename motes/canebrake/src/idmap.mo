@@ -113,7 +113,7 @@ def cb_idmap_insert_go {V : Type} (key : I64) (val : V) (k : I64) (v : V)
 pub def cb_idmap_count {V : Type} (m : CbIdMap V) : I64 :=
     match m {
         CbIdMap.empty => 0i64,
-        CbIdMap.node _ _ left right _ =>
+        CbIdMap.node _key _val left right _height =>
             1i64 + cb_idmap_count left + cb_idmap_count right,
     }
 
@@ -127,7 +127,7 @@ pub def cb_idmap_count {V : Type} (m : CbIdMap V) : I64 :=
 def cb_idmap_height {V : Type} (m : CbIdMap V) : I64 :=
     match m {
         CbIdMap.empty => 0i64,
-        CbIdMap.node _ _ _ _ h => h,
+        CbIdMap.node _key _val _left _right h => h,
     }
 
 /// A node whose height is computed from its children.

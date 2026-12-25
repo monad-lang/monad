@@ -12,7 +12,7 @@
 /// Exit codes are `CbError.exit_code`'s: `0` success, `1` usage/trap, `2` lex,
 /// `3` parse, `4` link, `5` throw, `6` out of fuel, `7` unsupported feature.
 use std::io {IO.println, IO.read_file, IO.write_stderr}
-use std::path {Path, Path.of, Path.parent, Path.child, Path.unsafe}
+use std::path {Path, PathError, Path.of, Path.parent, Path.child}
 use lib::error {CbError, CbErrorKind, CbSpan, cb_error, CbError.render_message, CbError.exit_code}
 use lib::pipeline {CbProgram, cb_host_stdout, cb_compile, cb_run_reporting}
 use lib::lexer {cb_lex}
@@ -273,10 +273,16 @@ def run_test262_split (root : Path) (a_limit : List String) (a_rest : List Strin
     }
 
 def run_test262_owned (root : Path) (a_limit : List String) (a_fuel : List String)
-    (a_harness : List String) : IO I64 := do {
+    (a_harness : List String) : IO I64 :=
+    match cb_harness_arg a_harness root {
+        Result.err _ => refuse (String.concat "invalid --harness path\n" usage),
+        Result.ok harness => run_test262_go root a_limit a_fuel harness,
+    }
+
+def run_test262_go (root : Path) (a_limit : List String) (a_fuel : List String)
+    (harness : Path) : IO I64 := do {
     let limit := cb_limit_arg a_limit;
     let fuel := cb_fuel_arg a_fuel;
-    let harness := cb_harness_arg a_harness root;
     let rc <- cb_test262_run root harness limit fuel;
     return rc
 }
@@ -290,11 +296,13 @@ def cb_limit_arg (args : List String) : I64 :=
     }
 
 /// `--harness DIR`, defaulting to the test262 layout: the `harness/`
-/// sibling of the `test/` directory the cases were read from.
-def cb_harness_arg (args : List String) (root : Path) : Path :=
+/// sibling of the `test/` directory the cases were read from. A DIR from
+/// ARGV is validated with `Path.of` rather than wrapped unchecked, the same
+/// rule an ARGV path follows everywhere else in this file.
+def cb_harness_arg (args : List String) (root : Path) : Result PathError Path :=
     match cb_flag_value args "--harness" {
-        Option.some d => Path.unsafe d,
-        Option.none => cb_default_harness root,
+        Option.some d => Path.of d,
+        Option.none => Result.ok (cb_default_harness root),
     }
 
 def cb_default_harness (root : Path) : Path :=

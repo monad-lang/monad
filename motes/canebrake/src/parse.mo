@@ -933,7 +933,7 @@ def cb_target_of (n : CbExprNode) (span : CbSpan) (op : String) : Option CbError
         // An optional chain is never an assignment target: the spec makes
         // `a?.b = 1` an early SyntaxError, so the parser rejects it rather
         // than the interpreter guessing what a short-circuited write means.
-        CbExprNode.ex_member _ _ _ optional =>
+        CbExprNode.ex_member _obj _key _computed optional =>
             if optional then Option.some (cb_parse_error span
                 (String.concat "an optional chain cannot be assigned to: invalid target for `"
                     (String.concat op "`")))
@@ -952,7 +952,7 @@ def cb_update_target_of (n : CbExprNode) (span : CbSpan) : Option CbError :=
     match n {
         CbExprNode.ex_paren inner => cb_check_update_target inner,
         CbExprNode.ex_ident _ => Option.none,
-        CbExprNode.ex_member _ _ _ optional =>
+        CbExprNode.ex_member _obj _key _computed optional =>
             if optional then Option.some (cb_parse_error span
                 "an optional chain cannot be updated: invalid target for `++` or `--`")
             else Option.none,
