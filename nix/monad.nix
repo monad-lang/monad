@@ -744,7 +744,8 @@
 
             open IO {println}
 
-            #[decreasing n]
+            // I64 countdown: no structural measure can state the decrease, so #[partial].
+            #[partial]
             def grow (n : I64) (s : String) : String :=
                 if I64.lt n 1 then s else grow (n - 1) (s ++ "xxxxxxxxxxxxxxxxxxxx")
 
@@ -871,7 +872,8 @@
 
           open IO {println}
 
-          #[decreasing n]
+          // I64 countdown: no structural measure can state the decrease, so #[partial].
+          #[partial]
           def grow (n : I64) (s : String) : String :=
               if I64.lt n 1 then s else grow (n - 1) (s ++ "xxxxxxxxxxxxxxxxxxxx")
 
