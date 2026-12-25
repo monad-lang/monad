@@ -343,6 +343,17 @@ def test_an_optional_chain_is_not_an_assignment_or_update_target : Bool :=
         (Bool.and (I64.beq (code_of "a?.b++;") 3i64)
             (I64.beq (code_of "a?.[k] = 1;") 3i64))
 
+/// `new` landed with Phase 2b: both forms parse, the callee is a
+/// MemberExpression (so `new ns.F(1)` reads as new (ns.F) with args, not a
+/// call of ns.F), and a `new` callee can itself be a `new` expression.
+#[test]
+def test_new_parses : Bool :=
+    Bool.and (I64.beq (code_of "new F();") 0i64)
+        (Bool.and (I64.beq (code_of "new F;") 0i64)
+            (Bool.and (I64.beq (code_of "new ns.F(1, 2);") 0i64)
+                (Bool.and (I64.beq (code_of "new ns['F']();") 0i64)
+                    (I64.beq (code_of "new new F();") 0i64))))
+
 /// A digit after `?.` is the conditional form (`a?.3:0` is `a ? .3 : 0`),
 /// which needs backtracking this descent parser does not do; it is a
 /// positioned parse error rather than a misparse.

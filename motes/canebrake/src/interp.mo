@@ -523,7 +523,8 @@ def cb_eval_node (r : CbRun) (env : I64) (n : CbExprNode) (span : CbSpan) : CbVa
         CbExprNode.ex_template tag quasis exprs =>
             cb_eval_template r env tag quasis exprs span,
         CbExprNode.ex_new callee args parens =>
-            CbValue.cb_throw (cb_text_val "`new` is not supported yet") r,
+            let _p : Bool := parens in
+            cb_eval_new r env callee args span,
     }
 
 /// A name: a binding, or a `ReferenceError`.
@@ -774,6 +775,28 @@ def cb_obj_put (r : CbRun) (id : I64) (k : String) (v : CbVal) : CbRun :=
 
 // ─── functions ───
 
+/// A user function's value, born with its `.prototype` object: a fresh object
+/// whose own prototype is `Object.prototype` and whose `constructor` property
+/// points back at the function. §3 deferred the constructor surface; `new` is
+/// what makes the prototype reachable, so it is allocated here, at the one
+/// place every user function is created (declarations, hoisting, expressions).
+/// Answers the value and the run carrying the two store writes.
+def cb_fn_with_proto (r : CbRun) (name : String) (params : List CbParam) (body : List CbStmt)
+    (env : I64) : Pair CbVal CbRun :=
+    match cb_heap_object (CbRun.store r) (CbRealm.obj_proto r.realm) {
+        Pair.pair pid s1 => cb_fn_with_proto_at r name params body env pid s1,
+    }
+
+/// The `_at` half: `pid` is written as the closure's proto field and as the
+/// `constructor` property's key, which one arm binder cannot do, so it arrives
+/// as a parameter.
+def cb_fn_with_proto_at (r : CbRun) (name : String) (params : List CbParam) (body : List CbStmt)
+    (env : I64) (pid : I64) (s1 : CbStore) : Pair CbVal CbRun :=
+    let r1 : CbRun := CbRun.with_store r s1 in
+    let fnv : CbVal := cb_fn_of name params body env pid in
+    let s2 : CbStore := cb_heap_put (CbRun.store r1) pid "constructor" fnv in
+    Pair.pair fnv (CbRun.with_store r1 s2)
+
 /// A function expression: a closure over `env`.
 ///
 /// A NAMED function expression binds its own name inside its body, which is what
@@ -782,8 +805,14 @@ def cb_obj_put (r : CbRun) (id : I64) (k : String) (v : CbVal) : CbRun :=
 def cb_eval_function (r : CbRun) (env : I64) (name : Option String) (params : List CbParam)
     (body : List CbStmt) : CbValue :=
     match name {
-        Option.none => CbValue.cb_value (cb_fn_of "" params body env) r,
+        Option.none => cb_eval_fn_anon r env params body,
         Option.some n => cb_eval_named_fn r env n params body,
+    }
+
+def cb_eval_fn_anon (r : CbRun) (env : I64) (params : List CbParam) (body : List CbStmt)
+    : CbValue :=
+    match cb_fn_with_proto r "" params body env {
+        Pair.pair fnv r1 => CbValue.cb_value fnv r1,
     }
 
 def cb_eval_named_fn (r : CbRun) (env : I64) (name : String) (params : List CbParam)
@@ -809,8 +838,9 @@ def cb_named_fn_make (r : CbRun) (cid : I64) (name : String) (params : Shared (L
 
 def cb_named_fn_at (r : CbRun) (cid : I64) (name : String) (params : List CbParam)
     (body : List CbStmt) : CbValue :=
-    let fnv : CbVal := cb_fn_of name (params) (body) cid in
-    cb_named_fn_store r cid name fnv
+    match cb_fn_with_proto r name params body cid {
+        Pair.pair fnv r1 => cb_named_fn_store r1 cid name fnv,
+    }
 
 def cb_named_fn_store (r : CbRun) (cid : I64) (name : String) (fnv : CbVal) : CbValue :=
     CbValue.cb_value fnv (CbRun.with_store r (cb_env_bind (CbRun.store r) cid name fnv))
@@ -829,6 +859,105 @@ def cb_arrow_expr (r : CbRun) (env : I64) (params : List CbParam) (e : CbExpr) :
     let body : List CbStmt :=
         List.cons (cb_stmt (CbStmtNode.st_return (Option.some e)) (CbExpr.span e)) List.empty in
     CbValue.cb_value (cb_arrow_of params body env r.this_) r
+
+// ─── new ───
+
+/// `new F(args)`: evaluate the callee, then the arguments, then construct.
+#[partial]
+def cb_eval_new (r : CbRun) (env : I64) (callee : CbExpr) (args : List CbExpr) (span : CbSpan)
+    : CbValue :=
+    match cb_eval_expr r env callee {
+        CbValue.cb_value f r1 => cb_new_args r1 env f args span,
+        CbValue.cb_throw e r1 => CbValue.cb_throw e r1,
+        CbValue.cb_halt r1 => CbValue.cb_halt r1,
+        CbValue.cb_broken err r1 => CbValue.cb_broken err r1,
+    }
+
+#[partial]
+def cb_new_args (r : CbRun) (env : I64) (f : CbVal) (args : List CbExpr) (span : CbSpan)
+    : CbValue :=
+    match cb_eval_list_step r env args {
+        CbListStep.cb_list_ok vs r1 => cb_new_value r1 f vs span,
+        CbListStep.cb_list_throw e r1 => CbValue.cb_throw e r1,
+        CbListStep.cb_list_halt r1 => CbValue.cb_halt r1,
+        CbListStep.cb_list_broken err r1 => CbValue.cb_broken err r1,
+    }
+
+/// Construct from an evaluated callee. Only a function can be constructed at
+/// all; anything else is the spec's TypeError.
+#[partial]
+def cb_new_value (r : CbRun) (f : CbVal) (args : List CbVal) (span : CbSpan) : CbValue :=
+    match f {
+        CbVal.cb_fn clo => cb_new_fn r clo args span,
+        _ => cb_throw_error r 1i64 "TypeError" "value is not a constructor",
+    }
+
+#[partial]
+def cb_new_fn (r : CbRun) (clo : CbFn) (args : List CbVal) (span : CbSpan) : CbValue :=
+    match clo.native {
+        Option.some key => cb_new_native r key clo args span,
+        Option.none => cb_new_user r clo args span,
+    }
+
+/// A builtin constructor: the native call already answers the constructed
+/// object (an error, an array, …), which is exactly the spec's object-return
+/// override, so `new` dispatches to the same table a call does. Only the
+/// constructor keys are constructible; `new Math.floor(1)` is a TypeError.
+/// DEVIATION, recorded: `new String(v)` / `new Number(v)` / `new Boolean(v)`
+/// answer the PRIMITIVE the call answers, where the spec wraps it in an object.
+#[partial]
+def cb_new_native (r : CbRun) (key : String) (clo : CbFn) (args : List CbVal) (span : CbSpan)
+    : CbValue :=
+    if cb_native_is_ctor key then cb_call_native r key CbVal.cb_undefined args span
+    else cb_throw_error r 1i64 "TypeError" (String.concat clo.name " is not a constructor")
+
+/// The builtin keys a `new` may dispatch to: the constructors the native table
+/// already answers an object for.
+def cb_native_is_ctor (key : String) : Bool :=
+    if String.beq key "Object" then true
+    else if String.beq key "Array" then true
+    else if String.beq key "String" then true
+    else if String.beq key "Number" then true
+    else if String.beq key "Boolean" then true
+    else if String.beq key "Error" then true
+    else if String.beq key "TypeError" then true
+    else if String.beq key "RangeError" then true
+    else if String.beq key "SyntaxError" then true
+    else String.beq key "ReferenceError"
+
+/// A user function: arrows are not constructible, and everything else builds
+/// the fresh object on `F.prototype`.
+#[partial]
+def cb_new_user (r : CbRun) (clo : CbFn) (args : List CbVal) (span : CbSpan) : CbValue :=
+    if clo.arrow then cb_throw_error r 1i64 "TypeError" "an arrow function is not a constructor"
+    else cb_new_user_alloc r clo args span
+
+#[partial]
+def cb_new_user_alloc (r : CbRun) (clo : CbFn) (args : List CbVal) (span : CbSpan) : CbValue :=
+    match cb_heap_object (CbRun.store r) clo.proto {
+        Pair.pair oid s1 =>
+            let r1 : CbRun := CbRun.with_store r s1 in
+            cb_new_user_call r1 clo (cb_object oid 0i64) args span,
+    }
+
+/// The call, with `this` bound to the fresh object.
+#[partial]
+def cb_new_user_call (r : CbRun) (clo : CbFn) (fresh : CbVal) (args : List CbVal) (span : CbSpan)
+    : CbValue :=
+    match cb_call_closure r clo fresh args span {
+        CbValue.cb_value v r1 => cb_new_result r1 fresh v,
+        CbValue.cb_throw e r1 => CbValue.cb_throw e r1,
+        CbValue.cb_halt r1 => CbValue.cb_halt r1,
+        CbValue.cb_broken err r1 => CbValue.cb_broken err r1,
+    }
+
+/// The constructor's return overrides the fresh object only when it is an
+/// object; a primitive return is discarded and the fresh object answers.
+def cb_new_result (r : CbRun) (fresh : CbVal) (v : CbVal) : CbValue :=
+    match v {
+        CbVal.cb_obj _ _ => CbValue.cb_value v r,
+        _ => CbValue.cb_value fresh r,
+    }
 
 // ─── unary, update, binary ───
 
@@ -1371,12 +1500,20 @@ def cb_binop_instanceof (r : CbRun) (a : CbVal) (b : CbVal) : CbValue :=
 
 def cb_instanceof_fn (r : CbRun) (a : CbVal) (f : CbFn) : CbValue :=
     match a {
-        CbVal.cb_obj id shape => cb_instanceof_obj r (cb_handle_keep id shape) f.name,
+        CbVal.cb_obj id shape =>
+            cb_instanceof_obj r (cb_handle_keep id shape) (cb_proto_of_fn r f),
         _ => CbValue.cb_value (cb_bool_of false) r,
     }
 
-def cb_instanceof_obj (r : CbRun) (id : I64) (name : String) : CbValue :=
-    CbValue.cb_value (cb_bool_of (cb_on_chain (CbRun.store r) id (cb_proto_for r name) 0i64)) r
+/// The prototype handle `instanceof` walks the chain for: the function's own
+/// `.prototype` object when it has one (every user function since `new`
+/// landed), else the builtin name's realm handle -- the §3-deferred
+/// constructor surface, unchanged.
+def cb_proto_of_fn (r : CbRun) (f : CbFn) : I64 :=
+    if I64.lt f.proto 0i64 then cb_proto_for r f.name else f.proto
+
+def cb_instanceof_obj (r : CbRun) (id : I64) (target : I64) : CbValue :=
+    CbValue.cb_value (cb_bool_of (cb_on_chain (CbRun.store r) id target 0i64)) r
 
 /// Does the chain from `id` reach `target`?
 #[terminating]
@@ -1834,7 +1971,7 @@ def cb_member_read_fn (r : CbRun) (f : CbFn) (name : String) : CbValue :=
 def cb_member_read_fn_at (r : CbRun) (f : CbFn) (name : String) : CbValue :=
     cb_member_read_fn_own r f name
 
-/// `.name`, `.length`, then whatever `Function.prototype` has.
+/// `.name`, `.length`, `.prototype`, then whatever `Function.prototype` has.
 ///
 /// The prototype step is what makes `typeof f.call` a function and `typeof f.toString` a
 /// function for a user function: they are inherited, not own, and without the walk every
@@ -1844,7 +1981,16 @@ def cb_member_read_fn_own (r : CbRun) (f : CbFn) (name : String) : CbValue :=
     if String.beq name "name" then CbValue.cb_value (cb_text_val f.name) r
     else if String.beq name "length" then
         CbValue.cb_value (cb_number_of_i64 (cb_param_count f.params)) r
+    else if String.beq name "prototype" then cb_fn_proto_read r f
     else CbValue.cb_value (cb_get_prop (CbRun.store r) (CbRealm.fn_proto r.realm) name) r
+
+/// `.prototype`: the object `new` prototypes the fresh object on. An arrow has
+/// none and a builtin's constructor surface is still §3-deferred, so both read
+/// `undefined` -- which is also what the fall-through answered before `new`
+/// existed, so no read changes meaning.
+def cb_fn_proto_read (r : CbRun) (f : CbFn) : CbValue :=
+    if I64.lt f.proto 0i64 then CbValue.cb_value CbVal.cb_undefined r
+    else CbValue.cb_value (cb_object f.proto 0i64) r
 
 /// A function's `length`: the number of parameters BEFORE the first one with a
 /// default or a rest marker, which is what the spec counts --
@@ -3088,8 +3234,10 @@ def cb_exec_func (r : CbRun) (env : I64) (name : String) (params : List CbParam)
 
 def cb_exec_func_go (r : CbRun) (env : I64) (name : String) (params : List CbParam)
     (body : List CbStmt) : CbFlow :=
-    CbFlow.cb_normal CbVal.cb_undefined
-        (cb_bind_one_name r env name (cb_fn_of name params body env) false)
+    match cb_fn_with_proto r name params body env {
+        Pair.pair fnv r1 =>
+            CbFlow.cb_normal CbVal.cb_undefined (cb_bind_one_name r1 env name fnv false),
+    }
 
 /// A block: a fresh scope, so a `let` inside it does not leak.
 ///
@@ -4910,7 +5058,9 @@ def cb_hoist_func (r : CbRun) (venv : I64) (name : String) (params : List CbPara
 #[partial]
 def cb_hoist_func_bind (r : CbRun) (venv : I64) (name : String) (params : List CbParam)
     (body : List CbStmt) (scope : I64) : CbRun :=
-    cb_bind_one_name r venv name (cb_fn_of name params body scope) false
+    match cb_fn_with_proto r name params body scope {
+        Pair.pair fnv r1 => cb_bind_one_name r1 venv name fnv false,
+    }
 
 /// The scope a hoisted closure captures.
 ///

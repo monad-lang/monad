@@ -1440,7 +1440,7 @@ def cb_primary_keyword (w : String) (p : CbP) : ExStep :=
     else if String.beq w "null" then cb_primary_lit CbExprNode.ex_null p
     else if String.beq w "true" then cb_primary_lit (CbExprNode.ex_bool true) p
     else if String.beq w "false" then cb_primary_lit (CbExprNode.ex_bool false) p
-    else if String.beq w "new" then ExStep.ex_err (cb_deferred_at (cb_peek_span p) "`new`")
+    else if String.beq w "new" then cb_parse_new p
     else if String.beq w "function" then cb_primary_function p
     else if String.beq w "class" then ExStep.ex_err (cb_deferred_at (cb_peek_span p) "a class expression")
     else if String.beq w "await" then ExStep.ex_err (cb_deferred_at (cb_peek_span p) "`await`")
@@ -1448,6 +1448,92 @@ def cb_primary_keyword (w : String) (p : CbP) : ExStep :=
     else if String.beq w "super" then ExStep.ex_err (cb_deferred_at (cb_peek_span p) "`super`")
     else if String.beq w "import" then ExStep.ex_err (cb_deferred_at (cb_peek_span p) "a module `import`")
     else cb_expect_ex p "an expression"
+
+// ─── new ───
+
+/// `new F(args)` and `new F`. The callee is a MemberExpression -- a primary
+/// plus `.`/`[]` tails, NO calls -- then an optional argument list, which is
+/// why the callee loop below is not `cb_postfix_loop`: `new f()` means new (f)
+/// with args (), and parsing the callee with the full postfix loop would read
+/// it as new (f ()), calling `f` before constructing anything.
+#[terminating]
+def cb_parse_new (p : CbP) : ExStep :=
+    let at : CbSpan := cb_peek_span p in
+    let d := cb_descend p in
+    match d {
+        StStep.st_err e => ExStep.ex_err e,
+        StStep.st_ok q => cb_new_callee at (cb_advance q),
+    }
+
+#[terminating]
+def cb_new_callee (at : CbSpan) (p : CbP) : ExStep :=
+    let b := cb_parse_primary p in
+    match b {
+        ExStep.ex_err e => ExStep.ex_err e,
+        ExStep.ex_ok base q => cb_new_member_loop at base q,
+    }
+
+/// The member-only tail loop. A `new` callee can itself be a `new` expression
+/// (`new new F()`), which `cb_parse_primary` already recurses into.
+#[terminating]
+def cb_new_member_loop (at : CbSpan) (e : CbExpr) (p : CbP) : ExStep :=
+    if cb_is_punct p "." then cb_new_member_dot at e p
+    else if cb_is_punct p "[" then cb_new_member_index at e p
+    else cb_new_args at e p
+
+#[terminating]
+def cb_new_member_dot (at : CbSpan) (e : CbExpr) (p : CbP) : ExStep :=
+    match cb_prop_name (cb_peek2 p) {
+        Option.some name => cb_new_member_dot_build at e name p,
+        Option.none => cb_expect_ex p "a property name",
+    }
+
+#[terminating]
+def cb_new_member_dot_build (at : CbSpan) (e : CbExpr) (name : String) (p : CbP) : ExStep :=
+    let key := cb_ex (CbExprNode.ex_ident name) (CbTok.span (cb_peek2 p)) in
+    let after := cb_advance (cb_advance p) in
+    let span := cb_span_from (CbExpr.span e) (CbTok.span (cb_peek2 p)) in
+    cb_new_member_loop at (cb_ex (CbExprNode.ex_member e key false false) span) after
+
+#[terminating]
+def cb_new_member_index (at : CbSpan) (e : CbExpr) (p : CbP) : ExStep :=
+    let k := cb_parse_expr (cb_advance p) true in
+    match k {
+        ExStep.ex_err err => ExStep.ex_err err,
+        ExStep.ex_ok key q => cb_new_member_index_close at e key q,
+    }
+
+#[terminating]
+def cb_new_member_index_close (at : CbSpan) (e : CbExpr) (key : CbExpr) (p : CbP) : ExStep :=
+    let c := cb_eat_punct p "]" in
+    match c {
+        StStep.st_err err => ExStep.ex_err err,
+        StStep.st_ok q => cb_new_member_index_build at e key q,
+    }
+
+#[terminating]
+def cb_new_member_index_build (at : CbSpan) (e : CbExpr) (key : CbExpr) (p : CbP) : ExStep :=
+    let span := cb_span_from (CbExpr.span e) (cb_end_here p) in
+    cb_new_member_loop at (cb_ex (CbExprNode.ex_member e key true false) span) p
+
+/// The optional argument list: `new F` and `new F()` are distinguished by
+/// `parens`, which the AST carries so a render does not invent parentheses.
+#[terminating]
+def cb_new_args (at : CbSpan) (callee : CbExpr) (p : CbP) : ExStep :=
+    if cb_is_punct p "(" then
+        let a := cb_parse_args_paren (cb_advance p) List.empty in
+        match a {
+            ArgsStep.args_err err => ExStep.ex_err err,
+            ArgsStep.args_ok args q => cb_new_build at callee args true q,
+        }
+    else cb_new_build at callee List.empty false p
+
+#[terminating]
+def cb_new_build (at : CbSpan) (callee : CbExpr) (args : List CbExpr) (parens : Bool)
+    (p : CbP) : ExStep :=
+    let finish : CbSpan := if parens then cb_end_here p else CbExpr.span callee in
+    let span := cb_span_from at finish in
+    ExStep.ex_ok (cb_ex (CbExprNode.ex_new callee args parens) span) (cb_unnest p)
 
 /// A `function` EXPRESSION: `function name?(params) { body }`, with the name
 /// optional (and, when present, scoped to the function itself).

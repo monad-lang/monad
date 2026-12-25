@@ -54,27 +54,36 @@ pub struct CbFn {
     arrow : Bool,
     /// The `this` an arrow captured. Unused for every other function.
     this_ : CbVal,
+    /// The handle of this function's `.prototype` object, or `-1` when it has
+    /// none: an arrow is not constructible, and a builtin's constructor surface
+    /// is still §3-deferred (its `instanceof` answer comes from the realm's name
+    /// table instead). `new` reads this to prototype the fresh object, and
+    /// `instanceof` walks the chain looking for it.
+    proto : I64,
 }
 
 pub instance Copy CbFn {
     def copy (f : CbFn) : Pair CbFn CbFn := Pair.pair f f
 }
 
-/// Build a closure value.
+/// Build a closure value. `proto` is the handle of the `.prototype` object the
+/// caller allocated for it -- see `interp.mo`'s `cb_fn_with_proto`, the one
+/// place a user function is born.
 pub def cb_fn_of (name : String) (params : List CbParam) (body : List CbStmt) (env : I64)
-    : CbVal :=
+    (proto : I64) : CbVal :=
     let f : CbFn :=
         { name := name, params := params, body := body, env := env,
-            native := Option.none, arrow := false, this_ := CbVal.cb_undefined } in
+            native := Option.none, arrow := false, this_ := CbVal.cb_undefined,
+            proto := proto } in
     CbVal.cb_fn f
 
 /// An arrow: same payload, but it carries the `this` of its DEFINITION site and
-/// no `this` of its own.
+/// no `this` of its own. An arrow has no `.prototype` and is not constructible.
 pub def cb_arrow_of (params : List CbParam) (body : List CbStmt) (env : I64) (this_ : CbVal)
     : CbVal :=
     let f : CbFn :=
         { name := "", params := params, body := body, env := env,
-            native := Option.none, arrow := true, this_ := this_ } in
+            native := Option.none, arrow := true, this_ := this_, proto := -1i64 } in
     CbVal.cb_fn f
 
 /// A builtin, identified by the key the interpreter's native table knows it by.
@@ -82,7 +91,8 @@ pub def cb_arrow_of (params : List CbParam) (body : List CbStmt) (env : I64) (th
 pub def cb_fn_native (name : String) (key : String) : CbVal :=
     let f : CbFn :=
         { name := name, params := List.empty, body := List.empty, env := -1i64,
-            native := Option.some key, arrow := false, this_ := CbVal.cb_undefined } in
+            native := Option.some key, arrow := false, this_ := CbVal.cb_undefined,
+            proto := -1i64 } in
     CbVal.cb_fn f
 
 /// The builtin key, or `none` when this function is user code.

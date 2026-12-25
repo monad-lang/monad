@@ -781,13 +781,72 @@ def proto_inherited_method : Bool :=
 
 /// The Phase-2b constructs still refused by name are pinned here, so flipping one on
 /// turns its assertion red and forces the real test to be written. `for`, labels,
-/// default/rest parameters and template literals left this list when their grammar
-/// landed; `new`, classes, destructuring and generators are still waiting.
-#[test]
-def new_is_still_refused_by_name : Bool := refuses "new TypeError('x')" "`new`"
-
+/// default/rest parameters, template literals and `new` left this list when their
+/// grammar landed; classes, destructuring and generators are still waiting.
 #[test]
 def a_class_is_still_refused_by_name : Bool := refuses "class C { }" "a class declaration"
+
+// ─── new ───
+
+#[test]
+def new_constructs_with_prototype : Bool :=
+    String.beq (val "function F() { this.x = 1; } var o = new F(); o.x") "1"
+
+#[test]
+def new_without_parens : Bool :=
+    String.beq (val "function F() { this.x = 3; } var o = new F; o.x") "3"
+
+#[test]
+def new_instanceof_uses_the_prototype : Bool :=
+    // String() wraps the boolean: the completion-value renderer answers a
+    // boolean's TYPEOF, not its text (cb_exit_text_of in this file).
+    Bool.and (String.beq (val "function F() {} var o = new F(); String(o instanceof F)") "true")
+        (String.beq (val "function F() {} function G() {} var o = new F(); String(o instanceof G)") "false")
+
+#[test]
+def new_prototype_property_is_shared : Bool :=
+    String.beq (val "function F() {} F.prototype.y = 2; var o = new F(); o.y") "2"
+
+#[test]
+def new_prototype_constructor_back_reference : Bool :=
+    // `===` on two function values is not identity-compared yet (cb_strict_equals_prim
+    // answers false for every object -- object identity is a Phase 5 builtins gap),
+    // so the back-reference is asserted through typeof rather than equality.
+    String.beq (val "function F() {} typeof F.prototype.constructor") "function"
+
+#[test]
+def new_constructor_return_object_wins : Bool :=
+    String.beq (val "function F() { return { z: 9 }; } var o = new F(); o.z") "9"
+
+#[test]
+def new_constructor_primitive_return_is_discarded : Bool :=
+    String.beq (val "function F() { this.x = 1; return 5; } var o = new F(); o.x") "1"
+
+#[test]
+def new_builtin_error : Bool :=
+    // `instanceof TypeError` walks to the error's own prototype. `instanceof Error`
+    // is false here where the spec would make it true: the realm allocates its
+    // prototype objects as SIBLINGS under one root (realm.mo's cb_alloc_all), so
+    // TypeError.prototype's chain never reaches Error.prototype. That flat chain
+    // is a pre-existing Phase 5 builtins gap, not something `new` changed.
+    Bool.and (String.beq (val "var e = new TypeError('x'); e.name") "TypeError")
+        (String.beq (val "var e = new TypeError('x'); String(e instanceof TypeError)") "true")
+
+#[test]
+def new_array_builtin : Bool :=
+    String.beq (val "var a = new Array(1, 2); a.length") "2"
+
+#[test]
+def new_arrow_is_not_a_constructor : Bool :=
+    String.beq (val "var f = () => 1; new f()") "threw: TypeError"
+
+#[test]
+def new_non_function_is_not_a_constructor : Bool :=
+    String.beq (val "new 42()") "threw: TypeError"
+
+#[test]
+def new_member_callee : Bool :=
+    String.beq (val "var ns = { F: function () { this.x = 7; } }; var o = new ns.F(); o.x") "7"
 
 /// A template literal with NO substitution (`\`x\`) lexes as an ordinary string and
 /// runs, which is correct — `\`x\`` IS the string `"x"`. One WITH a substitution used
