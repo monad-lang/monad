@@ -26,13 +26,13 @@ def Hmac.xor_each (xs : List U8) (pad : U8) : List U8 :=
     }
 
 /// Hash an over-long key, then zero-fill to the block size.
-#[terminating]
+#[partial]
 def Hmac.pad_key (key : List U8) : List U8 :=
     if I64.gt (List.length key) Hmac.block_bytes
     then Hmac.pad_key (Sha256.hash_bytes key)
     else Hmac.fill_key key
 
-#[terminating]
+#[partial]
 def Hmac.fill_key (key : List U8) : List U8 :=
     if I64.lt (List.length key) Hmac.block_bytes
     then Hmac.fill_key (List.append key [Hmac.zero_byte])

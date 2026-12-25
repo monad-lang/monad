@@ -31,7 +31,7 @@ def byte_at (i : I64) (xs : List U8) : U8 :=
             if I64.beq i 0i64 then x else byte_at (I64.sub i 1i64) rest
     }
 
-#[terminating]
+#[partial]
 def repeat_byte (n : I64) (b : U8) : List U8 :=
     if I64.beq n 0i64 then List.empty else List.cons b (repeat_byte (I64.sub n 1i64) b)
 

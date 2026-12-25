@@ -13,11 +13,11 @@ def hex (s : String) : List U8 :=
 def hex_of (bs : List U8) : String :=
     Hex.encode bs
 
-#[terminating]
+#[partial]
 def repeat_byte (n : I64) (b : U8) : List U8 :=
     if I64.beq n 0i64 then List.empty else List.cons b (repeat_byte (I64.sub n 1i64) b)
 
-#[terminating]
+#[partial]
 def first_n (n : I64) (xs : List U8) : List U8 :=
     if I64.beq n 0i64 then List.empty
     else match xs {

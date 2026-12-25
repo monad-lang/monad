@@ -47,7 +47,7 @@ def failed (r : Result String Bool) : Bool :=
         Result.err _ => true
     }
 
-#[terminating]
+#[partial]
 def first_n (n : I64) (xs : List U8) : List U8 :=
     if I64.beq n 0i64 then List.empty
     else match xs {

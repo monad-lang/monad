@@ -105,7 +105,7 @@ def queue_dispatched {S : Type} {Msg : Type} {X : Type}
         Pair.pair inner pending => Pair.pair inner (List.cons d pending)
     }
 
-#[terminating]
+#[partial]
 def step_msg [Monad N] {S : Type} {Msg : Type} {E : Type} {V : Type} {Sub : Type} {X : Type}
     (a : Program S Msg E V Sub X) (h : Host N E Msg) (model : S) (rest : List Msg)
     (p : Pair S (Command E Msg X)) : N (Pair (Pair S Bool) (List Msg)) :=
@@ -120,7 +120,7 @@ def step_batch [Monad N] {S : Type} {Msg : Type} {E : Type} {V : Type} {Sub : Ty
         List.cons m rest => step_msg a h model rest (Program.step a model m)
     }
 
-#[terminating]
+#[partial]
 def perform_step [Monad N] {S : Type} {Msg : Type} {E : Type} {V : Type} {Sub : Type} {X : Type}
     (a : Program S Msg E V Sub X) (h : Host N E Msg) (model : S) (rest : List Msg)
     (mo : Option Msg) : N (Pair (Pair S Bool) (List Msg)) :=
@@ -129,7 +129,7 @@ def perform_step [Monad N] {S : Type} {Msg : Type} {E : Type} {V : Type} {Sub : 
         Option.none => step_batch a h model rest
     }
 
-#[terminating]
+#[partial]
 def step_cmd [Monad N] {S : Type} {Msg : Type} {E : Type} {V : Type} {Sub : Type} {X : Type}
     (a : Program S Msg E V Sub X) (h : Host N E Msg) (model : S) (rest : List Msg)
     (cmd : Command E Msg X) : N (Pair (Pair S Bool) (List Msg)) :=
@@ -155,7 +155,7 @@ def step_cmd [Monad N] {S : Type} {Msg : Type} {E : Type} {V : Type} {Sub : Type
 /// order and their optional messages fold into this batch; `dispatch`
 /// messages queue for the NEXT batch; `quit` stops later commands. `after`,
 /// `after_render` and `extension` are inert here (the shell implements them).
-#[terminating]
+#[partial]
 def step_cmds [Monad N] {S : Type} {Msg : Type} {E : Type} {V : Type} {Sub : Type} {X : Type}
     (a : Program S Msg E V Sub X) (h : Host N E Msg) (model : S) (rest : List Msg)
     (cmds : List (Command E Msg X)) : N (Pair (Pair S Bool) (List Msg)) :=
@@ -191,7 +191,7 @@ def append_dispatch {S : Type} {Msg : Type} (disp : List Msg)
 
 /// Collect a batch's effects and dispatches without running the model fold.
 /// `perf`/`disp` are reverse accumulators.
-#[terminating]
+#[partial]
 def collect_cmds [Monad N] {E : Type} {Msg : Type} {X : Type} (h : Host N E Msg)
     (cmds : List (Command E Msg X)) (perf : List Msg) (disp : List Msg) (quit : Bool)
     : N (Pair (Pair (List Msg) (List Msg)) Bool) :=
@@ -239,7 +239,7 @@ def run_stepped [Monad N] {S : Type} {Msg : Type} {E : Type} {V : Type} {Sub : T
         Pair.pair inner pending => run_result a h inner pending
     }
 
-#[terminating]
+#[partial]
 def run_pending [Monad N] {S : Type} {Msg : Type} {E : Type} {V : Type} {Sub : Type} {X : Type}
     (a : Program S Msg E V Sub X) (h : Host N E Msg) (model : S) (pending : List Msg)
     : N (Pair S Bool) :=
