@@ -254,8 +254,13 @@ jobs:
       # also the only thing asserting anything at all about a cross leg's
       # binary.
       - name: Every leg built the same revision
+        # `find`, not a glob: download-artifact@v5 extracts a SINGLE artifact
+        # straight into `path` with no per-artifact directory (a deliberate v5
+        # change), so on a night when only one leg uploaded, the old
+        # artifacts/*/commit.txt glob matched nothing and the release died over
+        # a download layout, not over a revision.
         run: |
-          cat artifacts/*/commit.txt | sort -u > commits.txt
+          find artifacts -name commit.txt -exec cat {} + | sort -u > commits.txt
           cat commits.txt
           test "$(wc -l < commits.txt)" -eq 1
 
