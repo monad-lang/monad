@@ -273,3 +273,88 @@ def Build.checkout_twice_at (db : String) (home : String) (url : String) (commit
     let present <- IO.file_exists (Path.path (co ++ "/a.mo"));
     return (is_ok first && is_ok second && present)
 }
+
+// ─── LFS ───
+
+/// A real LFS pointer whose object no endpoint holds, so any smudge
+/// attempt fails -- which is what makes the skip observable.
+def Build.lfs_pointer : String :=
+    "version https://git-lfs.github.com/spec/v1\n"
+    ++ "oid sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n"
+    ++ "size 999999\n"
+
+/// A fixture whose repo tracks `*.ppm` through LFS: .gitattributes
+/// names the filter and pic.ppm IS a pointer, committed verbatim
+/// (`Build.git_at` nulls the global config, so no clean filter runs).
+#[partial]
+def Build.make_lfs_fixture (tag : String) : IO String := do {
+    let root : String := Build.git_fixture_root tag;
+    let repo : String := root ++ "/repo";
+    let _rm <- Proc.capture "rm" ["-rf", root];
+    let _mk <- Proc.capture "mkdir" ["-p", repo];
+    let _init <- Build.git_at repo ["init", "-q", "-b", "main"];
+    let _a <- IO.write_file (Path.path (repo ++ "/a.mo")) "def a : I64 := 1\n";
+    let _attrs <- IO.write_file (Path.path (repo ++ "/.gitattributes"))
+        "*.ppm filter=lfs diff=lfs merge=lfs -text\n";
+    let _pic <- IO.write_file (Path.path (repo ++ "/pic.ppm")) Build.lfs_pointer;
+    let _add <- Build.git_at repo ["add", "-A"];
+    let _commit <- Build.git_at repo ["commit", "-qm", "one"];
+    return root
+}
+
+/// `git --git-dir=<db> <args>` under the same isolated env as
+/// `Build.git_at`; the mirror is bare, so `-C` does not apply.
+def Build.git_mirror_at (db : String) (args : List String) : IO (Pair I64 String) :=
+    Proc.capture "env" (List.append [
+        "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
+        "GIT_TERMINAL_PROMPT=0",
+    ] (List.append ["git", "--git-dir=" ++ db] args))
+
+/// A checkout of an LFS-tracking repo skips the filter. The mirror's
+/// own config plays a machine with git-lfs installed -- failing filter
+/// commands, required=true -- which the checkout's `-c` overrides must
+/// beat on every host: without the skip this checkout fails, with it
+/// the pointer comes out verbatim and no download is attempted.
+#[test]
+def test_checkout_skips_lfs : IO Bool := do {
+    let _root <- Build.make_lfs_fixture "lfs";
+    let ok <- Build.lfs_checkout_skips;
+    let _rm <- Build.rm_git_fixture "lfs";
+    return ok
+}
+
+#[partial]
+def Build.lfs_checkout_skips : IO Bool := do {
+    let home : String := Build.git_fixture_root "lfs";
+    let url : String := Build.fixture_url "lfs";
+    let mirrored <- Git.ensure_mirror home url;
+    match mirrored {
+        Result.err _ => return false,
+        Result.ok db => Build.lfs_checkout_in db home url
+    }
+}
+
+#[partial]
+def Build.lfs_checkout_in (db : String) (home : String) (url : String) : IO Bool := do {
+    let _fetched <- Git.fetch db url;
+    let _s <- Build.git_mirror_at db ["config", "filter.lfs.smudge", "false"];
+    let _p <- Build.git_mirror_at db ["config", "filter.lfs.process", "false"];
+    let _r <- Build.git_mirror_at db ["config", "filter.lfs.required", "true"];
+    let head <- Git.resolve db GitPin.head;
+    match head {
+        Result.err _ => return false,
+        Result.ok commit => Build.lfs_checkout_at db home url commit
+    }
+}
+
+#[partial]
+def Build.lfs_checkout_at (db : String) (home : String) (url : String) (commit : String) : IO Bool := do {
+    let co : String := Git.checkout_dir home url commit;
+    let checked <- Git.checkout db co commit;
+    let pic <- IO.read_file (Path.path (co ++ "/pic.ppm"));
+    let a <- IO.file_exists (Path.path (co ++ "/a.mo"));
+    match pic {
+        Result.err _ => return false,
+        Result.ok text => return (is_ok checked && a && String.beq text Build.lfs_pointer)
+    }
+}

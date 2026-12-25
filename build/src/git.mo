@@ -191,6 +191,19 @@ def Git.commit_of_text (what : String) (text : String) : Result String String :=
     then Result.ok id
     else Result.err ("git resolved " ++ what ++ " to `" ++ id ++ "`, which is not a full commit id")
 
+/// LFS is skipped at checkout, the one invocation where a filter runs.
+/// A dependency never needs LFS content: with git-lfs installed the
+/// smudge would download assets a build never reads and fail the
+/// checkout when the endpoint is unreachable (`required` is git-lfs's
+/// own default); without git-lfs a `required` filter fails the same
+/// way. Pointer files check out as pointers, and the `-c` overrides
+/// beat both the mirror's and the user's config.
+def Git.lfs_skip_config : List String := [
+    "-c", "filter.lfs.smudge=",
+    "-c", "filter.lfs.process=",
+    "-c", "filter.lfs.required=false",
+]
+
 /// A detached checkout of `commit`, unless the directory is already there.
 ///
 /// Already-there means a previous fetch (or a build) put it in place;
@@ -203,7 +216,8 @@ pub def Git.checkout (db : String) (dir : String) (commit : String) : IO (Result
     if there then return (Result.ok Unit.unit)
     else do {
         let _ <- exec_cmd "mkdir" ["-p", raw_parent_dir dir];
-        let r <- Git.run ["--git-dir=" ++ db, "worktree", "add", "--detach", "--", dir, commit];
+        let r <- Git.run (List.append Git.lfs_skip_config
+            ["--git-dir=" ++ db, "worktree", "add", "--detach", "--", dir, commit]);
         match r {
             Pair.pair code out =>
                 if code == 0
