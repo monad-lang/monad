@@ -427,7 +427,9 @@ def test_a_generator_is_refused : Bool :=
 
 #[test]
 def test_a_destructuring_pattern_is_refused : Bool :=
-    is_unsupported "var [a] = b;" && is_unsupported "var {a} = b;"
+    Bool.and (is_unsupported "var [a] = b;")
+        (Bool.and (is_unsupported "var {a} = b;")
+            (is_unsupported "function f(...[a]) { }"))
 
 // ─── arrows and function expressions (landed with Phase 3) ───
 

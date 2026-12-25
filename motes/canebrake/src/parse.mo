@@ -2264,9 +2264,29 @@ def cb_param_rest (p : CbP) (acc : List CbParam) : ParamsStep :=
             let param : CbParam := { pat := CbPat.cb_pat_ident name, default := Option.none,
                 rest := true, span := cb_span_from at (CbTok.span (cb_peek2 p)) } in
             cb_rest_after (List.cons param acc) (cb_advance (cb_advance p)),
-        Option.none => ParamsStep.params_err (cb_parse_error (cb_peek_span (cb_advance p))
-            (cb_expect_message (cb_advance p) "a parameter name after `...`")),
+        Option.none => cb_param_rest_bad p,
     }
+
+/// A rest target that is not a name. A destructuring pattern is still
+/// refused BY NAME (exit 7), exactly as in every other binding position, so
+/// a test262 case using one counts as a skip rather than a mysterious parse
+/// error; anything else is an ordinary parse error.
+#[terminating]
+def cb_param_rest_bad (p : CbP) : ParamsStep :=
+    let k := CbTok.kind (cb_peek2 p) in
+    match k {
+        CbTokKind.cb_tk_punct s =>
+            if Bool.or (String.beq s "[") (String.beq s "{") then
+                ParamsStep.params_err (cb_deferred_at (cb_peek_span (cb_advance p))
+                    "a destructuring pattern")
+            else cb_param_rest_error p,
+        _ => cb_param_rest_error p,
+    }
+
+#[terminating]
+def cb_param_rest_error (p : CbP) : ParamsStep :=
+    ParamsStep.params_err (cb_parse_error (cb_peek_span (cb_advance p))
+        (cb_expect_message (cb_advance p) "a parameter name after `...`"))
 
 #[terminating]
 def cb_rest_after (acc : List CbParam) (p : CbP) : ParamsStep :=
