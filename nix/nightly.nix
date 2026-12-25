@@ -130,8 +130,12 @@
         # `aarch64-darwin` asset (the nightly workflow's darwin leg failed on
         # three of the last four releases), so this URL 404s and a darwin rung
         # 1 cannot be built from it. Accepted for now on the x86_64-linux
-        # legs; `scripts/bump-nightly-pin.sh` restores a working darwin entry
-        # as soon as the darwin leg publishes again.
+        # legs. The darwin leg no longer dies on this 404: nightly.yml probes
+        # `.#monadNightlyHost` and, on a miss, builds the release from the
+        # interpreted rung instead (`.#monadRustHosted`, nix/monad.nix) -- so
+        # the leg publishes a darwin asset again, and `scripts/bump-nightly-pin.sh`
+        # restores a working darwin entry at the next bump, after which the
+        # fallback goes dormant.
         aarch64-darwin = {
           tag = "nightly-2026-12-18-4d281977";
           url = "https://github.com/monad-lang/monad/releases/download/nightly-2026-12-18-4d281977/monad-nightly-aarch64-darwin";
