@@ -60,11 +60,11 @@ pub use lib::source {
     CbSrc, cb_src_of_text, CbSrc.length, CbSrc.byte_at, CbSrc.at, CbSrc.has, CbSrc.text,
 }
 pub use lib::ast {
-    CbBindKind, CbPat, CbAssignOp, CbBinOp, CbLogicOp, CbUnOp, CbUpdateOp,
+    CbBindKind, CbPat, CbPatProp, CbPatElem, CbAssignOp, CbBinOp, CbLogicOp, CbUnOp, CbUpdateOp,
     CbExprNode, CbExpr, CbStmtNode, CbStmt, CbProp, CbParam, CbCase, CbForHead,
     CbDeclarator, CbScript, cb_ex, cb_stmt,
     CbExpr.span, CbExpr.node, CbStmt.span, CbStmt.node,
-    CbExpr.render, CbStmt.render, CbScript.render, CbPat.name,
+    CbExpr.render, CbStmt.render, CbScript.render, CbPat.render, CbPat.names,
     CbBindKind.name, CbBindKind.is_lexical, CbBinOp.name, CbLogicOp.name,
     CbUnOp.name, CbUpdateOp.name, CbAssignOp.name,
 }

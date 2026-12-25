@@ -185,8 +185,8 @@ if [ -d fixtures/canebrake/test262/test ]; then
     grep -E '^RESULT ' "$tmp/t262.out"
     t262_floor "$tmp/t262.out" comments 11
     t262_floor "$tmp/t262.out" punctuators 10
-    t262_floor "$tmp/t262.out" keywords 14
-    t262_floor "$tmp/t262.out" asi 11
+    t262_floor "$tmp/t262.out" keywords 15
+    t262_floor "$tmp/t262.out" asi 15
 else
     echo "SKIP canebrake: the test262 submodule is not checked out (run: git submodule update --init fixtures/canebrake/test262)"
 fi

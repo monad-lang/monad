@@ -781,15 +781,90 @@ def proto_inherited_method : Bool :=
 
 /// The Phase-2b constructs still refused by name are pinned here, so flipping one on
 /// turns its assertion red and forces the real test to be written. `for`, labels,
-/// default/rest parameters, template literals, `new` and classes left this list when
-/// their grammar landed; destructuring and generators are still waiting.
-#[test]
-def a_destructuring_pattern_is_still_refused_by_name : Bool :=
-    refuses "var [a] = b;" "a destructuring pattern"
-
+/// default/rest parameters, template literals, `new`, classes and destructuring left
+/// this list when their grammar landed; generators are still waiting.
 #[test]
 def a_generator_is_still_refused_by_name : Bool :=
     refuses "function* g() { }" "a generator"
+
+// ─── destructuring ───
+
+#[test]
+def destruct_object_shorthand : Bool :=
+    String.beq (val "var o = { a: 1, b: 2 }; var { a, b } = o; a + b") "3"
+
+#[test]
+def destruct_object_rename : Bool :=
+    String.beq (val "var o = { a: 1 }; var { a : b } = o; b") "1"
+
+#[test]
+def destruct_object_nested : Bool :=
+    String.beq (val "var o = { a: { b: 7 } }; var { a : { b } } = o; b") "7"
+
+#[test]
+def destruct_object_default : Bool :=
+    String.beq (val "var o = { }; var { a = 5 } = o; a") "5"
+
+#[test]
+def destruct_object_default_skips_present : Bool :=
+    String.beq (val "var o = { a: 0 }; var { a = 5 } = o; a") "0"
+
+#[test]
+def destruct_object_rest : Bool :=
+    String.beq (val "var o = { a: 1, b: 2, c: 3 }; var { a, ...rest } = o; rest.b + rest.c") "5"
+
+#[test]
+def destruct_array_basic : Bool :=
+    String.beq (val "var [a, b] = [1, 2]; a + b") "3"
+
+#[test]
+def destruct_array_hole : Bool :=
+    String.beq (val "var [a, , b] = [1, 2, 3]; a + b") "4"
+
+#[test]
+def destruct_array_default : Bool :=
+    String.beq (val "var [a = 9] = [ ]; a") "9"
+
+#[test]
+def destruct_array_rest : Bool :=
+    String.beq (val "var [a, ...rest] = [1, 2, 3]; rest.length") "2"
+
+#[test]
+def destruct_array_nested : Bool :=
+    String.beq (val "var [[a]] = [[7]]; a") "7"
+
+#[test]
+def destruct_param_object : Bool :=
+    String.beq (val "function f({ a }) { return a; } f({ a: 3 })") "3"
+
+#[test]
+def destruct_param_array : Bool :=
+    String.beq (val "function f([a, b]) { return a + b; } f([1, 2])") "3"
+
+#[test]
+def destruct_param_default : Bool :=
+    String.beq (val "function f({ a } = { a: 4 }) { return a; } f()") "4"
+
+#[test]
+def destruct_catch_pattern : Bool :=
+    String.beq (val "try { throw { message: 'boom' }; } catch ({ message }) { message }") "boom"
+
+#[test]
+def destruct_for_of_pattern : Bool :=
+    String.beq (val "var out = 0; for (var [a, b] of [[1, 2], [3, 4]]) { out = out + a + b; } out") "10"
+
+#[test]
+def destruct_for_in_pattern : Bool :=
+    // for..in binds the KEY, so the pattern reads index 0 of each key string.
+    String.beq (val "var out = ''; for (var [c] in { x: 1, y: 2 }) { out = out + c; } out") "xy"
+
+#[test]
+def destruct_var_hoists_to_function_scope : Bool :=
+    String.beq (val "function f() { { var { a } = { a: 5 }; } return a; } f()") "5"
+
+#[test]
+def destruct_null_source_throws : Bool :=
+    String.beq (val "var { a } = null;") "threw: TypeError"
 
 // ─── class ───
 

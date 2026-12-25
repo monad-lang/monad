@@ -74,7 +74,7 @@ use lib::token {CbTok, CbTokKind, cb_tok, CbTok.kind, CbTok.span, CbTok.newline_
     CbTok.is_eof}
 use lib::string {CbStr, CbStr.to_units, cb_text_of_units}
 use lib::ast {
-    CbBindKind, CbPat, CbAssignOp, CbBinOp, CbLogicOp, CbUnOp, CbUpdateOp, CbExprNode,
+    CbBindKind, CbPat, CbPatProp, CbPatElem, CbAssignOp, CbBinOp, CbLogicOp, CbUnOp, CbUpdateOp, CbExprNode,
     CbExpr, CbStmtNode, CbStmt, CbProp, CbParam, CbCase, CbForHead, CbDeclarator,
     CbClassElt,
     CbScript, cb_ex, cb_stmt, CbExpr.span, CbExpr.node, CbStmt.span, CbStmt.node,
@@ -924,6 +924,12 @@ def cb_target_of (n : CbExprNode) (span : CbSpan) (op : String) : Option CbError
     match n {
         CbExprNode.ex_paren inner => cb_target_op inner op,
         CbExprNode.ex_ident _ => Option.none,
+        // An array or object literal on the left of `=` is assignment
+        // DESTRUCTURING -- legal JavaScript the engine has not grown yet (it
+        // needs the cover grammar), so it is refused BY NAME as unsupported
+        // rather than misreported as "your program is wrong".
+        CbExprNode.ex_array _ => Option.some (cb_deferred_at span "assignment destructuring"),
+        CbExprNode.ex_object _ => Option.some (cb_deferred_at span "assignment destructuring"),
         // An optional chain is never an assignment target: the spec makes
         // `a?.b = 1` an early SyntaxError, so the parser rejects it rather
         // than the interpreter guessing what a short-circuited write means.
@@ -2334,6 +2340,212 @@ def cb_directive_node (n : CbExprNode) : Option String :=
         _ => Option.none,
     }
 
+// ─── binding patterns ───
+
+/// A binding pattern: an identifier, an object form, or an array form. This is
+/// the grammar every binding position shares -- declarators, parameters, the
+/// `catch` binding and `for` declaration heads -- so each of those entry points
+/// calls here rather than growing its own copy.
+#[terminating]
+def cb_parse_binding_pat (p : CbP) : PatStep :=
+    if cb_is_punct p "[" then cb_pat_array_open p
+    else if cb_is_punct p "{" then cb_pat_object_open p
+    else
+        match cb_ident_of (cb_peek p) {
+            Option.some name => PatStep.pat_ok (CbPat.cb_pat_ident name) (cb_advance p),
+            Option.none =>
+                PatStep.pat_err (cb_parse_error (cb_peek_span p) (cb_expect_message p "a binding pattern")),
+        }
+
+// ─── the object form: `{ a, b : c, d = 1, ...rest }` ───
+
+#[terminating]
+def cb_pat_object_open (p : CbP) : PatStep :=
+    let step : StStep := cb_eat_punct p "{" in
+    match step {
+        StStep.st_err e => PatStep.pat_err e,
+        StStep.st_ok q => cb_pat_props q List.empty Option.none,
+    }
+
+/// The property loop. `rest` carries a seen `...name`: anything but `}` after
+/// it is the positioned error the spec makes ("rest must be last").
+#[terminating]
+def cb_pat_props (p : CbP) (acc : List CbPatProp) (rest : Option String) : PatStep :=
+    if cb_is_punct p "}" then
+        PatStep.pat_ok (CbPat.cb_pat_object (List.reverse acc) rest) (cb_advance p)
+    else cb_pat_props_open p acc rest
+
+#[terminating]
+def cb_pat_props_open (p : CbP) (acc : List CbPatProp) (rest : Option String) : PatStep :=
+    match rest {
+        Option.some _ =>
+            PatStep.pat_err (cb_parse_error (cb_peek_span p) "a rest property must be last in an object pattern"),
+        Option.none => cb_pat_props_next p acc,
+    }
+
+#[terminating]
+def cb_pat_props_next (p : CbP) (acc : List CbPatProp) : PatStep :=
+    if cb_is_punct p "..." then cb_pat_rest_prop p acc
+    else if cb_is_punct p "[" then
+        PatStep.pat_err (cb_deferred_at (cb_peek_span p) "a computed property name in a pattern")
+    else cb_pat_prop p acc
+
+/// One property: `key`, `key : pat`, either with an optional `= default`.
+/// cb_prop_name reads the key, so keywords and string literals name properties
+/// here exactly as they do in an object literal.
+#[terminating]
+def cb_pat_prop (p : CbP) (acc : List CbPatProp) : PatStep :=
+    match cb_prop_name (cb_peek p) {
+        Option.some key => cb_pat_prop_key key (cb_peek_span p) (cb_advance p) acc,
+        Option.none =>
+            PatStep.pat_err (cb_parse_error (cb_peek_span p) (cb_expect_message p "a property name")),
+    }
+
+#[terminating]
+def cb_pat_prop_key (key : String) (at : CbSpan) (p : CbP) (acc : List CbPatProp) : PatStep :=
+    if cb_is_punct p ":" then cb_pat_prop_rename key at (cb_advance p) acc
+    else if cb_is_punct p "=" then cb_pat_prop_default key at (CbPat.cb_pat_ident key) (cb_advance p) acc
+    else cb_pat_prop_finish key at (CbPat.cb_pat_ident key) Option.none p acc
+
+#[terminating]
+def cb_pat_prop_rename (key : String) (at : CbSpan) (p : CbP) (acc : List CbPatProp) : PatStep :=
+    let step : PatStep := cb_parse_binding_pat p in
+    match step {
+        PatStep.pat_err e => PatStep.pat_err e,
+        PatStep.pat_ok pat q => cb_pat_prop_renamed key at pat q acc,
+    }
+
+#[terminating]
+def cb_pat_prop_renamed (key : String) (at : CbSpan) (pat : CbPat) (p : CbP) (acc : List CbPatProp) : PatStep :=
+    if cb_is_punct p "=" then cb_pat_prop_default key at pat (cb_advance p) acc
+    else cb_pat_prop_finish key at pat Option.none p acc
+
+/// `= expr` -- the default is an ASSIGNMENT expression, so it stops at the
+/// separating comma, exactly like a parameter default.
+#[terminating]
+def cb_pat_prop_default (key : String) (at : CbSpan) (pat : CbPat) (p : CbP) (acc : List CbPatProp) : PatStep :=
+    let step : ExStep := cb_parse_assign p true in
+    match step {
+        ExStep.ex_err e => PatStep.pat_err e,
+        ExStep.ex_ok d q => cb_pat_prop_finish key at pat (Option.some d) q acc,
+    }
+
+#[terminating]
+def cb_pat_prop_finish (key : String) (at : CbSpan) (pat : CbPat) (default : Option CbExpr) (p : CbP)
+    (acc : List CbPatProp) : PatStep :=
+    let prop : CbPatProp := { key := key, pat := pat, default := default } in
+    cb_pat_prop_done prop p acc
+
+/// After one property: `,` continues the loop, `}` re-enters it (the loop's
+/// own `}` check answers), anything else is a positioned error -- `{ a b }`
+/// must not parse as two properties.
+#[terminating]
+def cb_pat_prop_done (prop : CbPatProp) (p : CbP) (acc : List CbPatProp) : PatStep :=
+    if cb_is_punct p "," then cb_pat_props (cb_advance p) (List.cons prop acc) Option.none
+    else if cb_is_punct p "}" then cb_pat_props p (List.cons prop acc) Option.none
+    else
+        PatStep.pat_err (cb_parse_error (cb_peek_span p) (cb_expect_message p "`,` or `}` in an object pattern"))
+
+/// `...name` -- the rest property. Its target is an identifier, as the spec's
+/// BindingRestElement requires.
+#[terminating]
+def cb_pat_rest_prop (p : CbP) (acc : List CbPatProp) : PatStep :=
+    match cb_ident_of (cb_peek2 p) {
+        Option.some name => cb_pat_rest_prop_done name (cb_advance (cb_advance p)) acc,
+        Option.none =>
+            PatStep.pat_err (cb_parse_error (cb_peek_span p) (cb_expect_message p "a name after `...`")),
+    }
+
+#[terminating]
+def cb_pat_rest_prop_done (name : String) (p : CbP) (acc : List CbPatProp) : PatStep :=
+    if cb_is_punct p "," then cb_pat_props (cb_advance p) acc (Option.some name)
+    else if cb_is_punct p "}" then cb_pat_props p acc (Option.some name)
+    else
+        PatStep.pat_err (cb_parse_error (cb_peek_span p) (cb_expect_message p "`,` or `}` after a rest property"))
+
+// ─── the array form: `[ a, , b = 1, ...rest ]` ───
+
+#[terminating]
+def cb_pat_array_open (p : CbP) : PatStep :=
+    let step : StStep := cb_eat_punct p "[" in
+    match step {
+        StStep.st_err e => PatStep.pat_err e,
+        StStep.st_ok q => cb_pat_elems q List.empty Option.none,
+    }
+
+/// The element loop. A hole is `none` in the element list.
+#[terminating]
+def cb_pat_elems (p : CbP) (acc : List (Option CbPatElem)) (rest : Option String) : PatStep :=
+    if cb_is_punct p "]" then
+        PatStep.pat_ok (CbPat.cb_pat_array (List.reverse acc) rest) (cb_advance p)
+    else cb_pat_elems_open p acc rest
+
+#[terminating]
+def cb_pat_elems_open (p : CbP) (acc : List (Option CbPatElem)) (rest : Option String) : PatStep :=
+    match rest {
+        Option.some _ =>
+            PatStep.pat_err (cb_parse_error (cb_peek_span p) "a rest element must be last in an array pattern"),
+        Option.none => cb_pat_elems_next p acc,
+    }
+
+#[terminating]
+def cb_pat_elems_next (p : CbP) (acc : List (Option CbPatElem)) : PatStep :=
+    if cb_is_punct p "," then cb_pat_elems (cb_advance p) (List.cons Option.none acc) Option.none
+    else if cb_is_punct p "..." then cb_pat_rest_elem p acc
+    else cb_pat_elem p acc
+
+#[terminating]
+def cb_pat_elem (p : CbP) (acc : List (Option CbPatElem)) : PatStep :=
+    let step : PatStep := cb_parse_binding_pat p in
+    match step {
+        PatStep.pat_err e => PatStep.pat_err e,
+        PatStep.pat_ok pat q => cb_pat_elem_default pat q acc,
+    }
+
+#[terminating]
+def cb_pat_elem_default (pat : CbPat) (p : CbP) (acc : List (Option CbPatElem)) : PatStep :=
+    if cb_is_punct p "=" then cb_pat_elem_default_parse pat (cb_advance p) acc
+    else cb_pat_elem_finish pat Option.none p acc
+
+#[terminating]
+def cb_pat_elem_default_parse (pat : CbPat) (p : CbP) (acc : List (Option CbPatElem)) : PatStep :=
+    let step : ExStep := cb_parse_assign p true in
+    match step {
+        ExStep.ex_err e => PatStep.pat_err e,
+        ExStep.ex_ok d q => cb_pat_elem_finish pat (Option.some d) q acc,
+    }
+
+#[terminating]
+def cb_pat_elem_finish (pat : CbPat) (default : Option CbExpr) (p : CbP) (acc : List (Option CbPatElem)) : PatStep :=
+    let el : CbPatElem := { pat := pat, default := default } in
+    cb_pat_elem_done el p acc
+
+/// After one element: `,` continues, `]` re-enters the loop (whose own `]`
+/// check answers). A trailing comma is NOT a hole -- the hole is only the
+/// comma the loop itself meets at an element position.
+#[terminating]
+def cb_pat_elem_done (el : CbPatElem) (p : CbP) (acc : List (Option CbPatElem)) : PatStep :=
+    if cb_is_punct p "," then cb_pat_elems (cb_advance p) (List.cons (Option.some el) acc) Option.none
+    else if cb_is_punct p "]" then cb_pat_elems p (List.cons (Option.some el) acc) Option.none
+    else
+        PatStep.pat_err (cb_parse_error (cb_peek_span p) (cb_expect_message p "`,` or `]` in an array pattern"))
+
+/// `...name` -- the rest element, identifier target, must be last.
+#[terminating]
+def cb_pat_rest_elem (p : CbP) (acc : List (Option CbPatElem)) : PatStep :=
+    match cb_ident_of (cb_peek2 p) {
+        Option.some name => cb_pat_rest_elem_done name (cb_advance (cb_advance p)) acc,
+        Option.none =>
+            PatStep.pat_err (cb_parse_error (cb_peek_span p) (cb_expect_message p "a name after `...`")),
+    }
+
+#[terminating]
+def cb_pat_rest_elem_done (name : String) (p : CbP) (acc : List (Option CbPatElem)) : PatStep :=
+    if cb_is_punct p "," then cb_pat_elems (cb_advance p) acc (Option.some name)
+    else if cb_is_punct p "]" then cb_pat_elems p acc (Option.some name)
+    else
+        PatStep.pat_err (cb_parse_error (cb_peek_span p) (cb_expect_message p "`,` or `]` after a rest element"))
+
 // ─── declarations ───
 
 /// `var x = 1, y;`. The declarator list is shared with a `for` head's declaration.
@@ -2388,16 +2600,45 @@ def cb_parse_decls (p : CbP) (acc : List CbDeclarator) : DeclsStep :=
 /// passes `true`, so `var x = a in b` stays the `in` operator there.
 #[terminating]
 def cb_parse_decls_in (allow_in : Bool) (p : CbP) (acc : List CbDeclarator) : DeclsStep :=
-    if cb_is_punct p "[" then
-        DeclsStep.decls_err (cb_deferred_at (cb_peek_span p) "a destructuring pattern")
-    else if cb_is_punct p "{" then
-        DeclsStep.decls_err (cb_deferred_at (cb_peek_span p) "a destructuring pattern")
+    if cb_is_punct p "[" then cb_decl_pat allow_in p acc
+    else if cb_is_punct p "{" then cb_decl_pat allow_in p acc
     else
         match cb_ident_of (cb_peek p) {
             Option.some name => cb_parse_decl allow_in name (cb_advance p) acc,
             Option.none => DeclsStep.decls_err (cb_parse_error (cb_peek_span p)
                 (cb_expect_message p "a binding name")),
         }
+
+/// A destructuring declarator: the pattern, then a REQUIRED initializer -- the
+/// spec makes `var { a };` a SyntaxError -- then the list continues.
+#[terminating]
+def cb_decl_pat (allow_in : Bool) (p : CbP) (acc : List CbDeclarator) : DeclsStep :=
+    let step : PatStep := cb_parse_binding_pat p in
+    match step {
+        PatStep.pat_err e => DeclsStep.decls_err e,
+        PatStep.pat_ok pat q => cb_decl_pat_init allow_in pat q acc,
+    }
+
+#[terminating]
+def cb_decl_pat_init (allow_in : Bool) (pat : CbPat) (p : CbP) (acc : List CbDeclarator) : DeclsStep :=
+    if cb_is_punct p "=" then cb_decl_pat_init_parse allow_in pat (cb_advance p) acc
+    else
+        DeclsStep.decls_err (cb_parse_error (cb_peek_span p)
+            "a destructuring declaration needs an initializer")
+
+#[terminating]
+def cb_decl_pat_init_parse (allow_in : Bool) (pat : CbPat) (p : CbP) (acc : List CbDeclarator) : DeclsStep :=
+    let step : ExStep := cb_parse_assign p allow_in in
+    match step {
+        ExStep.ex_err e => DeclsStep.decls_err e,
+        ExStep.ex_ok v q => cb_decl_pat_push allow_in pat v q acc,
+    }
+
+#[terminating]
+def cb_decl_pat_push (allow_in : Bool) (pat : CbPat) (v : CbExpr) (p : CbP) (acc : List CbDeclarator) : DeclsStep :=
+    let d : CbDeclarator := { pat := pat, init := Option.some v,
+        span := cb_span_from (CbExpr.span v) (CbExpr.span v) } in
+    cb_decls_after allow_in (List.cons d acc) p
 
 #[terminating]
 def cb_parse_decl (allow_in : Bool) (name : String) (p : CbP) (acc : List CbDeclarator)
@@ -2454,20 +2695,30 @@ def cb_find_dup (decls : List CbDeclarator) (seen : List String) : Option CbErro
 def cb_find_dup_one (d : CbDeclarator) (rest : List CbDeclarator) (seen : List String)
     : Option CbError :=
     match d {
-        { pat, span, .. } => cb_find_dup_name (CbPat.name pat) rest span seen,
+        { pat, span, .. } => cb_find_dup_names (CbPat.names pat) rest span seen,
+    }
+
+/// Every name a declarator binds is checked, so `let { a, b : a } = o` is the
+/// same early error as `let a; let a`.
+#[terminating]
+def cb_find_dup_names (names : List String) (rest : List CbDeclarator) (span : CbSpan)
+    (seen : List String) : Option CbError :=
+    match names {
+        List.empty => cb_find_dup rest seen,
+        List.cons n more => cb_find_dup_names_check n more rest span seen,
     }
 
 #[terminating]
-def cb_find_dup_name (name : String) (rest : List CbDeclarator) (span : CbSpan)
+def cb_find_dup_names_check (n : String) (more : List String) (rest : List CbDeclarator) (span : CbSpan)
     (seen : List String) : Option CbError :=
     // `seen` is needed twice -- for the membership test and for the extended list -- so
     // it is cloned into two owners (`Shared.of` would move it).
     match Clone.clone seen {
         Pair.pair s_test s_keep =>
-            if cb_name_member name s_test then
+            if cb_name_member n s_test then
                 Option.some (cb_parse_error span
-                    (String.concat "`" (String.concat name "` is declared more than once in this block")))
-            else cb_find_dup rest (List.cons name s_keep),
+                    (String.concat "`" (String.concat n "` is declared more than once in this block")))
+            else cb_find_dup_names more rest span (List.cons n s_keep),
     }
 
 #[terminating]
@@ -2480,21 +2731,50 @@ def cb_name_member (name : String) (seen : List String) : Bool :=
 // ─── function declarations and parameters ───
 
 /// A parameter list's entries, through and including its `)`. A parameter is a
-/// name, optionally with a default initializer (`a = 1`) or as the rest
-/// parameter (`...xs`). Destructuring patterns are still refused by name.
+/// binding pattern -- a name, an object form or an array form -- optionally
+/// with a default initializer (`a = 1`) or as the rest parameter (`...xs`).
+/// The rest target stays an identifier, as the spec requires.
 #[terminating]
 def cb_parse_params (p : CbP) (acc : List CbParam) : ParamsStep :=
     if cb_is_punct p ")" then ParamsStep.params_ok (List.reverse acc) (cb_advance p)
-    else if cb_is_punct p "[" then
-        ParamsStep.params_err (cb_deferred_at (cb_peek_span p) "a destructuring pattern")
-    else if cb_is_punct p "{" then
-        ParamsStep.params_err (cb_deferred_at (cb_peek_span p) "a destructuring pattern")
+    else if cb_is_punct p "[" then cb_param_pat p acc
+    else if cb_is_punct p "{" then cb_param_pat p acc
     else if cb_is_punct p "..." then cb_param_rest p acc
     else
         match cb_ident_of (cb_peek p) {
             Option.some name => cb_param_named name (cb_peek_span p) (cb_advance p) acc,
             Option.none => cb_expect_params p "a parameter name",
         }
+
+/// A destructuring parameter: the pattern, then an optional `= default`.
+#[terminating]
+def cb_param_pat (p : CbP) (acc : List CbParam) : ParamsStep :=
+    let at : CbSpan := cb_peek_span p in
+    let step : PatStep := cb_parse_binding_pat p in
+    match step {
+        PatStep.pat_err e => ParamsStep.params_err e,
+        PatStep.pat_ok pat q => cb_param_pat_default at pat q acc,
+    }
+
+#[terminating]
+def cb_param_pat_default (at : CbSpan) (pat : CbPat) (p : CbP) (acc : List CbParam) : ParamsStep :=
+    if cb_is_punct p "=" then cb_param_pat_default_parse at pat (cb_advance p) acc
+    else cb_param_pat_finish at pat Option.none p acc
+
+#[terminating]
+def cb_param_pat_default_parse (at : CbSpan) (pat : CbPat) (p : CbP) (acc : List CbParam) : ParamsStep :=
+    let step : ExStep := cb_parse_assign p true in
+    match step {
+        ExStep.ex_err e => ParamsStep.params_err e,
+        ExStep.ex_ok d q => cb_param_pat_finish at pat (Option.some d) q acc,
+    }
+
+#[terminating]
+def cb_param_pat_finish (at : CbSpan) (pat : CbPat) (default : Option CbExpr) (p : CbP) (acc : List CbParam)
+    : ParamsStep :=
+    let param : CbParam := { pat := pat, default := default, rest := false,
+        span := cb_span_from at (cb_end_here p) } in
+    cb_params_after (List.cons param acc) p
 
 /// `name`, with an optional `= init` default. The initializer is an ASSIGNMENT
 /// expression, so it stops at the separating comma; the interpreter runs it only
@@ -2890,13 +3170,33 @@ def cb_try_catch (at : CbSpan) (block : List CbStmt) (p : CbP) : StmtStep :=
     if cb_is_punct p "(" then cb_try_catch_param at block (cb_advance p)
     else cb_try_catch_open at block Option.none (cb_eat_punct p "{")
 
-/// `catch (e) {`: the binding, then `)`, then the `{`.
+/// `catch (e) {`: the binding -- a name or a destructuring pattern -- then
+/// `)`, then the `{`.
 #[terminating]
 def cb_try_catch_param (at : CbSpan) (block : List CbStmt) (p : CbP) : StmtStep :=
-    match cb_ident_of (cb_peek p) {
-        Option.some name => cb_try_catch_name at block name (cb_advance p),
-        Option.none => StmtStep.stmt_err (cb_parse_error (cb_peek_span p)
-            (cb_expect_message p "a catch binding")),
+    if cb_is_punct p "[" then cb_try_catch_pat at block p
+    else if cb_is_punct p "{" then cb_try_catch_pat at block p
+    else
+        match cb_ident_of (cb_peek p) {
+            Option.some name => cb_try_catch_name at block name (cb_advance p),
+            Option.none => StmtStep.stmt_err (cb_parse_error (cb_peek_span p)
+                (cb_expect_message p "a catch binding")),
+        }
+
+#[terminating]
+def cb_try_catch_pat (at : CbSpan) (block : List CbStmt) (p : CbP) : StmtStep :=
+    let step : PatStep := cb_parse_binding_pat p in
+    match step {
+        PatStep.pat_err e => StmtStep.stmt_err e,
+        PatStep.pat_ok pat q => cb_try_catch_pat_close at block pat q,
+    }
+
+#[terminating]
+def cb_try_catch_pat_close (at : CbSpan) (block : List CbStmt) (pat : CbPat) (p : CbP) : StmtStep :=
+    let step : StStep := cb_eat_punct p ")" in
+    match step {
+        StStep.st_err e => StmtStep.stmt_err e,
+        StStep.st_ok q => cb_try_catch_open at block (Option.some pat) (cb_eat_punct q "{"),
     }
 
 #[terminating]
@@ -3094,16 +3394,54 @@ def cb_for_head (at : CbSpan) (p : CbP) : StmtStep :=
 /// have already consumed the comma by the time the decision is made.
 #[terminating]
 def cb_for_decl (at : CbSpan) (kind : CbBindKind) (p : CbP) : StmtStep :=
-    if cb_is_punct p "[" then
-        StmtStep.stmt_err (cb_deferred_at (cb_peek_span p) "a destructuring pattern")
-    else if cb_is_punct p "{" then
-        StmtStep.stmt_err (cb_deferred_at (cb_peek_span p) "a destructuring pattern")
+    if cb_is_punct p "[" then cb_for_decl_pat at kind p
+    else if cb_is_punct p "{" then cb_for_decl_pat at kind p
     else
         match cb_ident_of (cb_peek p) {
             Option.some name => cb_for_decl_name at kind name (cb_advance p),
             Option.none => StmtStep.stmt_err (cb_parse_error (cb_peek_span p)
                 (cb_expect_message p "a binding name")),
         }
+
+/// A destructuring declarator in a `for` head: the pattern, then `in`/`of`
+/// (no initializer) or `=` (classic -- a destructuring declarator REQUIRES an
+/// initializer, exactly as at statement level).
+#[terminating]
+def cb_for_decl_pat (at : CbSpan) (kind : CbBindKind) (p : CbP) : StmtStep :=
+    let step : PatStep := cb_parse_binding_pat p in
+    match step {
+        PatStep.pat_err e => StmtStep.stmt_err e,
+        PatStep.pat_ok pat q => cb_for_decl_pat_after at kind pat q,
+    }
+
+#[terminating]
+def cb_for_decl_pat_after (at : CbSpan) (kind : CbBindKind) (pat : CbPat) (p : CbP) : StmtStep :=
+    if cb_is_kw p "in" then cb_for_in_object at (Option.some kind) pat (cb_advance p)
+    else if cb_is_word p "of" then cb_for_of_iterable at (Option.some kind) pat (cb_advance p)
+    else if cb_is_punct p "=" then cb_for_decl_pat_init at kind pat (cb_advance p)
+    else
+        StmtStep.stmt_err (cb_parse_error (cb_peek_span p)
+            "a destructuring declaration needs an initializer or `in`/`of`")
+
+#[terminating]
+def cb_for_decl_pat_init (at : CbSpan) (kind : CbBindKind) (pat : CbPat) (p : CbP) : StmtStep :=
+    let step : ExStep := cb_parse_assign p false in
+    match step {
+        ExStep.ex_err e => StmtStep.stmt_err e,
+        ExStep.ex_ok v q => cb_for_decl_pat_push at kind pat v q,
+    }
+
+/// The classic head continues with the declarator-list tail, so
+/// `for (var [a] = x, b = 2; ; )` keeps working.
+#[terminating]
+def cb_for_decl_pat_push (at : CbSpan) (kind : CbBindKind) (pat : CbPat) (v : CbExpr) (p : CbP) : StmtStep :=
+    let d : CbDeclarator := { pat := pat, init := Option.some v,
+        span := cb_span_from (CbExpr.span v) (CbExpr.span v) } in
+    let step : DeclsStep := cb_for_decls_tail (List.cons d List.empty) p in
+    match step {
+        DeclsStep.decls_err e => StmtStep.stmt_err e,
+        DeclsStep.decls_ok decls q => cb_for_classic_decls at kind decls q,
+    }
 
 /// After the binding name in a declaration head: `in`/`of` (no initialiser), or `=`
 /// (an initialiser, which makes it classic), or a bare declarator then `;`/`,`.

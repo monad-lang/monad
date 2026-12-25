@@ -92,8 +92,8 @@ use lib::realm {
 use lib::ast {
     CbExpr, CbExprNode, CbStmt, CbStmtNode, CbPat, CbBindKind, CbBinOp, CbLogicOp,
     CbUnOp, CbUpdateOp, CbAssignOp, CbProp, CbParam, CbCase, CbForHead, CbDeclarator,
-    CbClassElt,
-    CbScript, cb_ex, cb_stmt, CbExpr.span, CbExpr.node, CbStmt.span, CbStmt.node, CbPat.name,
+    CbClassElt, CbPatProp, CbPatElem,
+    CbScript, cb_ex, cb_stmt, CbExpr.span, CbExpr.node, CbStmt.span, CbStmt.node, CbPat.names,
     CbBindKind.name,
 }
 
@@ -2812,10 +2812,15 @@ def cb_bind_one (r : CbRun) (cid : I64) (p : CbParam) (rest : List CbParam) (arg
 #[partial]
 def cb_bind_rest (r : CbRun) (cid : I64) (p : CbParam) (rest : List CbParam) (args : List CbVal)
     : CbStmtsStep :=
-    match cb_array_from (CbRun.store r) args (CbRealm.arr_proto r.realm) {
-        Pair.pair id s1 =>
-            cb_bind_step (cb_bind_one_name (CbRun.with_store r s1) cid (CbPat.name p.pat)
-                (cb_object id 0i64) false) cid rest List.empty,
+    let made : Pair I64 CbStore := cb_array_from (CbRun.store r) args (CbRealm.arr_proto r.realm) in
+    match made {
+        Pair.pair id s1 => cb_bind_rest_pat (CbRun.with_store r s1) cid p rest id,
+    }
+
+#[partial]
+def cb_bind_rest_pat (r : CbRun) (cid : I64) (p : CbParam) (rest : List CbParam) (id : I64) : CbStmtsStep :=
+    match p {
+        { pat, .. } => cb_bind_plain_pat r cid pat rest (cb_object id 0i64) List.empty,
     }
 
 /// One parameter with its argument (or `undefined`), then the rest of the list. The
@@ -2832,7 +2837,25 @@ def cb_bind_param (r : CbRun) (cid : I64) (p : CbParam) (rest : List CbParam) (a
 #[partial]
 def cb_bind_plain (r : CbRun) (cid : I64) (p : CbParam) (rest : List CbParam) (a : CbVal)
     (more : List CbVal) : CbStmtsStep :=
-    cb_bind_step (cb_bind_one_name r cid (CbPat.name p.pat) a false) cid rest more
+    match p {
+        { pat, .. } => cb_bind_plain_pat r cid pat rest a more,
+    }
+
+/// Bind the parameter's PATTERN from the argument, then continue the list. A
+/// destructuring parameter binds every name it carries; the flow adapters
+/// below are the price of cb_bind_pat answering a bare CbFlow.
+#[partial]
+def cb_bind_plain_pat (r : CbRun) (cid : I64) (pat : CbPat) (rest : List CbParam) (a : CbVal)
+    (more : List CbVal) : CbStmtsStep :=
+    match cb_bind_pat r cid false pat a {
+        CbFlow.cb_normal _ r1 => cb_bind_step r1 cid rest more,
+        CbFlow.cb_return v r1 => CbStmtsStep.cb_stmts_flow (CbFlow.cb_return v r1),
+        CbFlow.cb_break l r1 => CbStmtsStep.cb_stmts_flow (CbFlow.cb_break l r1),
+        CbFlow.cb_continue l r1 => CbStmtsStep.cb_stmts_flow (CbFlow.cb_continue l r1),
+        CbFlow.cb_thrown e r1 => CbStmtsStep.cb_stmts_flow (CbFlow.cb_thrown e r1),
+        CbFlow.cb_stopped r1 => CbStmtsStep.cb_stmts_flow (CbFlow.cb_stopped r1),
+        CbFlow.cb_failed err r1 => CbStmtsStep.cb_stmts_flow (CbFlow.cb_failed err r1),
+    }
 
 #[partial]
 def cb_bind_default (r : CbRun) (cid : I64) (p : CbParam) (rest : List CbParam) (a : CbVal)
@@ -3351,31 +3374,52 @@ def cb_bind_decl_default (r : CbRun) (target : I64) (lexical : Bool) (pat : CbPa
     (rest : List CbDeclarator) : CbFlow :=
     cb_bind_decl_none r target lexical pat rest
 
+/// No initialiser: every name the pattern binds becomes `undefined`. The parser
+/// only allows an identifier here (a destructuring declarator requires an
+/// initializer), so this is totality rather than a real case.
 #[partial]
 def cb_bind_decl_none (r : CbRun) (target : I64) (lexical : Bool) (pat : CbPat)
     (rest : List CbDeclarator) : CbFlow :=
-    cb_bind_decl_default_go r target lexical (CbPat.name pat) rest
+    cb_bind_decl_undefined r target lexical (CbPat.names pat) rest
 
 #[partial]
-def cb_bind_decl_default_go (r : CbRun) (target : I64) (lexical : Bool) (name : String)
+def cb_bind_decl_undefined (r : CbRun) (target : I64) (lexical : Bool) (names : List String)
     (rest : List CbDeclarator) : CbFlow :=
-    cb_bind_decls (cb_bind_one_name r target name CbVal.cb_undefined lexical) target lexical rest
+    match names {
+        List.empty => cb_bind_decls r target lexical rest,
+        List.cons n more =>
+            cb_bind_decl_undefined (cb_bind_one_name r target n CbVal.cb_undefined lexical)
+                target lexical more rest,
+    }
 
 #[partial]
 def cb_bind_decl_init (r : CbRun) (target : I64) (lexical : Bool) (e : CbExpr) (pat : CbPat)
     (rest : List CbDeclarator) : CbFlow :=
-    let _p : CbPat := pat in
-    cb_bind_decl_eval r target lexical e (CbPat.name pat) rest
+    cb_bind_decl_eval r target lexical e pat rest
 
 #[partial]
-def cb_bind_decl_eval (r : CbRun) (target : I64) (lexical : Bool) (e : CbExpr) (name : String)
+def cb_bind_decl_eval (r : CbRun) (target : I64) (lexical : Bool) (e : CbExpr) (pat : CbPat)
     (rest : List CbDeclarator) : CbFlow :=
     match cb_eval_expr r target e {
-        CbValue.cb_value v r1 =>
-            cb_bind_decls (cb_bind_one_name r1 target name v lexical) target lexical rest,
+        CbValue.cb_value v r1 => cb_bind_pat_decls r1 target lexical pat v rest,
         CbValue.cb_throw v r1 => CbFlow.cb_thrown v r1,
         CbValue.cb_halt r1 => CbFlow.cb_stopped r1,
         CbValue.cb_broken err r1 => CbFlow.cb_failed err r1,
+    }
+
+/// Bind the pattern from the initializer's value, then continue the declarator
+/// list on a normal completion.
+#[partial]
+def cb_bind_pat_decls (r : CbRun) (target : I64) (lexical : Bool) (pat : CbPat) (v : CbVal)
+    (rest : List CbDeclarator) : CbFlow :=
+    match cb_bind_pat r target lexical pat v {
+        CbFlow.cb_normal _ r1 => cb_bind_decls r1 target lexical rest,
+        CbFlow.cb_return x r1 => CbFlow.cb_return x r1,
+        CbFlow.cb_break l r1 => CbFlow.cb_break l r1,
+        CbFlow.cb_continue l r1 => CbFlow.cb_continue l r1,
+        CbFlow.cb_thrown e r1 => CbFlow.cb_thrown e r1,
+        CbFlow.cb_stopped r1 => CbFlow.cb_stopped r1,
+        CbFlow.cb_failed err r1 => CbFlow.cb_failed err r1,
     }
 
 /// Write one binding. `lexical` only matters for a name that is not there yet, which
@@ -3384,6 +3428,331 @@ pub def cb_bind_one_name (r : CbRun) (target : I64) (name : String) (v : CbVal) 
     : CbRun :=
     let _l : Bool := lexical in
     CbRun.with_store r (cb_env_bind (CbRun.store r) target name v)
+
+// ─── destructuring: bind a whole pattern from one value ───
+
+/// Bind every name a pattern carries from the value `v`. An identifier takes
+/// the value whole; an object form reads each listed property off it; an array
+/// form reads index properties. DEVIATION, recorded: the spec iterates array
+/// patterns with the iterator protocol, which Phase 7 owns, so this reads index
+/// properties instead -- `var [a, b] = { 0: 1, 1: 2, length: 2 }` binds here
+/// where the spec would throw for want of an iterator.
+#[partial]
+def cb_bind_pat (r : CbRun) (target : I64) (lexical : Bool) (pat : CbPat) (v : CbVal) : CbFlow :=
+    match pat {
+        CbPat.cb_pat_ident name =>
+            CbFlow.cb_normal CbVal.cb_undefined (cb_bind_one_name r target name v lexical),
+        CbPat.cb_pat_object props rest => cb_bind_pat_object r target lexical props rest v,
+        CbPat.cb_pat_array elems rest => cb_bind_pat_array r target lexical elems rest v 0i64,
+    }
+
+/// Read `key` off a destructuring source the way a member read does: an object
+/// walks its prototype chain, a primitive reads off its wrapper surface, and
+/// null/undefined throw. The walk checks nullish at entry, so the throw arms
+/// here are totality.
+def cb_pat_read (r : CbRun) (src : CbVal) (key : String) : CbValue :=
+    match src {
+        CbVal.cb_obj id _ => CbValue.cb_value (cb_get_prop (CbRun.store r) id key) r,
+        CbVal.cb_null => cb_throw_error r 1i64 "TypeError" "cannot destructure null",
+        CbVal.cb_undefined => cb_throw_error r 1i64 "TypeError" "cannot destructure undefined",
+        CbVal.cb_str s => CbValue.cb_value (cb_string_prop r s key) r,
+        CbVal.cb_number n => CbValue.cb_value (cb_number_prop r n key) r,
+        CbVal.cb_bool _ => CbValue.cb_value CbVal.cb_undefined r,
+        CbVal.cb_fn f => cb_member_read_fn r f key,
+    }
+
+/// The value a pattern element binds: the read answer, or the default's value
+/// when the read answered `undefined`. A missing key and a key holding
+/// `undefined` both take the default, as the spec says.
+#[partial]
+def cb_pat_defaulted (r : CbRun) (env : I64) (got : CbVal) (default : Option CbExpr) : CbValue :=
+    match default {
+        Option.none => CbValue.cb_value got r,
+        Option.some d => cb_pat_defaulted_eval r env got d,
+    }
+
+#[partial]
+def cb_pat_defaulted_eval (r : CbRun) (env : I64) (got : CbVal) (d : CbExpr) : CbValue :=
+    if CbVal.is_undefined got then cb_eval_expr r env d
+    else CbValue.cb_value got r
+
+/// A TypeError as a thrown FLOW, for the walks that answer CbFlow.
+def cb_pat_throw (r : CbRun) (message : String) : CbFlow :=
+    let thrown : CbValue := cb_throw_error r 1i64 "TypeError" message in
+    match thrown {
+        CbValue.cb_throw v r1 => CbFlow.cb_thrown v r1,
+        CbValue.cb_value v r1 => CbFlow.cb_normal v r1,
+        CbValue.cb_halt r1 => CbFlow.cb_stopped r1,
+        CbValue.cb_broken err r1 => CbFlow.cb_failed err r1,
+    }
+
+// ─── the object form ───
+
+/// The nullish check the spec makes before any property read
+/// (RequireObjectCoercible), then the property walk. `excluded` accumulates the
+/// keys the pattern listed, which the `...rest` object must not copy.
+#[partial]
+def cb_bind_pat_object (r : CbRun) (target : I64) (lexical : Bool) (props : List CbPatProp)
+    (rest : Option String) (src : CbVal) : CbFlow :=
+    if CbVal.is_nullish src then cb_pat_throw r "cannot destructure a null or undefined value"
+    else cb_bind_pat_object_go r target lexical props rest src List.empty
+
+#[partial]
+def cb_bind_pat_object_go (r : CbRun) (target : I64) (lexical : Bool) (props : List CbPatProp)
+    (rest : Option String) (src : CbVal) (excluded : List String) : CbFlow :=
+    match props {
+        List.empty => cb_bind_pat_obj_rest r target lexical rest src excluded,
+        List.cons p more => cb_bind_pat_prop r target lexical p more rest src excluded,
+    }
+
+#[partial]
+def cb_bind_pat_prop (r : CbRun) (target : I64) (lexical : Bool) (p : CbPatProp)
+    (more : List CbPatProp) (rest : Option String) (src : CbVal) (excluded : List String) : CbFlow :=
+    match p {
+        { key, pat, default, .. } =>
+            cb_bind_pat_prop_go r target lexical key pat default more rest src excluded,
+    }
+
+#[partial]
+def cb_bind_pat_prop_go (r : CbRun) (target : I64) (lexical : Bool) (key : String) (pat : CbPat)
+    (default : Option CbExpr) (more : List CbPatProp) (rest : Option String) (src : CbVal)
+    (excluded : List String) : CbFlow :=
+    match cb_pat_read r src key {
+        CbValue.cb_value got r1 =>
+            cb_bind_pat_prop_value r1 target lexical key pat default more rest src excluded got,
+        CbValue.cb_throw e r1 => CbFlow.cb_thrown e r1,
+        CbValue.cb_halt r1 => CbFlow.cb_stopped r1,
+        CbValue.cb_broken err r1 => CbFlow.cb_failed err r1,
+    }
+
+#[partial]
+def cb_bind_pat_prop_value (r : CbRun) (target : I64) (lexical : Bool) (key : String) (pat : CbPat)
+    (default : Option CbExpr) (more : List CbPatProp) (rest : Option String) (src : CbVal)
+    (excluded : List String) (got : CbVal) : CbFlow :=
+    match cb_pat_defaulted r target got default {
+        CbValue.cb_value v r1 =>
+            cb_bind_pat_prop_bound r1 target lexical pat more rest src (List.cons key excluded) v,
+        CbValue.cb_throw e r1 => CbFlow.cb_thrown e r1,
+        CbValue.cb_halt r1 => CbFlow.cb_stopped r1,
+        CbValue.cb_broken err r1 => CbFlow.cb_failed err r1,
+    }
+
+#[partial]
+def cb_bind_pat_prop_bound (r : CbRun) (target : I64) (lexical : Bool) (pat : CbPat)
+    (more : List CbPatProp) (rest : Option String) (src : CbVal) (excluded : List String)
+    (v : CbVal) : CbFlow :=
+    match cb_bind_pat r target lexical pat v {
+        CbFlow.cb_normal _ r1 => cb_bind_pat_object_go r1 target lexical more rest src excluded,
+        CbFlow.cb_return x r1 => CbFlow.cb_return x r1,
+        CbFlow.cb_break l r1 => CbFlow.cb_break l r1,
+        CbFlow.cb_continue l r1 => CbFlow.cb_continue l r1,
+        CbFlow.cb_thrown e r1 => CbFlow.cb_thrown e r1,
+        CbFlow.cb_stopped r1 => CbFlow.cb_stopped r1,
+        CbFlow.cb_failed err r1 => CbFlow.cb_failed err r1,
+    }
+
+/// The `...rest` of an object pattern: a fresh object carrying the source's own
+/// keys except the ones the pattern listed. DEVIATION, recorded: own keys only
+/// (cb_store_keys), where the spec's CopyDataProperties takes own ENUMERABLE
+/// keys -- canebrake has no enumerability yet, the same approximation `for..in`
+/// already makes.
+#[partial]
+def cb_bind_pat_obj_rest (r : CbRun) (target : I64) (lexical : Bool) (rest : Option String)
+    (src : CbVal) (excluded : List String) : CbFlow :=
+    match rest {
+        Option.none => CbFlow.cb_normal CbVal.cb_undefined r,
+        Option.some name => cb_bind_pat_obj_rest_build r target lexical name src excluded,
+    }
+
+#[partial]
+def cb_bind_pat_obj_rest_build (r : CbRun) (target : I64) (lexical : Bool) (name : String)
+    (src : CbVal) (excluded : List String) : CbFlow :=
+    match src {
+        CbVal.cb_obj id _ => cb_bind_pat_obj_rest_obj r target lexical name id excluded,
+        _ => cb_bind_pat_obj_rest_empty r target lexical name,
+    }
+
+/// A primitive source has no own keys to copy, so the rest object is empty.
+#[partial]
+def cb_bind_pat_obj_rest_empty (r : CbRun) (target : I64) (lexical : Bool) (name : String) : CbFlow :=
+    let made : Pair I64 CbStore := cb_heap_object (CbRun.store r) (CbRealm.obj_proto r.realm) in
+    match made {
+        Pair.pair rid s1 =>
+            CbFlow.cb_normal CbVal.cb_undefined
+                (cb_bind_one_name (CbRun.with_store r s1) target name (cb_object rid 0i64) lexical),
+    }
+
+#[partial]
+def cb_bind_pat_obj_rest_obj (r : CbRun) (target : I64) (lexical : Bool) (name : String)
+    (sid : I64) (excluded : List String) : CbFlow :=
+    let keys : List String := cb_store_keys (CbRun.store r) sid in
+    let made : Pair I64 CbStore := cb_heap_object (CbRun.store r) (CbRealm.obj_proto r.realm) in
+    match made {
+        Pair.pair rid s1 => cb_bind_pat_obj_rest_copy r target lexical name sid keys excluded rid s1,
+    }
+
+#[partial]
+def cb_bind_pat_obj_rest_copy (r : CbRun) (target : I64) (lexical : Bool) (name : String)
+    (sid : I64) (keys : List String) (excluded : List String) (rid : I64) (s1 : CbStore) : CbFlow :=
+    let copied : Pair I64 CbRun := cb_pat_rest_object (CbRun.with_store r s1) sid keys excluded rid in
+    match copied {
+        Pair.pair rid2 r2 =>
+            CbFlow.cb_normal CbVal.cb_undefined
+                (cb_bind_one_name r2 target name (cb_object rid2 0i64) lexical),
+    }
+
+/// Copy the source's own keys except `excluded` into the fresh object `rid`.
+#[partial]
+def cb_pat_rest_object (r : CbRun) (sid : I64) (keys : List String) (excluded : List String)
+    (rid : I64) : Pair I64 CbRun :=
+    match keys {
+        List.empty => Pair.pair rid r,
+        List.cons k more => cb_pat_rest_object_one r sid k more excluded rid,
+    }
+
+#[partial]
+def cb_pat_rest_object_one (r : CbRun) (sid : I64) (k : String) (more : List String)
+    (excluded : List String) (rid : I64) : Pair I64 CbRun :=
+    // `excluded` is needed for the test and for the continuation, so it is
+    // cloned into two owners.
+    match Clone.clone excluded {
+        Pair.pair ex_test ex_keep =>
+            if cb_pat_key_member k ex_test then cb_pat_rest_object r sid more ex_keep rid
+            else cb_pat_rest_object_copy r sid k more ex_keep rid,
+    }
+
+#[partial]
+def cb_pat_rest_object_copy (r : CbRun) (sid : I64) (k : String) (more : List String)
+    (excluded : List String) (rid : I64) : Pair I64 CbRun :=
+    let v : CbVal := cb_get_prop (CbRun.store r) sid k in
+    cb_pat_rest_object (CbRun.with_store r (cb_heap_put (CbRun.store r) rid k v)) sid more excluded rid
+
+#[terminating]
+def cb_pat_key_member (k : String) (xs : List String) : Bool :=
+    match xs {
+        List.empty => false,
+        List.cons h more =>
+            if String.beq h k then true
+            else cb_pat_key_member k more,
+    }
+
+// ─── the array form ───
+
+#[partial]
+def cb_bind_pat_array (r : CbRun) (target : I64) (lexical : Bool) (elems : List (Option CbPatElem))
+    (rest : Option String) (src : CbVal) (i : I64) : CbFlow :=
+    if CbVal.is_nullish src then cb_pat_throw r "cannot destructure a null or undefined value"
+    else cb_bind_pat_array_go r target lexical elems rest src i
+
+#[partial]
+def cb_bind_pat_array_go (r : CbRun) (target : I64) (lexical : Bool) (elems : List (Option CbPatElem))
+    (rest : Option String) (src : CbVal) (i : I64) : CbFlow :=
+    match elems {
+        List.empty => cb_bind_pat_arr_rest r target lexical rest src i,
+        List.cons e more => cb_bind_pat_arr_elem r target lexical e more rest src i,
+    }
+
+#[partial]
+def cb_bind_pat_arr_elem (r : CbRun) (target : I64) (lexical : Bool) (e : Option CbPatElem)
+    (more : List (Option CbPatElem)) (rest : Option String) (src : CbVal) (i : I64) : CbFlow :=
+    match e {
+        Option.none => cb_bind_pat_array_go r target lexical more rest src (i + 1i64),
+        Option.some el => cb_bind_pat_arr_elem_go r target lexical el more rest src i,
+    }
+
+#[partial]
+def cb_bind_pat_arr_elem_go (r : CbRun) (target : I64) (lexical : Bool) (el : CbPatElem)
+    (more : List (Option CbPatElem)) (rest : Option String) (src : CbVal) (i : I64) : CbFlow :=
+    match el {
+        { pat, default, .. } => cb_bind_pat_arr_read r target lexical pat default more rest src i,
+    }
+
+#[partial]
+def cb_bind_pat_arr_read (r : CbRun) (target : I64) (lexical : Bool) (pat : CbPat)
+    (default : Option CbExpr) (more : List (Option CbPatElem)) (rest : Option String) (src : CbVal)
+    (i : I64) : CbFlow :=
+    let key : String := I64.to_string i in
+    match cb_pat_read r src key {
+        CbValue.cb_value got r1 =>
+            cb_bind_pat_arr_value r1 target lexical pat default more rest src i got,
+        CbValue.cb_throw e r1 => CbFlow.cb_thrown e r1,
+        CbValue.cb_halt r1 => CbFlow.cb_stopped r1,
+        CbValue.cb_broken err r1 => CbFlow.cb_failed err r1,
+    }
+
+#[partial]
+def cb_bind_pat_arr_value (r : CbRun) (target : I64) (lexical : Bool) (pat : CbPat)
+    (default : Option CbExpr) (more : List (Option CbPatElem)) (rest : Option String) (src : CbVal)
+    (i : I64) (got : CbVal) : CbFlow :=
+    match cb_pat_defaulted r target got default {
+        CbValue.cb_value v r1 => cb_bind_pat_arr_bound r1 target lexical pat more rest src i v,
+        CbValue.cb_throw e r1 => CbFlow.cb_thrown e r1,
+        CbValue.cb_halt r1 => CbFlow.cb_stopped r1,
+        CbValue.cb_broken err r1 => CbFlow.cb_failed err r1,
+    }
+
+#[partial]
+def cb_bind_pat_arr_bound (r : CbRun) (target : I64) (lexical : Bool) (pat : CbPat)
+    (more : List (Option CbPatElem)) (rest : Option String) (src : CbVal) (i : I64) (v : CbVal) : CbFlow :=
+    match cb_bind_pat r target lexical pat v {
+        CbFlow.cb_normal _ r1 => cb_bind_pat_array_go r1 target lexical more rest src (i + 1i64),
+        CbFlow.cb_return x r1 => CbFlow.cb_return x r1,
+        CbFlow.cb_break l r1 => CbFlow.cb_break l r1,
+        CbFlow.cb_continue l r1 => CbFlow.cb_continue l r1,
+        CbFlow.cb_thrown e r1 => CbFlow.cb_thrown e r1,
+        CbFlow.cb_stopped r1 => CbFlow.cb_stopped r1,
+        CbFlow.cb_failed err r1 => CbFlow.cb_failed err r1,
+    }
+
+/// The `...rest` of an array pattern: a fresh array of the source's elements
+/// from the current index on.
+#[partial]
+def cb_bind_pat_arr_rest (r : CbRun) (target : I64) (lexical : Bool) (rest : Option String)
+    (src : CbVal) (i : I64) : CbFlow :=
+    match rest {
+        Option.none => CbFlow.cb_normal CbVal.cb_undefined r,
+        Option.some name => cb_bind_pat_arr_rest_build r target lexical name src i,
+    }
+
+#[partial]
+def cb_bind_pat_arr_rest_build (r : CbRun) (target : I64) (lexical : Bool) (name : String)
+    (src : CbVal) (i : I64) : CbFlow :=
+    match src {
+        CbVal.cb_obj id _ => cb_bind_pat_arr_rest_obj r target lexical name id i,
+        _ => cb_bind_pat_arr_rest_empty r target lexical name,
+    }
+
+#[partial]
+def cb_bind_pat_arr_rest_obj (r : CbRun) (target : I64) (lexical : Bool) (name : String)
+    (id : I64) (i : I64) : CbFlow :=
+    let items : List CbVal := cb_array_items (CbRun.store r) id in
+    let tail : List CbVal := cb_pat_drop items i in
+    let made : Pair I64 CbStore := cb_array_from (CbRun.store r) tail (CbRealm.arr_proto r.realm) in
+    match made {
+        Pair.pair aid s1 =>
+            CbFlow.cb_normal CbVal.cb_undefined
+                (cb_bind_one_name (CbRun.with_store r s1) target name (cb_object aid 0i64) lexical),
+    }
+
+/// A primitive source yields an empty rest (its indices are not enumerable here).
+#[partial]
+def cb_bind_pat_arr_rest_empty (r : CbRun) (target : I64) (lexical : Bool) (name : String) : CbFlow :=
+    let made : Pair I64 CbStore := cb_array_from (CbRun.store r) List.empty (CbRealm.arr_proto r.realm) in
+    match made {
+        Pair.pair aid s1 =>
+            CbFlow.cb_normal CbVal.cb_undefined
+                (cb_bind_one_name (CbRun.with_store r s1) target name (cb_object aid 0i64) lexical),
+    }
+
+/// Drop the first `n` items.
+#[terminating]
+def cb_pat_drop (xs : List CbVal) (n : I64) : List CbVal :=
+    if Bool.not (I64.gt n 0i64) then xs
+    else
+        match xs {
+            List.empty => List.empty,
+            List.cons _ more => cb_pat_drop more (n - 1i64),
+        }
 
 /// A function DECLARATION: a binding in `env` whose closure captures `env`.
 def cb_exec_func (r : CbRun) (env : I64) (name : String) (params : List CbParam)
@@ -3894,17 +4263,51 @@ def cb_for_in_bind (r : CbRun) (env : I64) (kind : Option CbBindKind) (target : 
     cb_for_in_bind_at r env target (cb_text_val k) (cb_loop_kind kind) rest body mine
 
 /// Bind a `for..in`/`for..of` loop variable: with a declaration the binding goes in
-/// `env`, without one the value is assigned to an existing name.
+/// `env`, without one the value is assigned to an existing name. `#[partial]` because
+/// a pattern default re-enters the eval cycle, which can run a loop that binds again.
+#[partial]
 pub def cb_bind_loop_var (r : CbRun) (env : I64) (kind : Option CbBindKind) (target : CbPat)
     (v : CbVal) : CbFlow :=
     match kind {
-        Option.some k => CbFlow.cb_normal CbVal.cb_undefined
-            (cb_bind_one_name r (cb_target_env r env k) (CbPat.name target) v true),
+        Option.some k => cb_bind_loop_decl r env target v k,
         Option.none => cb_bind_loop_assign r env target v,
     }
 
+#[partial]
+def cb_bind_loop_decl (r : CbRun) (env : I64) (target : CbPat) (v : CbVal) (k : CbBindKind) : CbFlow :=
+    cb_bind_loop_pat r target v (cb_target_env r env k) (CbBindKind.is_lexical k)
+
+/// A declaration head binds the whole pattern -- `for (var [a, b] of pairs)`
+/// binds both names from each item.
+#[partial]
+def cb_bind_loop_pat (r : CbRun) (target : CbPat) (v : CbVal) (tenv : I64) (lexical : Bool) : CbFlow :=
+    match cb_bind_pat r tenv lexical target v {
+        CbFlow.cb_normal _ r1 => CbFlow.cb_normal CbVal.cb_undefined r1,
+        CbFlow.cb_return x r1 => CbFlow.cb_return x r1,
+        CbFlow.cb_break l r1 => CbFlow.cb_break l r1,
+        CbFlow.cb_continue l r1 => CbFlow.cb_continue l r1,
+        CbFlow.cb_thrown e r1 => CbFlow.cb_thrown e r1,
+        CbFlow.cb_stopped r1 => CbFlow.cb_stopped r1,
+        CbFlow.cb_failed err r1 => CbFlow.cb_failed err r1,
+    }
+
+/// An expression head assigns to an existing name. The parser refuses a
+/// pattern here (assignment destructuring needs the cover grammar), so only
+/// the identifier form reaches this.
 def cb_bind_loop_assign (r : CbRun) (env : I64) (target : CbPat) (v : CbVal) : CbFlow :=
-    match cb_assign_existing r env (CbPat.name target) v {
+    match target {
+        CbPat.cb_pat_ident name => cb_bind_loop_assign_name r env name v,
+        _ => cb_bind_loop_assign_bad r,
+    }
+
+/// Unreachable: a non-identifier assignment target here means the parser let
+/// one through, which is an engine bug -- answered as a break, not a binding.
+def cb_bind_loop_assign_bad (r : CbRun) : CbFlow :=
+    CbFlow.cb_failed (cb_error CbErrorKind.cb_err_link (CbSpan.zero 0i64)
+        "internal: a destructuring assignment target reached the interpreter") r
+
+def cb_bind_loop_assign_name (r : CbRun) (env : I64) (name : String) (v : CbVal) : CbFlow :=
+    match cb_assign_existing r env name v {
         Pair.pair _ r1 => CbFlow.cb_normal CbVal.cb_undefined r1,
     }
 
@@ -4873,13 +5276,22 @@ def cb_try_bind_and_run (r : CbRun) (inner : I64) (v : CbVal) (param : Option Cb
     (body : List CbStmt) : CbFlow :=
     match param {
         Option.none => cb_try_run_handler r inner body,
-        Option.some p => cb_try_bind_param r inner (CbPat.name p) v body,
+        Option.some p => cb_try_bind_pat r inner p v body,
     }
 
+/// `catch ({ message }) { ... }` binds every name the pattern carries from the
+/// thrown value.
 #[partial]
-def cb_try_bind_param (r : CbRun) (inner : I64) (name : String) (v : CbVal) (body : List CbStmt)
-    : CbFlow :=
-    cb_try_run_handler (cb_bind_one_name r inner name v false) inner body
+def cb_try_bind_pat (r : CbRun) (inner : I64) (p : CbPat) (v : CbVal) (body : List CbStmt) : CbFlow :=
+    match cb_bind_pat r inner false p v {
+        CbFlow.cb_normal _ r1 => cb_try_run_handler r1 inner body,
+        CbFlow.cb_return x r1 => CbFlow.cb_return x r1,
+        CbFlow.cb_break l r1 => CbFlow.cb_break l r1,
+        CbFlow.cb_continue l r1 => CbFlow.cb_continue l r1,
+        CbFlow.cb_thrown e r1 => CbFlow.cb_thrown e r1,
+        CbFlow.cb_stopped r1 => CbFlow.cb_stopped r1,
+        CbFlow.cb_failed err r1 => CbFlow.cb_failed err r1,
+    }
 
 #[partial]
 def cb_try_run_handler (r : CbRun) (inner : I64) (body : List CbStmt) : CbFlow :=
@@ -5195,7 +5607,19 @@ def cb_hoist_decls (r : CbRun) (venv : I64) (lexical : Bool) (decls : List CbDec
 #[partial]
 def cb_hoist_decl (r : CbRun) (venv : I64) (lexical : Bool) (d : CbDeclarator)
     (rest : List CbDeclarator) : CbRun :=
-    cb_hoist_decls (cb_declare r venv (CbPat.name d.pat) lexical) venv lexical rest
+    match d {
+        { pat, .. } => cb_hoist_decl_names r venv lexical (CbPat.names pat) rest,
+    }
+
+/// Every name a pattern binds gets its slot -- `let { a, b } = o` hoists both.
+#[partial]
+def cb_hoist_decl_names (r : CbRun) (venv : I64) (lexical : Bool) (names : List String)
+    (rest : List CbDeclarator) : CbRun :=
+    match names {
+        List.empty => cb_hoist_decls r venv lexical rest,
+        List.cons n more =>
+            cb_hoist_decl_names (cb_declare r venv n lexical) venv lexical more rest,
+    }
 
 /// A function declaration: bind the CLOSURE during hoisting, not the placeholder.
 ///
@@ -5270,7 +5694,14 @@ def cb_hoist_head_kind (r : CbRun) (venv : I64) (kind : Option CbBindKind) (targ
     : CbRun :=
     match kind {
         Option.none => r,
-        Option.some k => cb_declare r venv (CbPat.name target) (CbBindKind.is_lexical k),
+        Option.some k => cb_hoist_head_names r venv (CbPat.names target) (CbBindKind.is_lexical k),
+    }
+
+#[partial]
+def cb_hoist_head_names (r : CbRun) (venv : I64) (names : List String) (lexical : Bool) : CbRun :=
+    match names {
+        List.empty => r,
+        List.cons n more => cb_hoist_head_names (cb_declare r venv n lexical) venv more lexical,
     }
 
 #[partial]

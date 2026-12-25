@@ -450,11 +450,11 @@ def test_for_of_parses : Bool :=
 def test_two_declarators_with_in_is_a_syntax_error : Bool :=
     is_parse_error "for (var a, b in {}) { }"
 
-/// A destructuring target needs the assignment-target grammar Phase 2b has not built,
-/// so it is refused BY NAME (7), not misparsed.
+/// Binding destructuring landed in declaration heads; an EXPRESSION head target
+/// still needs the assignment-target cover grammar, so it is refused BY NAME.
 #[test]
 def test_a_destructuring_for_target_is_refused : Bool :=
-    is_unsupported "for (var [a] of [1]) { }" && is_unsupported "for (var {a} in {}) { }"
+    is_unsupported "for ([a] of [1]) { }" && is_unsupported "for ({ a } in {}) { }"
 
 /// `of` is a CONTEXTUAL word, not a keyword: it is a perfectly good variable name.
 #[test]
@@ -465,11 +465,47 @@ def test_of_is_still_an_ordinary_identifier : Bool :=
 def test_a_generator_is_refused : Bool :=
     is_unsupported "function* g() { }"
 
+/// Binding destructuring landed with Phase 2b: every binding position takes a
+/// pattern. What still needs later grammar is refused BY NAME -- a pattern as a
+/// rest-parameter target (the spec allows only an identifier there) and
+/// assignment-position destructuring (the cover grammar).
 #[test]
 def test_a_destructuring_pattern_is_refused : Bool :=
-    Bool.and (is_unsupported "var [a] = b;")
-        (Bool.and (is_unsupported "var {a} = b;")
-            (is_unsupported "function f(...[a]) { }"))
+    Bool.and (is_unsupported "function f(...[a]) { }")
+        (Bool.and (is_unsupported "function f(...{ a }) { }")
+            (Bool.and (is_unsupported "([a] = b);")
+                (is_unsupported "({ a } = b);")))
+
+/// The binding positions that now parse.
+#[test]
+def test_a_destructuring_pattern_parses : Bool :=
+    parses "var [a] = b;" &&
+    parses "var { a } = b;" &&
+    parses "var { a : b, c = 1, ...rest } = o;" &&
+    parses "var [a, , b = 2, ...rest] = xs;" &&
+    parses "let { a, b } = o;" &&
+    parses "const [x, y] = p;" &&
+    parses "function f({ a }, [b]) { }" &&
+    parses "try { } catch ({ message }) { }" &&
+    parses "for (var [a] of xs) { }" &&
+    parses "for (var { k } in o) { }" &&
+    parses "for (var [a] = xs; ; ) { }"
+
+/// A destructuring declarator REQUIRES an initializer, as the spec says.
+#[test]
+def test_a_destructuring_declaration_needs_an_initializer : Bool :=
+    is_parse_error "var [a];" && is_parse_error "var { a };"
+
+/// A rest element must be last, in both forms.
+#[test]
+def test_a_destructuring_rest_must_be_last : Bool :=
+    is_parse_error "var [a, ...r, b] = xs;" && is_parse_error "var { a, ...r, b } = o;"
+
+/// Every name a pattern binds takes part in the duplicate-declaration early
+/// error, so `let { a, b : a } = o` fails like `let a; let a`.
+#[test]
+def test_a_destructuring_duplicate_name_is_an_early_error : Bool :=
+    is_parse_error "let { a, b : a } = o;" && is_parse_error "let [a, a] = xs;"
 
 // ─── arrows and function expressions (landed with Phase 3) ───
 

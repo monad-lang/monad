@@ -215,23 +215,149 @@ pub def CbUpdateOp.name (o : CbUpdateOp) : String :=
 // ─── patterns ───
 
 /// A BINDING target: what may appear to the left of `=` in a declaration, in a
-/// parameter list, and in a `for..in`/`of` head.
+/// parameter list, in a `catch` binding, and in a `for..in`/`of` head.
 ///
 /// Distinct from `CbExpr` on purpose: conflating the two would let the parser
-/// accept `var [a.b] = c`, which the spec rejects at parse time. v1 has the
-/// identifier form; the array and object forms are Phase 2b, and
-/// `cb_pat_unsupported` exists so that phase grows this type rather than
-/// replacing it.
+/// accept `var [a.b] = c`, which the spec rejects at parse time. Phase 2b grows
+/// the identifier form into the object and array forms. ASSIGNMENT
+/// destructuring (`[a] = b`, `for ([a] of xs)`) still needs the cover grammar
+/// and stays refused by name at the parser.
 pub type CbPat {
     cb_pat_ident (name : String),
-    cb_pat_unsupported,
+    /// `{ a, b : c, ...rest }` -- props in source order, `rest` the `...name`.
+    cb_pat_object (props : List CbPatProp) (rest : Option String),
+    /// `[ a, , b = 1, ...rest ]` -- elems in source order, a hole is `none`,
+    /// `rest` the `...name`.
+    cb_pat_array (elems : List (Option CbPatElem)) (rest : Option String),
 }
 
-/// The name a simple pattern binds, if it binds one.
-pub def CbPat.name (p : CbPat) : String :=
+/// One property of an object pattern. Shorthand `{ a }` is key `a` binding
+/// `cb_pat_ident a`; `{ a : b }` renames; `= expr` is the default, which runs
+/// only when the property reads `undefined`.
+pub struct CbPatProp {
+    key : String,
+    pat : CbPat,
+    default : Option CbExpr,
+}
+
+/// One element of an array pattern; `default` is its `= expr` initializer.
+pub struct CbPatElem {
+    pat : CbPat,
+    default : Option CbExpr,
+}
+
+/// Every name the pattern binds, in source order -- what the hoisting pass
+/// declares and the duplicate-declaration early error checks.
+pub def CbPat.names (p : CbPat) : List String :=
+    match p {
+        CbPat.cb_pat_ident name => [name],
+        CbPat.cb_pat_object props rest => cb_pat_prop_names props rest,
+        CbPat.cb_pat_array elems rest => cb_pat_elem_names elems rest,
+    }
+
+#[terminating]
+def cb_pat_prop_names (props : List CbPatProp) (rest : Option String) : List String :=
+    match props {
+        List.empty => cb_pat_rest_names rest,
+        List.cons p more => cb_pat_prop_names_one p more rest,
+    }
+
+#[terminating]
+def cb_pat_prop_names_one (p : CbPatProp) (more : List CbPatProp) (rest : Option String) : List String :=
+    match p {
+        { pat, .. } => List.append (CbPat.names pat) (cb_pat_prop_names more rest),
+    }
+
+#[terminating]
+def cb_pat_rest_names (rest : Option String) : List String :=
+    match rest {
+        Option.some n => [n],
+        Option.none => [],
+    }
+
+#[terminating]
+def cb_pat_elem_names (elems : List (Option CbPatElem)) (rest : Option String) : List String :=
+    match elems {
+        List.empty => cb_pat_rest_names rest,
+        List.cons e more => cb_pat_elem_names_one e more rest,
+    }
+
+#[terminating]
+def cb_pat_elem_names_one (e : Option CbPatElem) (more : List (Option CbPatElem)) (rest : Option String)
+    : List String :=
+    match e {
+        Option.none => cb_pat_elem_names more rest,
+        Option.some el => cb_pat_elem_names_some el more rest,
+    }
+
+#[terminating]
+def cb_pat_elem_names_some (el : CbPatElem) (more : List (Option CbPatElem)) (rest : Option String)
+    : List String :=
+    match el {
+        { pat, .. } => List.append (CbPat.names pat) (cb_pat_elem_names more rest),
+    }
+
+/// A pattern, for the parse render only.
+pub def CbPat.render (p : CbPat) : String :=
     match p {
         CbPat.cb_pat_ident name => name,
-        CbPat.cb_pat_unsupported => "?",
+        CbPat.cb_pat_object props rest =>
+            String.concat "{ " (String.concat (render_pat_props props rest) " }"),
+        CbPat.cb_pat_array elems rest =>
+            String.concat "[ " (String.concat (render_pat_elems elems rest) " ]"),
+    }
+
+#[terminating]
+def render_pat_props (props : List CbPatProp) (rest : Option String) : String :=
+    String.concat (render_list render_pat_prop props) (render_pat_rest rest)
+
+#[terminating]
+def render_pat_prop (p : CbPatProp) : String :=
+    match p {
+        { key, pat, default, .. } => render_pat_prop_go key pat default,
+    }
+
+#[terminating]
+def render_pat_prop_go (key : String) (pat : CbPat) (default : Option CbExpr) : String :=
+    match pat {
+        CbPat.cb_pat_ident n => render_pat_prop_ident key n default,
+        _ => String.concat_list [key, " : ", CbPat.render pat, render_pat_default default],
+    }
+
+#[terminating]
+def render_pat_prop_ident (key : String) (n : String) (default : Option CbExpr) : String :=
+    if String.beq n key then String.concat key (render_pat_default default)
+    else String.concat_list [key, " : ", n, render_pat_default default]
+
+#[terminating]
+def render_pat_default (default : Option CbExpr) : String :=
+    match default {
+        Option.some d => String.concat " = " (CbExpr.render d),
+        Option.none => "",
+    }
+
+#[terminating]
+def render_pat_rest (rest : Option String) : String :=
+    match rest {
+        Option.some n => String.concat ", ..." n,
+        Option.none => "",
+    }
+
+#[terminating]
+def render_pat_elems (elems : List (Option CbPatElem)) (rest : Option String) : String :=
+    String.concat (render_list render_pat_elem elems) (render_pat_rest rest)
+
+#[terminating]
+def render_pat_elem (e : Option CbPatElem) : String :=
+    match e {
+        Option.none => "",
+        Option.some el => render_pat_elem_some el,
+    }
+
+#[terminating]
+def render_pat_elem_some (el : CbPatElem) : String :=
+    match el {
+        { pat, default, .. } => String.concat (CbPat.render pat) (render_pat_default default),
     }
 
 // ─── the expression node ───
@@ -556,7 +682,7 @@ def render_class_elt (e : CbClassElt) : String :=
 
 def render_opt_pat (p : Option CbPat) : String :=
     match p {
-        Option.some pat => CbPat.name pat,
+        Option.some pat => CbPat.render pat,
         Option.none => "_",
     }
 
@@ -598,7 +724,7 @@ def render_prop (p : CbProp) : String :=
 def render_param (p : CbParam) : String :=
     match p {
         { pat, default, rest, .. } =>
-            String.concat_list [if rest then "..." else "", CbPat.name pat,
+            String.concat_list [if rest then "..." else "", CbPat.render pat,
                 match default {
                     Option.some d => String.concat "=" (CbExpr.render d),
                     Option.none => "",
@@ -609,7 +735,7 @@ def render_param (p : CbParam) : String :=
 def render_declarator (d : CbDeclarator) : String :=
     match d {
         { pat, init, .. } =>
-            String.concat_list [CbPat.name pat,
+            String.concat_list [CbPat.render pat,
                 match init {
                     Option.some i => String.concat "=" (CbExpr.render i),
                     Option.none => "",
@@ -630,10 +756,10 @@ def render_head (h : CbForHead) : String :=
             String.concat_list ["classic ", render_opt_var iv, " ", render_opt_expr ie, " ",
                 render_opt_expr t, " ", render_opt_expr u],
         CbForHead.cb_for_in kind target obj =>
-            String.concat_list ["in ", render_opt_kind kind, CbPat.name target, " ",
+            String.concat_list ["in ", render_opt_kind kind, CbPat.render target, " ",
                 CbExpr.render obj],
         CbForHead.cb_for_of kind target it =>
-            String.concat_list ["of ", render_opt_kind kind, CbPat.name target, " ",
+            String.concat_list ["of ", render_opt_kind kind, CbPat.render target, " ",
                 CbExpr.render it],
     }
 
