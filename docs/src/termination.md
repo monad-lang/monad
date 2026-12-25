@@ -101,12 +101,12 @@ falsifiable, by naming the parameter that shrinks:
 
 ```monad
 #[terminating rest]
-def fill (b : Buf F32) (i : I64) (rest : List F64) : Buf F32 :=
+def total (acc : I64) (rest : List I64) : I64 :=
     match rest {
-        List.empty => b,
-        // position 0 is COMPUTED, so the left-to-right rule stops there;
-        // `rest` is destructured to `more`, which is a strict subterm
-        List.cons x more => fill (Buf.set_f32_own b i (F64.to_f32 x)) (I64.add i 1i64) more,
+        List.empty => acc,
+        // position 0 is COMPUTED (`I64.add acc x`), so the left-to-right rule
+        // stops there; `rest` is destructured to `more`, a strict subterm
+        List.cons x more => total (I64.add acc x) more,
     }
 ```
 
