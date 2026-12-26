@@ -298,19 +298,42 @@ jobs:
       # a docs-only change costs nothing and a compiler change still gates the
       # job that already gates.
       #
-      # `-j 2`: the release profile is `lto = "fat"` with `codegen-units = 1`,
-      # so every rustc in this step is a multi-GB link, and cargo starts as
-      # many as the jobserver allows. Run 41604919880 had four of them
-      # SIGKILLed (signal 9) on `nixos76-github-runner-2` -- the dependency
-      # tree (criterion and friends) compiled fresh alongside the four test
-      # binaries' links and the host ran out. Bounding the jobserver is the
-      # same discipline AGENTS.md prescribes for a local sweep. Only the
-      # build is capped; the suite's tests still run in parallel afterwards.
+      # `-j 1`, not `-j 2`. The release profile is `lto = "fat"` with
+      # `codegen-units = 1`, so every rustc in this step is a multi-GB link.
+      # Run 41604919880 had four of them SIGKILLed (signal 9), which is why
+      # this step was capped at two; run 51807880298 SIGKILLed it again at
+      # two, so the cap was still too generous for the margin this host has.
+      #
+      # MEASURED (2026-12-25, this checkout):
+      #   - one fat-LTO link of the `monad-core` test binary fits in 3 GiB
+      #     (`cargo test --release -j 1 --no-run` under `MemoryMax=3G,
+      #     MemorySwapMax=0` exits 0), so one link + one link ~ 2 links' worth
+      #     of peak, and two are what a 6 GiB runner unit has to hold;
+      #   - a fully clean `-j 2` build DOES fit in 6 GiB in isolation here
+      #     (exit 0). So this is NOT a reproducible local failure, and `-j 1`
+      #     is not claimed to fix a deterministic bug -- it buys headroom for
+      #     the thing that makes the CI case different.
+      #
+      # That difference is measured in `nix/host.nix`: the runners share the
+      # host with a qemu tenant and there is no swap, so the kernel OOM killer
+      # picks victims off a GLOBAL list rather than enforcing the runner's own
+      # cgroup, and it killed this job's rustc while three compiler builds
+      # (`compiler-checks`, `corpus-sweep`, `two-rung-bootstrap`) ran on the
+      # sibling runner of the SAME machine -- `nixos76-github-runner-2` and
+      # `-3` are both `nixos76`. This file also measures the `nix develop`
+      # client wrapping this step at 1.3-2.6 GB. Two 3 GiB links plus that
+      # client is the closest thing to the cap the pipeline ever gets; one
+      # link leaves the room.
+      #
+      # Bounding the jobserver is the same discipline AGENTS.md prescribes
+      # for a local sweep. Only the BUILD is capped: the suite's tests still
+      # run in parallel afterwards, and the links are the slow, memory-hungry
+      # part, so the wall-clock cost is far below 2x.
       - name: Rust test suite
         if: needs.changes.outputs.compiler == 'true'
         run: |
           nix develop "$HOME/.monad-ci-devshell" -c \
-            cargo test --manifest-path rust/Cargo.toml --release -j 2
+            cargo test --manifest-path rust/Cargo.toml --release -j 1
 
   compiler-checks:
     runs-on: [self-hosted, linux, monad-heavy]
