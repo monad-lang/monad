@@ -11,7 +11,7 @@
 /// whitespace span.
 use std::list {List.any}
 use parsec::char_preds {is_space_byte}
-use lib::lexer {LexError, TokKind, Token, Lex.kind_tag, Lex.lex}
+use syntax::lib {LexError, TokKind, Token, Lex.kind_tag, Lex.lex}
 
 /// A span's class. `plain` covers whitespace, punctuation, operators and
 /// ordinary identifiers.

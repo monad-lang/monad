@@ -30,7 +30,7 @@
 /// corpus writes both `{A : Type}` binders and `{ x := 1 }` literals.
 
 use lib::config {FmtConfig}
-use lib::lexer {Lex.gap_tight, Token}
+use syntax::lib {Lex.gap_tight, Token}
 use lib::rules {
     Rules.is_closer, Rules.is_opener, Rules.matching_closer,
     Rules.space_between, Rules.tight_pair,

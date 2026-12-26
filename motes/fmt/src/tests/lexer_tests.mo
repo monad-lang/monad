@@ -3,7 +3,7 @@
 /// comments/strings/raw strings are opaque.
 
 use std::list {}
-use lib::lexer {Lex.lex, Lex.lines, Token}
+use syntax::lib {Lex.lex, Lex.lines, Token}
 
 #[partial]
 def count (ts : List Token) : I64 :=

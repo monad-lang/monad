@@ -1,0 +1,27 @@
+# The Monad lexical grammar: tokenizer, tokens, keywords, operator characters.
+#
+# Extracted from `motes/fmt/src/lexer.mo` and `lang/src/parser/` so that the
+# lexical rules have a single source of truth. The self-hosted parser
+# (`lang/`), the formatter (`fmt/`), the LSP, and any linter all consume
+# tokens from here.
+#
+# Depends only on `parsec` (generic combinators) and `init`/`std` (ambient).
+# Knows nothing about `Term`, `Decl`, or any AST type — those stay in `lang/`.
+#
+# Born termination-clean and affine-clean: no `[termination]` or `[affine]`
+# table. The scan loops recurse on `String.drop` with a strictly decreasing
+# suffix, which is structural termination.
+
+[mote]
+name = "syntax"
+version = "0.1.0"
+edition = "2026"
+
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true
+
+[dependencies.parsec]
+workspace = true

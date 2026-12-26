@@ -10,7 +10,7 @@
 /// It is independent of formatting: any two texts can be diffed.
 
 use std::list {List.intercalate}
-use lib::lexer {Lex.lines}
+use syntax::lib {Lex.lines}
 
 #[partial]
 def common_prefix (a : List String) (b : List String) : I64 :=

@@ -22,6 +22,9 @@ workspace = true
 [dependencies.parsec]
 workspace = true
 
+[dependencies.syntax]
+workspace = true
+
 [dependencies.toml]
 workspace = true
 

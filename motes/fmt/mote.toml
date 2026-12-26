@@ -1,14 +1,12 @@
-# The Monad source formatter and the tokenizer it is built on.
+# The Monad source formatter.
 #
 # The library is deliberately layered so the parts are reusable on their own:
-# `lexer` is a general lossless tokenizer (LSP highlighting, a linter, import
-# organization), `rules` is the formatting policy, `render` applies it, and
-# `fmt` is the pure facade. Only `fmt`/`render` know what formatting is.
+# `rules` is the formatting policy, `render` applies it, and `fmt` is the pure
+# facade. The tokenizer lives in the `syntax` mote — this mote consumes tokens
+# from `syntax::` rather than hosting its own copy.
 #
-# The compiler is NOT a dependency. The tokenizer mirrors the lexical grammar
-# with `parsec`'s byte predicates plus a small local table; the CLI, which
-# already depends on `lang`, performs the strict-parse verification gate.
-# A slow whole-corpus test exists to catch lexical drift.
+# The compiler is NOT a dependency. The CLI, which already depends on `lang`,
+# performs the strict-parse verification gate.
 
 [mote]
 name = "fmt"
@@ -22,6 +20,9 @@ workspace = true
 workspace = true
 
 [dependencies.parsec]
+workspace = true
+
+[dependencies.syntax]
 workspace = true
 
 # Affine-by-default migration exception (measured 2026-11-01). The renderer

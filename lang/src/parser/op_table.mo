@@ -1,18 +1,16 @@
-/// Monad's operator table: which characters can form an operator, and each
-/// operator's precedence and associativity.
+/// Monad's operator table: each operator's precedence and associativity.
 ///
-/// Split out of `parser/core.mo`, which is otherwise generic. This file is the
-/// opposite -- every entry below is a fact about THIS language's grammar, so a
-/// parser substrate reused elsewhere must not carry it.
+/// The operator CHARACTER SET (`op_chars`) is imported from `syntax::op_chars`
+/// — the single source of truth shared with the lexer. This file keeps only
+/// the precedence/associativity table, which is grammar, not lexing.
 
-use parsec::core {ParseResult}
+use syntax::op_chars {op_chars}
+
+pub use syntax::op_chars {op_chars, is_op_char}
 
 pub type OpEntry {
     mk (op_str : String) (prec : I64) (right_assoc : Bool)
 }
-
-pub def op_chars : List String :=
-    ["+", "&", "=", "|", "<", ">", "*", "/", "-", "!", ".", "@"]
 
 pub def op_table : List OpEntry :=
     [OpEntry.mk "|>" 5 false,

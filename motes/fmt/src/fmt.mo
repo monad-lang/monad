@@ -10,7 +10,7 @@
 /// impossible to corrupt silently.
 
 use lib::config {FmtConfig}
-use lib::lexer {Lex.lex, LexError}
+use syntax::lib {Lex.lex, LexError}
 use lib::render {Render.render}
 use lib::rules {Rules.tokens_match}
 

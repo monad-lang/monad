@@ -27,6 +27,7 @@ members = [
   "init",
   "std",
   "sys",
+  "syntax",
   "lang",
   "codegen",
   "cli",
@@ -240,6 +241,11 @@ path = "motes/oak_ui"
 
 [workspace.dependencies.parsec]
 path = "motes/parsec"
+
+# The Monad lexical grammar: tokenizer, tokens, keywords, operator characters.
+# Single source of truth shared by lang/, fmt/, LSP, and linters.
+[workspace.dependencies.syntax]
+path = "syntax"
 
 [workspace.dependencies.png]
 path = "motes/png"
