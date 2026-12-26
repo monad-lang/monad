@@ -310,6 +310,107 @@ def test_em_lengths_use_the_declared_font_size : Bool :=
     let p : Edges := ComputedStyle.padding (ComputedStyle.of_decls decls) in
     F64.beq p.left 20.0
 
+// ═══ 3b. Computed values: the LONGHAND sub-properties ═══
+//
+// §12 group B's second item: authors write `margin-bottom`/`padding-left` far more often than
+// they write the four-value shorthand, and every one of those declarations used to be silently
+// ignored (`apply_decl` matched exactly `margin`, `padding`, `border-width`, `border`). What is
+// pinned here is both halves: a longhand sets its ONE edge, and it beats a shorthand that came
+// before it.
+
+/// `prop: <v>` for one property, at the given value list.
+def one (prop : String) (values : List String) : List CssDecl :=
+    shorthand prop values
+
+#[test]
+def test_margin_bottom_sets_only_the_bottom_edge : Bool :=
+    let m : Edges := ComputedStyle.margin (ComputedStyle.of_decls (one "margin-bottom" (List.cons "6px" List.empty))) in
+    Bool.and (F64.beq m.bottom 6.0)
+        (Bool.and (F64.beq m.top 0.0) (Bool.and (F64.beq m.left 0.0) (F64.beq m.right 0.0)))
+
+#[test]
+def test_padding_left_sets_only_the_left_edge : Bool :=
+    let p : Edges := ComputedStyle.padding (ComputedStyle.of_decls (one "padding-left" (List.cons "12px" List.empty))) in
+    Bool.and (F64.beq p.left 12.0) (Bool.and (F64.beq p.top 0.0) (F64.beq p.right 0.0))
+
+#[test]
+def test_a_longhand_after_a_shorthand_overrides_that_edge : Bool :=
+    // CSS's source-order rule, and the reason `style.mo`'s winner list has to be in rank order:
+    // `margin: 1em 0` then `margin-top: 6px` is 6px on top and 0 on the rest.
+    let decls : List CssDecl :=
+        List.append (one "margin" (List.cons "1em" (List.cons "0" List.empty)))
+            (one "margin-top" (List.cons "6px" List.empty)) in
+    let m : Edges := ComputedStyle.margin (ComputedStyle.of_decls decls) in
+    F64.beq m.top 6.0
+
+#[test]
+def test_a_longhand_before_a_shorthand_loses_to_it : Bool :=
+    // The other direction, which a fold that simply let a longhand always win would get wrong.
+    let decls : List CssDecl :=
+        List.append (one "margin-top" (List.cons "6px" List.empty))
+            (one "margin" (List.cons "1em" (List.cons "0" List.empty))) in
+    let m : Edges := ComputedStyle.margin (ComputedStyle.of_decls decls) in
+    F64.beq m.top 16.0
+
+#[test]
+def test_a_longhand_leaves_the_other_edges_at_their_shorthand_value : Bool :=
+    // `margin: 4px 8px` then `margin-left: 0`: the left edge is 0 and the OTHER THREE keep the
+    // shorthand's values. A longhand that reset the rest to zero would fail this.
+    let decls : List CssDecl :=
+        List.append (one "margin" (List.cons "4px" (List.cons "8px" List.empty)))
+            (one "margin-left" (List.cons "0" List.empty)) in
+    let m : Edges := ComputedStyle.margin (ComputedStyle.of_decls decls) in
+    Bool.and (F64.beq m.left 0.0)
+        (Bool.and (F64.beq m.top 4.0) (Bool.and (F64.beq m.right 8.0) (F64.beq m.bottom 4.0)))
+
+#[test]
+def test_a_longhand_takes_an_em_length : Bool :=
+    // `padding-top: 0.5em` at a 20px font size is 10px -- the same `em` rule the shorthands use.
+    let decls : List CssDecl :=
+        List.append (one "font-size" (List.cons "20px" List.empty))
+            (one "padding-top" (List.cons "0.5em" List.empty)) in
+    let p : Edges := ComputedStyle.padding (ComputedStyle.of_decls decls) in
+    F64.beq p.top 10.0
+
+#[test]
+def test_an_auto_longhand_margin_leaves_the_edge_alone : Bool :=
+    // `margin-left: auto` is real CSS (`margin: 0 auto` centres a page). v1 has no auto margins,
+    // so the honest answer is "the edge keeps what the cascade already gave it" -- NOT zero,
+    // which would silently un-centre a page whose author wrote `margin-left: auto`.
+    let decls : List CssDecl :=
+        List.append (one "margin" (List.cons "0" (List.cons "8px" List.empty)))
+            (shorthand "margin-left" (List.cons (Component.ident "auto") List.empty)) in
+    let m : Edges := ComputedStyle.margin (ComputedStyle.of_decls decls) in
+    F64.beq m.left 8.0
+
+#[test]
+def test_border_left_width_sets_one_edge : Bool :=
+    let b : Edges :=
+        ComputedStyle.border (ComputedStyle.of_decls (one "border-left-width" (List.cons "3px" List.empty))) in
+    Bool.and (F64.beq b.left 3.0) (F64.beq b.top 0.0)
+
+#[test]
+def test_border_top_shorthand_reads_its_leading_length : Bool :=
+    // `border-top: 2px solid` -- the width is the leading length, exactly as `border: 2px solid`
+    // reads it. `acorn.css` writes three of these (`border-top`, `-right`, `-left`).
+    let values : List Component :=
+        List.cons (Component.number "2px") (List.cons (Component.ident "solid") List.empty) in
+    let decls : List CssDecl := List.cons (CssDecl.plain "border-top" values) List.empty in
+    let b : Edges := ComputedStyle.border (ComputedStyle.of_decls decls) in
+    F64.beq b.top 2.0
+
+#[test]
+def test_a_border_side_without_a_width_leaves_the_width_alone : Bool :=
+    // `border-top: solid red` names no width, so the edge keeps the width the cascade gave it,
+    // which for a bare declaration is the initial 0.
+    let values : List Component :=
+        List.cons (Component.ident "solid") (List.cons (Component.ident "red") List.empty) in
+    let decls : List CssDecl :=
+        List.append (one "border" (List.cons "1px" List.empty))
+            (List.cons (CssDecl.plain "border-top" values) List.empty) in
+    let b : Edges := ComputedStyle.border (ComputedStyle.of_decls decls) in
+    F64.beq b.top 1.0
+
 // ═══ 4. Block flow: the box a block gets ═══
 
 #[test]

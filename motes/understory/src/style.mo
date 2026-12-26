@@ -489,18 +489,33 @@ def number_from (from : I64) (ms : List Matched) : List Matched :=
                 (number_from (I64.add from 1i64) rest),
     }
 
-/// The winners of `ms`: one `CssDecl` per property, first position kept.
+/// The winners of `ms`: one `CssDecl` per property.
 ///
 /// A separate entry point so that `decls_at` reads as one expression.
 def winners_of (ms : List Matched) : List CssDecl :=
     winners (List.sort_by Matched.lt ms) List.empty
 
-/// Every matched declaration's `CssDecl`, one per property, first position kept.
+/// Every matched declaration's `CssDecl`, one per property, in RANK ORDER ascending.
 ///
-/// `motes/css`'s `winners`, which that mote keeps private to its own `cascade`: this mote must
-/// fold a GLOBAL ranking, so it re-implements the last four lines rather than calling a
-/// per-sheet entry point. `List.sort_by` is stable and `Matched.lt` is the "loses to"
-/// direction, so the winner for a property is the last entry that mentions it.
+/// `List.sort_by Matched.lt` is stable and `Matched.lt` is the "loses to" direction, so walking
+/// the sorted list from its head visits the LOSER first and the WINNER last. `put_decl` keeps a
+/// property's first position while replacing its value, which is `motes/css`'s own rule and what
+/// `cascade_tests.mo` ("the first position of a property is kept") pins. So the list a styled
+/// node carries is ordered by the first time each property appeared in the RANKING, not by its
+/// winning declaration's position.
+///
+/// ## Why the ORDER matters now, when it did not before
+///
+/// `computed.mo`'s fold is "last wins", which needs no order for DISTINCT properties. It does
+/// need one for a SHORTHAND and its longhands: CSS resolves `margin: 1em 0` then `margin-top:
+/// 6px` by source order (the longhand wins), and the reverse order the other way. Since the list
+/// is rank-ordered, the same fold answers exactly that when a later-ranked declaration wins --
+/// which is the case in a single rule, where every declaration shares specificity, origin and
+/// importance and only source order separates them. (A higher-specificity shorthand in an
+/// earlier rule beating a later longhand would need the winning declaration's position rather
+/// than the first-appearance one; that is a v2 refinement `computed.mo`'s `apply_decl` documents,
+/// because it needs the declaration's ORDER on the `CssDecl` and `motes/css`'s winner list is the
+/// one shape every consumer shares.)
 #[terminating]
 def winners (sorted : List Matched) (acc : List CssDecl) : List CssDecl :=
     match sorted {

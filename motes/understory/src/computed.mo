@@ -584,167 +584,124 @@ def apply_decls (decls : List CssDecl) (font_size : F64) (acc : ComputedStyle) :
 
 /// One declaration applied. Unrecognised properties are ignored, which is CSS's own
 /// behaviour and the reason a sheet may carry `:hover` rules the renderer never uses.
-def apply_decl (d : CssDecl) (font_size : F64) (acc : ComputedStyle) : ComputedStyle :=
+///
+/// ## Shorthands and longhands, and what order means here
+///
+/// CSS resolves `margin: 1em 0; margin-top: 6px` by SOURCE ORDER: the longhand wins because it
+/// came second. This fold is "last wins" over a list the cascade already ranked, so it answers
+/// the same thing as long as the list is in RANK order ascending -- which `style.mo`'s `winners`
+/// establishes (and documents: a property keeps its first-appearance POSITION, so distinct
+/// properties are not ordered by their winning declaration, but for a shorthand and its
+/// longhands within one rule every declaration shares all four ranking keys and only source
+/// order separates them, which rank order reproduces).
+///
+/// So a longhand writes ONE edge and leaves the other three where they are. `edges_with` is that
+/// operation, and it is the reason the longhand arms below can share one shape.
+///
+/// A struct UPDATE (`{ acc with margin := … }`) rather than a fourteen-field literal: the literal
+/// was written out for every property, and adding `border-top-width` to it by hand is how a
+/// field gets dropped. The update reads as the one thing the arm changes.
+pub def apply_decl (d : CssDecl) (font_size : F64) (acc : ComputedStyle) : ComputedStyle :=
     let prop : String := CssDecl.prop d in
     let values : List Component := CssDecl.value d in
-    if String.beq prop "display" then
-        { display := CssDisplay.of_name (ident_of (first_value values)),
-            width := acc.width,
-            height := acc.height,
-            margin := acc.margin,
-            padding := acc.padding,
-            border := acc.border,
-            font_size := acc.font_size,
-            overflow := acc.overflow,
-            background := acc.background,
-            color := acc.color }
-    else if String.beq prop "width" then
-        { display := acc.display,
-            width := CssLength.of_component (first_value values) font_size,
-            height := acc.height,
-            margin := acc.margin,
-            padding := acc.padding,
-            border := acc.border,
-            font_size := acc.font_size,
-            overflow := acc.overflow,
-            background := acc.background,
-            color := acc.color }
-    else if String.beq prop "height" then
-        { display := acc.display,
-            width := acc.width,
-            height := CssLength.of_component (first_value values) font_size,
-            margin := acc.margin,
-            padding := acc.padding,
-            border := acc.border,
-            font_size := acc.font_size,
-            overflow := acc.overflow,
-            background := acc.background,
-            color := acc.color }
-    else if String.beq prop "margin" then
-        { display := acc.display,
-            width := acc.width,
-            height := acc.height,
-            margin := edges_of values font_size,
-            padding := acc.padding,
-            border := acc.border,
-            font_size := acc.font_size,
-            overflow := acc.overflow,
-            background := acc.background,
-            color := acc.color }
-    else if String.beq prop "padding" then
-        { display := acc.display,
-            width := acc.width,
-            height := acc.height,
-            margin := acc.margin,
-            padding := edges_of values font_size,
-            border := acc.border,
-            font_size := acc.font_size,
-            overflow := acc.overflow,
-            background := acc.background,
-            color := acc.color }
-    // `border-width` and `border` both give the four widths v1 needs. `border: 1px
-    // solid red` is a shorthand whose FIRST length is the width and whose remaining
-    // terms are style/colour, so the width reader takes the leading values and stops
-    // at the first non-length -- which is exactly `edges_of` fed the leading run.
-    else if String.beq prop "border-width" then
-        { display := acc.display,
-            width := acc.width,
-            height := acc.height,
-            margin := acc.margin,
-            padding := acc.padding,
-            border := edges_of values font_size,
-            font_size := acc.font_size,
-            overflow := acc.overflow,
-            background := acc.background,
-            color := acc.color }
-    else if String.beq prop "border" then
-        { display := acc.display,
-            width := acc.width,
-            height := acc.height,
-            margin := acc.margin,
-            padding := acc.padding,
-            border := edges_of (leading_lengths values) font_size,
-            font_size := acc.font_size,
-            overflow := acc.overflow,
-            background := acc.background,
-            color := acc.color }
+    if String.beq prop "display" then { acc with display := CssDisplay.of_name (ident_of (first_value values)) }
+    else if String.beq prop "width" then { acc with width := CssLength.of_component (first_value values) font_size }
+    else if String.beq prop "height" then { acc with height := CssLength.of_component (first_value values) font_size }
+    else if String.beq prop "margin" then { acc with margin := edges_of values font_size }
+    else if String.beq prop "padding" then { acc with padding := edges_of values font_size }
+    // `border-width` and `border` both give the four widths v1 needs. `border: 1px solid red` is a
+    // shorthand whose FIRST length is the width and whose remaining terms are style/colour, so the
+    // width reader takes the leading values and stops at the first non-length -- which is exactly
+    // `edges_of` fed the leading run.
+    else if String.beq prop "border-width" then { acc with border := edges_of values font_size }
+    else if String.beq prop "border" then { acc with border := edges_of (leading_lengths values) font_size }
     else if String.beq prop "overflow" then
-        { display := acc.display,
-            width := acc.width,
-            height := acc.height,
-            margin := acc.margin,
-            padding := acc.padding,
-            border := acc.border,
-            font_size := acc.font_size,
-            overflow := CssOverflow.of_name (ident_of (first_value values)),
-            background := acc.background,
-            color := acc.color }
-    else if String.beq prop "background" then
-        { display := acc.display,
-            width := acc.width,
-            height := acc.height,
-            margin := acc.margin,
-            padding := acc.padding,
-            border := acc.border,
-            font_size := acc.font_size,
-            overflow := acc.overflow,
-            background := color_of_first_value values,
-            color := acc.color }
-    else if String.beq prop "background-color" then
-        { display := acc.display,
-            width := acc.width,
-            height := acc.height,
-            margin := acc.margin,
-            padding := acc.padding,
-            border := acc.border,
-            font_size := acc.font_size,
-            overflow := acc.overflow,
-            background := color_of_first_value values,
-            color := acc.color }
-    else if String.beq prop "color" then
-        { display := acc.display,
-            width := acc.width,
-            height := acc.height,
-            margin := acc.margin,
-            padding := acc.padding,
-            border := acc.border,
-            font_size := acc.font_size,
-            overflow := acc.overflow,
-            background := acc.background,
-            color := color_of_first_value values }
-    else if String.beq prop "border-color" then
-        // The border is drawn in the element's own text colour, so a declared border colour is
-        // recorded AS that colour rather than as a fifth colour field nobody reads (`paint.mo`'s
-        // rule). `color_none` leaves the existing colour alone: an unreadable colour must not
-        // clear one that was already declared.
-        let declared : I64 := color_of_first_value values in
-        if color_is_set declared
-        then
-            { display := acc.display,
-                width := acc.width,
-                height := acc.height,
-                margin := acc.margin,
-                padding := acc.padding,
-                border := acc.border,
-                font_size := acc.font_size,
-                overflow := acc.overflow,
-                background := acc.background,
-                color := declared }
-        else acc
+        { acc with overflow := CssOverflow.of_name (ident_of (first_value values)) }
+    else if String.beq prop "background" then { acc with background := color_of_first_value values }
+    else if String.beq prop "background-color" then { acc with background := color_of_first_value values }
+    else if String.beq prop "color" then { acc with color := color_of_first_value values }
+    else if String.beq prop "border-color" then border_color_decl values acc
     else if String.beq prop "font-size" then
-        // Already folded in by `font_size_of`; keeping the field in step matters for a
-        // caller that inspects the style rather than laying it out.
-        { display := acc.display,
-            width := acc.width,
-            height := acc.height,
-            margin := acc.margin,
-            padding := acc.padding,
-            border := acc.border,
-            font_size := font_size,
-            overflow := acc.overflow,
-            background := acc.background,
-            color := acc.color }
+        // Already folded in by `font_size_of`; keeping the field in step matters for a caller that
+        // inspects the style rather than laying it out.
+        { acc with font_size := font_size }
+    // A LONGHAND: one edge of one box property. `auto` for a margin is real CSS (auto-margin
+    // centring) that v1 does not implement, and `slot_px` collapses it to the edge's existing
+    // value rather than to zero -- so `margin: 0 8px; margin-left: auto` keeps 8 and does not
+    // silently re-centre a block the page never asked to centre.
+    else if String.beq prop "margin-top" then { acc with margin := edges_with acc.margin TOP (slot_px_value values font_size acc.margin.top) }
+    else if String.beq prop "margin-right" then { acc with margin := edges_with acc.margin RIGHT (slot_px_value values font_size acc.margin.right) }
+    else if String.beq prop "margin-bottom" then { acc with margin := edges_with acc.margin BOTTOM (slot_px_value values font_size acc.margin.bottom) }
+    else if String.beq prop "margin-left" then { acc with margin := edges_with acc.margin LEFT (slot_px_value values font_size acc.margin.left) }
+    else if String.beq prop "padding-top" then { acc with padding := edges_with acc.padding TOP (slot_px_value values font_size acc.padding.top) }
+    else if String.beq prop "padding-right" then { acc with padding := edges_with acc.padding RIGHT (slot_px_value values font_size acc.padding.right) }
+    else if String.beq prop "padding-bottom" then { acc with padding := edges_with acc.padding BOTTOM (slot_px_value values font_size acc.padding.bottom) }
+    else if String.beq prop "padding-left" then { acc with padding := edges_with acc.padding LEFT (slot_px_value values font_size acc.padding.left) }
+    else if String.beq prop "border-top-width" then { acc with border := edges_with acc.border TOP (slot_px_value values font_size acc.border.top) }
+    else if String.beq prop "border-right-width" then { acc with border := edges_with acc.border RIGHT (slot_px_value values font_size acc.border.right) }
+    else if String.beq prop "border-bottom-width" then { acc with border := edges_with acc.border BOTTOM (slot_px_value values font_size acc.border.bottom) }
+    else if String.beq prop "border-left-width" then { acc with border := edges_with acc.border LEFT (slot_px_value values font_size acc.border.left) }
+    // `border-top: 2px solid` and the rest: the width is the LEADING LENGTH, exactly as `border`
+    // reads it, and a side with no length (`border-top: solid red`) leaves the width alone --
+    // `slot_px_value` answers the existing value for a value it cannot read, which is where this
+    // differs from the box shorthands above (those default to 0 and are right to: a shorthand
+    // STATES all four sides, a longhand states one).
+    else if String.beq prop "border-top" then { acc with border := edges_with acc.border TOP (slot_px_value (leading_lengths values) font_size acc.border.top) }
+    else if String.beq prop "border-right" then { acc with border := edges_with acc.border RIGHT (slot_px_value (leading_lengths values) font_size acc.border.right) }
+    else if String.beq prop "border-bottom" then { acc with border := edges_with acc.border BOTTOM (slot_px_value (leading_lengths values) font_size acc.border.bottom) }
+    else if String.beq prop "border-left" then { acc with border := edges_with acc.border LEFT (slot_px_value (leading_lengths values) font_size acc.border.left) }
     else acc
+
+/// The `border-color` arm of `apply_decl`.
+///
+/// The border is drawn in the element's own text colour, so a declared border colour is recorded
+/// AS that colour rather than as a fifth colour field nobody reads (`paint.mo`'s rule).
+/// `color_none` leaves the existing colour alone: an unreadable colour must not clear one that
+/// was already declared.
+def border_color_decl (values : List Component) (acc : ComputedStyle) : ComputedStyle :=
+    let declared : I64 := color_of_first_value values in
+    if color_is_set declared then { acc with color := declared } else acc
+
+/// Which edge of an `Edges` a longhand names.
+pub type Side {
+    side_top,
+    side_right,
+    side_bottom,
+    side_left,
+}
+
+/// `TOP`, as a value.
+def TOP : Side := Side.side_top
+
+/// `RIGHT`, as a value.
+def RIGHT : Side := Side.side_right
+
+/// `BOTTOM`, as a value.
+def BOTTOM : Side := Side.side_bottom
+
+/// `LEFT`, as a value.
+def LEFT : Side := Side.side_left
+
+/// `e` with `side` set to `v`, the other three edges untouched.
+pub def edges_with (e : Edges) (side : Side) (v : F64) : Edges :=
+    match side {
+        Side.side_top => { top := v, right := e.right, bottom := e.bottom, left := e.left },
+        Side.side_right => { top := e.top, right := v, bottom := e.bottom, left := e.left },
+        Side.side_bottom => { top := e.top, right := e.right, bottom := v, left := e.left },
+        Side.side_left => { top := e.top, right := e.right, bottom := e.bottom, left := v },
+    }
+
+/// A longhand's ONE value as a length in px, or `fallback` when it names no length.
+///
+/// `fallback` rather than zero, which is the opposite of `slot_px`'s choice and deliberately so:
+/// a box SHORTHAND states all four sides (so an edge it cannot read is that edge's zero), while a
+/// LONGHAND states one side and says nothing about the rest -- so an unreadable longhand (an
+/// `auto` margin, most commonly) leaves the edge as the cascade already had it.
+pub def slot_px_value (values : List Component) (font_size : F64) (fallback : F64) : F64 :=
+    match values {
+        List.empty => fallback,
+        List.cons c _ => CssLength.px_or (CssLength.of_component c font_size) fallback,
+    }
 
 /// A colour from a declaration's first component: a hash (`#fa0`, `#ffaa00`) or a name.
 ///

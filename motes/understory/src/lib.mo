@@ -74,6 +74,8 @@ pub use lib::computed {
     ComputedStyle.margin, ComputedStyle.padding, ComputedStyle.border, ComputedStyle.font_size,
     ComputedStyle.overflow, ComputedStyle.background, ComputedStyle.color,
     default_font_size, numeric_part, unit_part,
+    Side, Side.side_top, Side.side_right, Side.side_bottom, Side.side_left,
+    edges_with, slot_px_value,
 }
 
 /// The block/inline solver: M3, plus M4's fiber fan-out.
