@@ -603,22 +603,22 @@ pub instance ToString U64 {
 // F32
 
 #[native f32_add]
-def F32.add (a b : F32) : F32
+pub def F32.add (a b : F32) : F32
 
 #[native f32_sub]
 pub def F32.sub (a b : F32) : F32
 
 #[native f32_mul]
-def F32.mul (a b : F32) : F32
+pub def F32.mul (a b : F32) : F32
 
 #[native f32_div]
-def F32.div (a b : F32) : F32
+pub def F32.div (a b : F32) : F32
 
 #[native f32_eq]
 pub def F32.beq (a b : F32) : Bool
 
 #[native f32_lt]
-def F32.lt (a b : F32) : Bool
+pub def F32.lt (a b : F32) : Bool
 
 #[native f32_gt]
 pub def F32.gt (a b : F32) : Bool
@@ -699,22 +699,22 @@ pub instance ToString F32 {
 // F64
 
 #[native f64_add]
-def F64.add (a b : F64) : F64
+pub def F64.add (a b : F64) : F64
 
 #[native f64_sub]
 pub def F64.sub (a b : F64) : F64
 
 #[native f64_mul]
-def F64.mul (a b : F64) : F64
+pub def F64.mul (a b : F64) : F64
 
 #[native f64_div]
-def F64.div (a b : F64) : F64
+pub def F64.div (a b : F64) : F64
 
 #[native f64_eq]
 pub def F64.beq (a b : F64) : Bool
 
 #[native f64_lt]
-def F64.lt (a b : F64) : Bool
+pub def F64.lt (a b : F64) : Bool
 
 #[native f64_gt]
 pub def F64.gt (a b : F64) : Bool
