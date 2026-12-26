@@ -93,8 +93,16 @@ pub use lib::interp {
 }
 pub use lib::pipeline {
     CbProgram, CbHost, cb_compile, cb_compile_pure, cb_compile_strict, cb_run,
-    cb_run_reporting, CbRunOut, CbRunOut.stop, CbRunOut.printed, cb_run_pure,
-    cb_host_deny, cb_host_stdout, CbHost.write, CbHost.diagnose, CbHost.fuel,
+    cb_run_interp, cb_run_reporting, cb_run_reporting_interp, CbRunOut,
+    CbRunOut.stop, CbRunOut.printed,
+    cb_run_pure, cb_host_deny, cb_host_stdout, CbHost.write, CbHost.diagnose,
+    CbHost.fuel,
+}
+pub use lib::compile {
+    CbCompiled, cb_compile_script,
+}
+pub use lib::vm {
+    cb_vm_script,
 }
 pub use lib::test262 {
     CbFm, CbVerdict, CbWalk, cb_test262_run, cb_fm_parse, cb_fm_text, cb_walk_zero,

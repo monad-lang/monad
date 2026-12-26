@@ -27,6 +27,8 @@ use lib::interp {
     CbExit, CbExit.value, CbExit.threw, CbExit.output, CbExit.out_of_fuel, CbExit.broke,
     cb_interp_script,
 }
+use lib::compile {cb_compile_script}
+use lib::vm {cb_vm_script}
 
 /// Everything that can perform an effect, as a record. A host that omits a
 /// field cannot be handed a program that uses it: this is the capability
@@ -198,7 +200,26 @@ pub def cb_compile_strict (source : String) : IO (Result CbError CbProgram) :=
 /// second mention is the affine error rather than a copy -- `CbHost`'s `Copy`
 /// instance licenses `let` reuse, not a mention the arm binder has already
 /// consumed.
+/// Run a program: the bytecode VM when the WHOLE script compiles, the tree
+/// interpreter otherwise. That is compile.mo's all-or-nothing rule at the
+/// seam -- a script the compiler cannot cover never reaches the VM, so the
+/// two engines never have to agree inside one run, only on the scripts
+/// both can take.
 pub def cb_run (p : CbProgram) (host : CbHost) : IO CbStop :=
+    let budget : I64 := CbHost.fuel host in
+    let exit : CbExit := cb_run_exit (CbProgram.script p) budget in
+    IO.pure (cb_stop_of exit)
+
+/// The engine choice, separated so a test can name each side.
+def cb_run_exit (script : CbScript) (budget : I64) : CbExit :=
+    match cb_compile_script script {
+        Result.ok compiled => cb_vm_script compiled budget,
+        Result.err _ => cb_interp_script script budget,
+    }
+
+/// The tree interpreter unconditionally: the differential and benchmark
+/// legs name this to compare the two engines on the same script.
+pub def cb_run_interp (p : CbProgram) (host : CbHost) : IO CbStop :=
     let budget : I64 := CbHost.fuel host in
     let exit : CbExit := cb_interp_script (CbProgram.script p) budget in
     IO.pure (cb_stop_of exit)
@@ -208,6 +229,12 @@ pub def cb_run (p : CbProgram) (host : CbHost) : IO CbStop :=
 /// with the right code.
 pub def cb_run_reporting (p : CbProgram) (host : CbHost) : IO I64 := do {
     let stop <- cb_run_output p host;
+    report_stop stop host
+}
+
+/// `cb_run_reporting` on the interpreter only (the `--interp` flag).
+pub def cb_run_reporting_interp (p : CbProgram) (host : CbHost) : IO I64 := do {
+    let stop <- cb_run_output_interp p host;
     report_stop stop host
 }
 
@@ -295,6 +322,15 @@ pub def cb_run_pure (p : CbProgram) (fuel : I64) : CbRunOut :=
 /// it is the host's job and this is the one place it happens. The bytes are written
 /// before the stop is reported, because a program that throws still printed.
 pub def cb_run_output (p : CbProgram) (host : CbHost) : IO CbStop := do {
+    let budget := CbHost.fuel host;
+    let exit : CbExit := cb_run_exit (CbProgram.script p) budget;
+    let _w <- cb_write_output host (CbExit.output exit);
+    return (cb_stop_of exit)
+}
+
+/// `cb_run_output` on the interpreter only: the `--interp` flag and the
+/// benchmark legs name this to time the two engines on one script.
+pub def cb_run_output_interp (p : CbProgram) (host : CbHost) : IO CbStop := do {
     let budget := CbHost.fuel host;
     let exit : CbExit := cb_interp_script (CbProgram.script p) budget;
     let _w <- cb_write_output host (CbExit.output exit);

@@ -1446,7 +1446,7 @@ def cb_eval_binary_rhs (r : CbRun) (env : I64) (op : CbBinOp) (a : CbVal) (rhs :
 /// shape this parser mis-reads (`expected '('` at the NEXT line), which cost an hour
 /// to find because the message points at the arm's head rather than at the argument.
 #[partial]
-def cb_binop (r : CbRun) (bop : CbBinOp) (a : CbVal) (b : CbVal) (span : CbSpan) : CbValue :=
+pub def cb_binop (r : CbRun) (bop : CbBinOp) (a : CbVal) (b : CbVal) (span : CbSpan) : CbValue :=
     match bop {
         CbBinOp.cb_bin_add => cb_binop_add r a b,
         CbBinOp.cb_bin_sub => cb_binop_sub r a b,
@@ -1751,6 +1751,22 @@ def cb_eval_seq (r : CbRun) (env : I64) (items : List CbExpr) : CbValue :=
 
 #[partial]
 def cb_eval_seq_step (r : CbRun) (env : I64) (e : CbExpr) (rest : List CbExpr) : CbValue :=
+    // `List` is not `Copy`, so the test and the pass-on each get their own
+    // name for the same immutable list.
+    match Clone.clone rest {
+        Pair.pair r_check r_pass =>
+            match r_check {
+                // The LAST element's value is the sequence's answer --
+                // `(a, b)` is `b`. This used to discard every element
+                // including the last, so any sequence answered `undefined`;
+                // the VM's differential caught it.
+                List.empty => cb_eval_expr r env e,
+                List.cons _ _ => cb_eval_seq_discard r env e r_pass,
+            },
+    }
+
+#[partial]
+def cb_eval_seq_discard (r : CbRun) (env : I64) (e : CbExpr) (rest : List CbExpr) : CbValue :=
     match cb_eval_expr r env e {
         CbValue.cb_value _ r1 => cb_eval_seq r1 env rest,
         CbValue.cb_throw v r1 => CbValue.cb_throw v r1,
@@ -1999,7 +2015,7 @@ def cb_member_read_computed (r : CbRun) (env : I64) (ov : CbVal) (key : CbExpr) 
         CbValue.cb_broken err r1 => CbValue.cb_broken err r1,
     }
 
-def cb_member_read_name (r : CbRun) (ov : CbVal) (name : String) : CbValue :=
+pub def cb_member_read_name (r : CbRun) (ov : CbVal) (name : String) : CbValue :=
     match ov {
         CbVal.cb_obj id shape => cb_member_read_obj r id shape name,
         CbVal.cb_null => cb_throw_error r 1i64 "TypeError"
@@ -2184,12 +2200,12 @@ def cb_param_count_step (p : CbParam) (rest : List CbParam) (n : I64) : I64 :=
 
 /// `a[b]`: the key is `ToString`ed, which is what makes `a[1]` and `a["1"]` one
 /// slot.
-def cb_member_read_computed_at (r : CbRun) (ov : CbVal) (kv : CbVal) : CbValue :=
+pub def cb_member_read_computed_at (r : CbRun) (ov : CbVal) (kv : CbVal) : CbValue :=
     cb_member_read_name r ov (cb_to_key r kv)
 
 /// `a.name = v`, answering the value written. A write to a primitive is a silent
 /// no-op in sloppy mode, which is what `(1).x = 2` does.
-def cb_set_member (r : CbRun) (ov : CbVal) (name : String) (v : CbVal) : CbValue :=
+pub def cb_set_member (r : CbRun) (ov : CbVal) (name : String) (v : CbVal) : CbValue :=
     match ov {
         CbVal.cb_obj id shape => cb_set_member_at r id shape name v,
         CbVal.cb_str s => cb_set_member_string r s v,
@@ -2678,7 +2694,7 @@ def cb_call_closure (r : CbRun) (clo : CbFn) (this_ : CbVal) (args : List CbVal)
 /// An arrow ignores the call's `this`; anything else takes it, and turns `undefined`
 /// into the global object (sloppy mode's own rule, and the reason a plain call's
 /// `this` is not `undefined` inside the body).
-def cb_this_of (clo : CbFn) (given : CbVal) : CbVal :=
+pub def cb_this_of (clo : CbFn) (given : CbVal) : CbVal :=
     cb_this_of_go clo given (clo.arrow)
 
 def cb_this_of_go (clo : CbFn) (given : CbVal) (is_arrow : Bool) : CbVal :=

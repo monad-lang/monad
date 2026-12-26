@@ -26,6 +26,7 @@
 use lib::error {CbError, CbErrorKind, CbSpan, cb_error}
 use lib::string {CbStr, CbStr.length}
 use lib::ast {CbParam, CbStmt}
+use lib::op {CbChunk}
 use init::math {F64.floor, F64.is_finite, F64.trunc}
 
 /// A closure's payload.
@@ -60,6 +61,11 @@ pub struct CbFn {
     /// table instead). `new` reads this to prototype the fresh object, and
     /// `instanceof` walks the chain looking for it.
     proto : I64,
+    /// The compiled body, when this closure was born from bytecode (Phase 4).
+    /// `none` for every interpreted closure, builtin and arrow -- the call
+    /// path reads it and runs the chunk when it is present. Defaulted so the
+    /// existing named literals are unchanged.
+    chunk : Option CbChunk := Option.none,
 }
 
 pub instance Copy CbFn {
@@ -76,6 +82,20 @@ pub def cb_fn_of (name : String) (params : List CbParam) (body : List CbStmt) (e
             native := Option.none, arrow := false, this_ := CbVal.cb_undefined,
             proto := proto } in
     CbVal.cb_fn f
+
+/// A COMPILED closure: the same payload as `cb_fn_of`, plus the chunk its
+/// calls run. The AST shape (`params`, `body`) is carried inside the chunk so
+/// the reflective surface (`.length`, `.toString`) answers as it does for an
+/// interpreted closure.
+pub def cb_fn_compiled (name : String) (c : CbChunk) (env : I64) (proto : I64) : CbVal :=
+    match c {
+        { params, body, .. } =>
+            let f : CbFn :=
+                { name := name, params := params, body := body, env := env,
+                    native := Option.none, arrow := false, this_ := CbVal.cb_undefined,
+                    proto := proto, chunk := Option.some c } in
+            CbVal.cb_fn f,
+    }
 
 /// An arrow: same payload, but it carries the `this` of its DEFINITION site and
 /// no `this` of its own. An arrow has no `.prototype` and is not constructible.
@@ -94,6 +114,13 @@ pub def cb_fn_native (name : String) (key : String) : CbVal :=
             native := Option.some key, arrow := false, this_ := CbVal.cb_undefined,
             proto := -1i64 } in
     CbVal.cb_fn f
+
+/// The compiled body, or `none` for an interpreted closure.
+pub def CbVal.fn_chunk (v : CbVal) : Option CbChunk :=
+    match v {
+        CbVal.cb_fn f => f.chunk,
+        _ => Option.none,
+    }
 
 /// The builtin key, or `none` when this function is user code.
 pub def CbVal.native_key (v : CbVal) : Option String :=

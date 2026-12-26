@@ -14,7 +14,7 @@
 use std::io {IO.println, IO.read_file, IO.write_stderr}
 use std::path {Path, PathError, Path.of, Path.parent, Path.child}
 use lib::error {CbError, CbErrorKind, CbSpan, cb_error, CbError.render_message, CbError.exit_code}
-use lib::pipeline {CbProgram, cb_host_stdout, cb_compile, cb_run_reporting}
+use lib::pipeline {CbProgram, cb_host_stdout, cb_compile, cb_run_reporting, cb_run_reporting_interp}
 use lib::lexer {cb_lex}
 use lib::token {CbTok}
 use lib::parse {cb_tok_text}
@@ -24,7 +24,7 @@ use lib::ast {CbScript.render}
 use lib::test262 {cb_test262_run}
 
 def usage : String :=
-    "usage: canebrake run FILE [--fuel N]\n       canebrake lex FILE\n       canebrake parse FILE\n       canebrake test262 DIR [--limit N] [--fuel N] [--harness DIR]"
+    "usage: canebrake run FILE [--fuel N] [--interp]\n       canebrake lex FILE\n       canebrake parse FILE\n       canebrake test262 DIR [--limit N] [--fuel N] [--harness DIR]"
 
 def main (args : List String) : IO I64 :=
     match args {
@@ -152,14 +152,28 @@ def run_file (args : List String) : IO I64 :=
         List.empty => refuse usage,
         List.cons path rest => do {
             let fuel : I64 := cb_fuel_arg rest;
+            let interp : Bool := cb_has_flag rest "--interp";
             // A path from ARGV is validated rather than wrapped: `Path.of`
             // rejects the empty string, and a caller that typed nothing
             // should hear that here rather than from `open("")`.
             match Path.of path {
                 Result.err _ => refuse (String.concat "empty path\n" usage),
-                Result.ok valid => load_and_run valid path fuel,
+                Result.ok valid => load_and_run valid path fuel interp,
             }
         },
+    }
+
+/// Whether `flag` appears in the arguments. The fuel parser skips unknown
+/// flags the same way, so `--interp` never disturbs `--fuel`.
+def cb_has_flag (args : List String) (flag : String) : Bool :=
+    cb_has_flag_go args flag
+
+#[terminating]
+def cb_has_flag_go (args : List String) (flag : String) : Bool :=
+    match args {
+        List.empty => false,
+        List.cons a rest =>
+            if String.beq a flag then true else cb_has_flag_go rest flag,
     }
 
 /// Run the compiled program, or report why it did not compile.
@@ -170,25 +184,32 @@ def run_file (args : List String) : IO I64 :=
 /// supported": it surfaced here as an empty-message trap at run time).
 /// Read `valid`, then compile and run it. A separate def so the read error
 /// and the compile error are each reported at their own site.
-def load_and_run (valid : Path) (path : String) (fuel : I64) : IO I64 := do {
+def load_and_run (valid : Path) (path : String) (fuel : I64) (interp : Bool) : IO I64 := do {
     let read <- IO.read_file valid;
     match read {
         Result.err e => refuse (String.concat "cannot read " (String.concat path
             (String.concat ": " e.message))),
-        Result.ok source => execute source path fuel,
+        Result.ok source => execute source path fuel interp,
     }
 }
 
-def execute (source : String) (path : String) (fuel : I64) : IO I64 := do {
+def execute (source : String) (path : String) (fuel : I64) (interp : Bool) : IO I64 := do {
     let compiled <- cb_compile source;
     match compiled {
         Result.err e => diagnosed path e,
-        Result.ok program => run_program program fuel,
+        Result.ok program =>
+            if interp then run_program_interp program fuel
+            else run_program program fuel,
     }
 }
 
 def run_program (program : CbProgram) (fuel : I64) : IO I64 :=
     cb_run_reporting program (cb_host_stdout fuel)
+
+/// The interpreter path only, for `--interp`: the benchmark and differential
+/// legs time the two engines on the same script.
+def run_program_interp (program : CbProgram) (fuel : I64) : IO I64 :=
+    cb_run_reporting_interp program (cb_host_stdout fuel)
 
 def prefixed (path : String) (message : String) : String :=
     String.concat path (String.concat ": " message)
