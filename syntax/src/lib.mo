@@ -9,6 +9,12 @@ pub use lib::token {
     TokenStream, strip_comments,
     Lex.kind_tag, Lex.same_token, Lex.gap_tight,
 }
+pub use lib::token_parse {
+    TokParseResult, TokParseError,
+    tok_err, tok_tag_kind, tok_tag_text, tok_satisfy,
+    tok_identifier, tok_number, tok_string, tok_eof,
+    tok_map, tok_bind, tok_alt, tok_opt, tok_many,
+}
 pub use lib::lexer {Lex.lex, Lex.lines}
 pub use lib::keywords {kw_list, is_keyword}
 pub use lib::op_chars {op_chars, is_op_char}
