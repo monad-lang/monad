@@ -249,10 +249,17 @@ def blue_at (canvas : Canvas) (x : I64) (y : I64) : I64 :=
 /// correct than before. A probe pinned to a coordinate is a probe pinned to the current
 /// document's exact line heights, which is not this engine's contract.
 ///
-/// So instead this samples a bare column of the page (the far left, where no text is drawn from
-/// x=0 only as far as the glyphs reach, so `x = 2` is background) and counts what COLOURS appear
-/// in it. The four bands above are four distinct relations between the RGB channels, so the
-/// census is a set membership test that no whitespace fix can invalidate:
+/// So instead this samples the WHOLE canvas and counts what COLOURS appear in it. The four bands
+/// above are four distinct relations between the RGB channels, so the census is a set membership
+/// test that no layout fix can invalidate.
+///
+/// It used to sample one column at `x = 2` ("the far left, where no text is drawn"), and B1 moved
+/// that column off every band: the user-agent stylesheet's `body { margin: 8px }` insets the whole
+/// page by 8 px, so `x = 2` is now page background outside the body's box. The lesson is the same
+/// one A2 taught, one level up -- a probe pinned to a coordinate is pinned to the current
+/// layout -- so the census is over all pixels and cannot be moved by any margin, padding or line
+/// height. What it still catches is exactly what it caught before: a band paint dropped, or one
+/// it painted in the wrong order (or under a `display: none` that should not have applied).
 ///
 ///   * some pixel is the cream page,
 ///   * some pixel is the blue heading band,
@@ -262,19 +269,61 @@ def blue_at (canvas : Canvas) (x : I64) (y : I64) : I64 :=
 ///
 /// A band that paint dropped, or one it painted in the wrong order, removes its colour from the
 /// census and the assertion fails.
+/// The B1 gate: the document's TITLE is not drawn on the page.
+///
+/// The demo's `<head>` carries `<title>Understory</title>`, and before the user-agent
+/// stylesheet (`motes/understory/src/ua_sheet.mo`) that was the first text on the canvas --
+/// `head` and `title` were ordinary blocks, so a reader saw the title printed above the
+/// heading. This assertion is on the DISPLAY LIST rather than on pixels, because the failure
+/// is "a run exists that should not", which a colour census cannot see (the run is the
+/// heading's own navy).
+///
+/// It is a separate def from `check_pixels` so a failure names which half broke.
+pub def check_title_is_not_drawn (cmds : List Command) : IO Bool := do {
+    let found : Bool := title_drawn cmds;
+    let _ <-
+        if found
+        then do {
+            let _ <- println (String.concat "understory_page: FAIL -- the document title is "
+                "drawn on the page (a UA stylesheet should give head/title display: none)");
+            IO.pure Unit.unit
+        }
+        else IO.pure Unit.unit;
+    IO.pure (Bool.not found)
+}
+
+/// Whether any text run draws the document's title.
+///
+/// The title is the WHOLE run `Understory`; the heading's runs are `Under` and `story`
+/// separately (the heading is deliberately split, `page_html` says why), so an exact match
+/// names the title run and nothing else.
+#[terminating]
+def title_drawn (cmds : List Command) : Bool :=
+    match cmds {
+        List.empty => Bool.false,
+        List.cons c rest =>
+            match c {
+                Command.cmd_text run =>
+                    Bool.or (String.beq (TextRun.text run) "Understory") (title_drawn rest),
+                Command.cmd_fill _ _ => title_drawn rest,
+                Command.cmd_push_clip _ => title_drawn rest,
+                Command.cmd_pop_clip => title_drawn rest,
+            },
+    }
+
 pub def check_pixels (canvas : Canvas) : IO Bool := do {
     // Behind a `Shared` handle: this def reads a column of pixels out of one canvas, and a handle
     // is `Copy` unconditionally while a `Canvas` is affine. The handle is the documented way to
     // read one owner more than once, and `Shared.read` hands the payload to a lambda.
     let view : Shared Canvas := Shared.of canvas;
     let _ <- println "understory_page: checking pixels";
-    let census : Census := Shared.read view (fn c => survey_column c 2i64 0i64 empty_census);
+    let census : Census := Shared.read view (fn c => survey_all c 0i64 0i64 empty_census);
     let _ <-
         if census.page
         then IO.pure Unit.unit
         else do {
-            let _ <- println (String.concat "understory_page: FAIL -- no pixel in the sampled "
-                "column is the cream page background");
+            let _ <- println (String.concat "understory_page: FAIL -- no pixel on the page is "
+                "the cream page background");
             IO.pure Unit.unit
         };
     let _ <-
@@ -315,32 +364,49 @@ struct Census {
 pub def empty_census : Census :=
     { page := Bool.false, head := Bool.false, lead := Bool.false, note := Bool.false }
 
-/// `census` updated by the pixel at `(x, y)`.
+/// `census` updated by the pixel at `(x, y)`: which of the four declared band colours is here.
 ///
-/// The four classifiers are mutually exclusive by construction, which is the point: the page is
-/// near-white with red highest, the heading band is blue-dominant, the lead band is red-dominant
-/// but NOT near-white, and the note band is green-dominant.
+/// The comparison is EXACT, against the packed RGB each declaration names. That is the honest
+/// test rather than a slack one because every band below is a flat `cmd_fill` of one colour: the
+/// rasteriser writes the fill's channels unchanged, so "the pixel is #e8eef8" and "paint emitted
+/// the heading's fill" are the same statement.
+///
+/// The previous version classified by RELATIONS between channels ("red-dominant, but not
+/// near-white"), and it had been passing VACUOUSLY: the lead paragraph's `#fff6e0` has all three
+/// channels above 230 and red highest, which is exactly the page's `#fdfcf7` signature, so the
+/// "cream band" flag was being set by the page itself. What it actually caught was the dark red
+/// heading TEXT (red-dominant, not near-white) -- an accident of one sampled column. Widening
+/// the census to the whole canvas (B1) removed the accident and the flag went out. Naming the
+/// colours removes the whole class of confusion: four exact values, four independent flags.
 def classify (census : Census) (canvas : Canvas) (x : I64) (y : I64) : Census :=
     let r : I64 := red_at canvas x y in
     let g : I64 := green_at canvas x y in
     let b : I64 := blue_at canvas x y in
-    let is_page : Bool := Bool.and (Bool.and (I64.gt r 230i64) (I64.gt g 230i64)) (I64.gt r b) in
-    let is_blue : Bool := Bool.and (I64.gt b r) (I64.gt b g) in
-    let is_red : Bool := Bool.and (I64.gt r g) (I64.gt r b) in
-    let is_green : Bool := Bool.and (I64.gt g r) (I64.gt g b) in
-    { page := Bool.or census.page is_page,
-        head := Bool.or census.head is_blue,
-        // Cream is red-dominant and NOT near-white; the page's own background is also
-        // red-dominant, so the `not is_page` clause is what keeps the two apart.
-        lead := Bool.or census.lead (Bool.and is_red (Bool.not is_page)),
-        note := Bool.or census.note is_green }
+    { page := Bool.or census.page (is_rgb r g b 253i64 252i64 247i64),
+        head := Bool.or census.head (is_rgb r g b 232i64 238i64 248i64),
+        lead := Bool.or census.lead (is_rgb r g b 255i64 246i64 224i64),
+        note := Bool.or census.note (is_rgb r g b 238i64 247i64 238i64) }
 
-/// Sample the column at `x` from row `y` down to the bottom of the canvas.
+/// Whether a pixel's channels are exactly `(r, g, b)`.
+def is_rgb (r : I64) (g : I64) (b : I64) (want_r : I64) (want_g : I64) (want_b : I64) : Bool :=
+    Bool.and (I64.beq r want_r) (Bool.and (I64.beq g want_g) (I64.beq b want_b))
+
+/// Sample the whole canvas, row by row from `(x, y)`.
+///
+/// Two counters rather than a nested fold: `classify`'s result is a `Copy` record, so the inner
+/// walk can hand it back by value and the outer one only ever owns the cursor.
 #[partial]
-def survey_column (canvas : Canvas) (x : I64) (y : I64) (census : Census) : Census :=
+def survey_all (canvas : Canvas) (x : I64) (y : I64) (census : Census) : Census :=
     if I64.gt y (I64.sub page_height 1i64)
     then census
-    else survey_column canvas x (I64.add y 1i64) (classify census canvas x y)
+    else survey_all canvas 0i64 (I64.add y 1i64) (survey_row canvas x y census)
+
+/// Sample row `y` from `x` to the right edge.
+#[partial]
+def survey_row (canvas : Canvas) (x : I64) (y : I64) (census : Census) : Census :=
+    if I64.gt x (I64.sub page_width 1i64)
+    then census
+    else survey_row canvas (I64.add x 1i64) y (classify census canvas x y)
 
 /// Strictly darker than the page background: ink was drawn here.
 def darker_than_page (here : I64) (page : I64) : Bool :=
@@ -360,11 +426,13 @@ pub def main : IO I64 := do {
                 (String.concat (I64.to_string count)
                     (String.concat " commands, "
                         (String.concat (I64.to_string boxes) " boxes"))));
+            // B1's gate, before drawing: the title must not be among the runs.
+            let title_ok <- check_title_is_not_drawn cmds;
             let _ <- println "understory_page: drawing";
             let canvas <- Canvas.new page_width page_height;
             let _ <- draw canvas cmds;
-            let ok <- check_pixels canvas;
-            let px : I64 := if ok then 0i64 else 1i64;
+            let pixel_ok <- check_pixels canvas;
+            let ok : Bool := Bool.and title_ok pixel_ok;
             match Path.of out_path {
                 Result.err _ => do {
                     let _ <- println (String.concat "understory_page: cannot write " out_path);

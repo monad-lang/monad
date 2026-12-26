@@ -296,6 +296,22 @@ def test_important_is_case_insensitive_on_the_way_in : Bool :=
     reprints_to "color: #fff !IMPORTANT;" "color: #fff !important;"
 
 #[test]
+def test_trivia_after_important_does_not_break_the_declaration : Bool :=
+    // `color: #fff !important }` -- no `;`, a space before the `}` that closes the block. The
+    // cursor used to land ON that space, and `finish_declaration` accepts only `;`, `}` or
+    // end-of-input, so the whole SHEET failed to parse with "expected ';' after the
+    // declaration" pointing at the space. Found while writing the understory UA sheet, whose
+    // rules are the first in the tree to end `!important` at a block edge with a trailing space.
+    reprints_to "color: #fff !important ;" "color: #fff !important;"
+
+#[test]
+def test_a_trailing_space_before_the_semicolon_is_normalised : Bool :=
+    // The companion of the test above, pinning that the same trailing-trivia rule holds when
+    // there is no `!important` at all -- so the fix above did not move the general case. Not a
+    // FIXPOINT (`color: #fff;` is the canonical spelling), which is why it is `reprints_to`.
+    reprints_to "color: #fff ;" "color: #fff;"
+
+#[test]
 def test_the_important_flag_is_read : Bool :=
     match Css.parse_declaration_text "color: #fff !important;" {
         Result.ok d => CssDecl.important d,

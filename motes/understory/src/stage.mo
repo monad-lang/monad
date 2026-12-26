@@ -29,7 +29,7 @@ use lib::types {
     Box, Command, Document, EngineFrame, Stylesheet, Stylesheet.text, Viewport,
 }
 use css::lib {Sheet, Css.parse}
-use lib::style {StyledTree, style_cascade}
+use lib::style {StyledTree, style_cascade, style_document}
 use lib::layout {Placed, layout_block, layout_placed, paint_nothing}
 use lib::paint {paint_placed}
 use lib::script {ScriptError, run_script}
@@ -167,7 +167,7 @@ pub def frame_placed (s : Stage) (doc : Document) (sheets : List Sheet) (vp : Vi
 /// than a finished engine. It exists so a caller has one value to name, and so the
 /// difference between it and `Reference.stage` is measurable.
 pub def Stage.real : Stage :=
-    Stage.of identity_parse style_cascade layout_placed paint_placed
+    Stage.of identity_parse style_document layout_placed paint_placed
 
 /// The real pipeline, run from HTML SOURCE: M1 through M5 in one call.
 ///

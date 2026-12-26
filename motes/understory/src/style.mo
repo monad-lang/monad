@@ -56,6 +56,7 @@ use css::lib {CssDecl, CssElement, Item, Origin, ParsedItem, Sheet}
 use css::lib {CssDecl.prop, Rule.decls, Sheet.items}
 use css::lib {Matched, Matched.decl, Matched.lt, Matched.of, Matched.order, Matched.specificity}
 use css::lib {append_matched, cascade, matched_declarations_parsed, parse_sheet_selectors}
+use lib::ua_sheet {ua_sheet}
 use lib::types {
     Attr, Document, Document.nodes, Node, NodeKey, NodeKey.index, Node.node_is_element,
 }
@@ -197,7 +198,51 @@ pub def StyledNode.index (n : StyledNode) : I64 := n.index
 /// `sheets` comes first because it is the argument a caller composes once and reuses
 /// (`Stage.style` fixes the order), and because the document is the thing that varies per
 /// `frame` call.
+///
+/// This is the AUTHOR sheets only, and it stays that way deliberately: it is the entry point
+/// every differential and P6 test drives with a hand-built fixture, and a caller comparing two
+/// cascades wants the sheets it passed to be the only input. The engine's own policy of which
+/// sheets exist at all -- including the user-agent sheet -- is `style_document` below, which is
+/// what `Stage.real` runs.
 pub def style_cascade (sheets : List Sheet) (doc : Document) : StyledTree :=
+    style_ranked (author_ranked sheets) doc
+
+/// The real cascade over the sheets a DOCUMENT is rendered with: the user-agent sheet, then
+/// the author's, ranked by `motes/css`'s origin rule.
+///
+/// The UA sheet has to be here rather than prepended by a caller, because origin is the ONLY
+/// thing that makes it lose to an author rule of equal specificity. `StyleSheet.origin` exists
+/// in `types.mo` for the same reason, one level up: which origin a sheet belongs to is part of
+/// what a sheet IS, not an ordering a caller can fake by list position.
+///
+/// The consequence to know: `display: none` for `head`/`title`/`style`/`script` and `inline`
+/// for `span`/`a`/`code`/`em` arrive from HERE (`ua_sheet.mo`), not from `ComputedStyle.initial`
+/// -- so a caller that drives `style_cascade` directly gets the pre-B1 behaviour, and a caller
+/// that runs a frame gets a page it can read. `ua_sheet_tests.mo` pins both sides.
+pub def style_document (sheets : List Sheet) (doc : Document) : StyledTree :=
+    style_ranked (List.cons ua_ranked (author_ranked sheets)) doc
+
+/// Every sheet ranked as an AUTHOR sheet, with its selectors parsed once.
+#[terminating]
+def author_ranked (sheets : List Sheet) : List RankedSheet :=
+    match sheets {
+        List.empty => List.empty,
+        List.cons head tail =>
+            List.cons { origin := Origin.origin_author, parsed := parse_sheet_selectors head }
+                (author_ranked tail),
+    }
+
+/// The user-agent sheet, ranked as such.
+///
+/// Re-parsed per frame rather than cached: it is seventeen rules, and a cache in a pure stage
+/// would be the first mutable cell in this mote. `bench/src/style_bench.mo`'s linear-in-rules
+/// shape says this costs seventeen selector parses, which is below the resolution of any
+/// measurement that matters here.
+def ua_ranked : RankedSheet :=
+    { origin := Origin.origin_user_agent, parsed := parse_sheet_selectors ua_sheet }
+
+/// The cascade proper, over already-ranked sheets.
+def style_ranked (ranked : List RankedSheet) (doc : Document) : StyledTree :=
     // `doc` is read ONCE here, into a `Shared` handle: the hand-written spelling that reads
     // `Document.nodes doc` for the count and again for the walk is rejected ("`doc` is used
     // 2 times but is affine"). The handle is `Copy` unconditionally, so the walk may carry
@@ -210,7 +255,7 @@ pub def style_cascade (sheets : List Sheet) (doc : Document) : StyledTree :=
     // `parse_selector` (`bench/src/style_bench.mo`). `parse_sheet_selectors` returns the
     // sheet with each selector parsed exactly once, and `matched_declarations_parsed`
     // walks that. Same answers: `matching.mo`'s own suite diffs the two entry points.
-    let parsed : Shared (List (List ParsedItem)) := Shared.of (parse_sheets sheets) in
+    let parsed : Shared (List RankedSheet) := Shared.of ranked in
     // ONE pass over the arena, carrying the tail as it goes. The `List.get`-per-slot
     // spelling (`element_slot arena i` inside a counter) is quadratic: `List.get` walks
     // from the head every time, so a 1000-node frame walked the arena 1000 times and
@@ -227,14 +272,26 @@ pub def style_cascade (sheets : List Sheet) (doc : Document) : StyledTree :=
     // cursor -- the payload -- without extracting an owner from the handle.
     StyledTree.of (Shared.read arena (fn nodes => style_pass arena nodes parsed 0i64))
 
-/// Every sheet's items with their selectors parsed once. One list per sheet, so the
-/// cascade's per-sheet `Origin` and the cross-sheet ordering stay visible to `gather`.
-#[terminating]
-def parse_sheets (sheets : List Sheet) : List (List ParsedItem) :=
-    match sheets {
-        List.empty => List.empty,
-        List.cons head tail => List.cons (parse_sheet_selectors head) (parse_sheets tail),
-    }
+/// One sheet with its selectors parsed once, and the origin its declarations rank at.
+///
+/// A struct rather than a `Pair`, and carrying the ORIGIN rather than assuming author: the
+/// cascade's second key is origin (`cascade.mo`'s `origin_rank`), so a UA sheet ranked as an
+/// author one would beat an author's own rule on source order. That is the whole reason the
+/// user-agent sheet is passed as a ranked sheet instead of prepended to the author's list.
+pub struct RankedSheet {
+    origin : Origin,
+    parsed : List ParsedItem,
+}
+
+pub instance Copy RankedSheet {
+    def copy (r : RankedSheet) : Pair RankedSheet RankedSheet := Pair.pair r r
+}
+
+/// The origin this sheet's declarations rank at.
+pub def RankedSheet.origin (r : RankedSheet) : Origin := r.origin
+
+/// The sheet's items, with every selector parsed once.
+pub def RankedSheet.parsed (r : RankedSheet) : List ParsedItem := r.parsed
 
 /// One styled node per arena slot, in arena order.
 ///
@@ -257,7 +314,7 @@ def parse_sheets (sheets : List Sheet) : List (List ParsedItem) :=
 /// and `arena` is a `Copy` handle, so neither binder is used twice.
 #[terminating]
 def style_pass (arena : Shared (List Node)) (rest : List Node)
-    (parsed : Shared (List (List ParsedItem))) (i : I64) : List StyledNode :=
+    (parsed : Shared (List RankedSheet)) (i : I64) : List StyledNode :=
     match rest {
         List.empty => List.empty,
         List.cons head tail =>
@@ -278,7 +335,7 @@ def style_pass (arena : Shared (List Node)) (rest : List Node)
 /// parsed sheets and the slot, which is exactly what S3.1's "per element, each element
 /// independent" claim needs to be true rather than aspirational. Nothing about it
 /// changes when it runs on a fiber -- that is the point of P6.
-pub def style_slot_style (arena : Shared (List Node)) (parsed : Shared (List (List ParsedItem)))
+pub def style_slot_style (arena : Shared (List Node)) (parsed : Shared (List RankedSheet))
     (n : Node) (i : I64) : StyledNode :=
     let info : SlotInfo := slot_info n i in
     // `text` is written here and was NOT until M5: `slot_info` computed it, nothing read it,
@@ -383,7 +440,7 @@ def html_space (b : U8) : Bool :=
 /// selector to match, so it resolves to nothing -- CSS's own answer, except that those
 /// nodes inherit, and inheritance is M3's job in `layout.mo` rather than the cascade's.
 def decls_for (info : SlotInfo) (arena : Shared (List Node))
-    (parsed : Shared (List (List ParsedItem))) : List CssDecl :=
+    (parsed : Shared (List RankedSheet)) : List CssDecl :=
     match info.element {
         Option.none => List.empty,
         Option.some slot => winners_of (collect_all parsed (element_of arena slot)),
@@ -404,19 +461,23 @@ def decls_for (info : SlotInfo) (arena : Shared (List Node))
 /// simply overwritten. (`motes/css`'s `matched_declarations` does the same inside one sheet;
 /// this is the same two-step across a list of them.)
 #[terminating]
-def collect_all (parsed : Shared (List (List ParsedItem))) (element : CssElement) : List Matched :=
+def collect_all (parsed : Shared (List RankedSheet)) (element : CssElement) : List Matched :=
     number_from 0i64 (gather parsed element)
 
 /// Every sheet's matches, concatenated in input order.
 #[terminating]
-def gather (parsed : Shared (List (List ParsedItem))) (element : CssElement) : List Matched :=
+def gather (parsed : Shared (List RankedSheet)) (element : CssElement) : List Matched :=
     Shared.read parsed (fn sheets =>
         match sheets {
             List.empty => List.empty,
             List.cons s rest =>
-                append_matched (matched_declarations_parsed s element Origin.origin_author)
+                append_matched (ranked_matches s element)
                     (gather (Shared.of rest) element),
         })
+
+/// One ranked sheet's matches: its declarations, ranked at ITS origin.
+def ranked_matches (r : RankedSheet) (element : CssElement) : List Matched :=
+    matched_declarations_parsed r.parsed element r.origin
 
 /// `ms` with order indices assigned from `from`, in list order.
 #[terminating]
@@ -668,8 +729,8 @@ pub struct StylePlan {
     /// The arena, as the matcher wants it (`element_of` walks ancestors and siblings in it).
     /// A handle, because a `List Node` is affine and the matcher may not own one.
     handle : Shared (List Node),
-    /// Every sheet's selectors, parsed once.
-    parsed : Shared (List (List ParsedItem)),
+    /// Every sheet's selectors, parsed once, with the origin each ranks at.
+    parsed : Shared (List RankedSheet),
 }
 
 pub instance Copy StylePlan {
@@ -817,7 +878,7 @@ def build_parallel_style (sheets : List Sheet) (doc : Document) (workers : I64)
             { nodes, .. } =>
                 { arena := Array.from_list nodes,
                     handle := Shared.of nodes,
-                    parsed := Shared.of (parse_sheets sheets) },
+                    parsed := Shared.of (author_ranked sheets) },
         };
     let total : I64 := Array.length plan.arena;
     let batches : List StyleBatch := style_batches_of total workers;

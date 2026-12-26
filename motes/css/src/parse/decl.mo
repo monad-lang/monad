@@ -126,13 +126,21 @@ pub def after_value_nonempty
 
 /// After the `!`: `important` must follow (trivia allowed), else a syntax error at the word
 /// actually found.
+///
+/// TRIVIA IS SKIPPED AGAIN AFTER the word, and that is a fix rather than tidiness: `display:
+/// none !important }` -- the last declaration of a block, written with a space before the `}`
+/// and no `;` -- left the cursor on that space, and `finish_declaration`'s `ends_declaration`
+/// test only accepts `;`, `}` or end-of-input, so the whole sheet failed to parse with
+/// "expected ';' after the declaration" at the offset of the space. The no-space spelling
+/// worked, which is why the corpus (whose every `!important` is followed directly by `}` or
+/// `;`) never showed it.
 pub def important_after_bang
     (prop : String) (value : List Component) (after_bang : Cursor)
     : Result CssError (Pair CssDecl Cursor) :=
     let at : Cursor := skip_trivia after_bang in
     let word : String := Cursor.text at 9i64 in
     if String.beq (String.to_lowercase word) "important"
-    then finish_declaration prop value Bool.true (Cursor.advance at 9i64)
+    then finish_declaration prop value Bool.true (skip_trivia (Cursor.advance at 9i64))
     else Result.err (CssError.err_syntax "expected 'important' after '!'" (Cursor.offset at))
 
 /// Build the declaration and consume its `;`, if there is one.

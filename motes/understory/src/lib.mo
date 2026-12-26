@@ -46,11 +46,20 @@ pub use lib::style {
     StyledNode.text, StyledNode.is_blank_run, styled_from_node,
     StyledTree, StyledTree.of, StyledTree.nodes, StyledTree.node_count, StyledTree.roots,
     roots_of,
-    style_reference, style_cascade,
+    style_reference, style_cascade, style_document,
     style_slot_style, style_parallel,
     StyleBatch, StyleBatch.first, StyleBatch.count, StylePlan, style_batches_of,
     style_batch_nodes,
+    RankedSheet, RankedSheet.origin, RankedSheet.parsed,
 }
+
+/// The user-agent stylesheet: what a browser gives a page no author styled.
+///
+/// Its rules rank at `Origin.origin_user_agent`, which is what makes an author's
+/// `span { display: block }` beat the UA sheet's `span { display: inline }` and an author's
+/// silence leave the UA rule in place. `style_document` is the entry point that composes it;
+/// `ua_sheet` is here so an embedder can inspect or reuse it.
+pub use lib::ua_sheet {ua_sheet, ua_sheets}
 
 /// The computed-value layer: declarations resolved to the numbers a solver reads.
 pub use lib::computed {
