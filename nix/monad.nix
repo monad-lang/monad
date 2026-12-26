@@ -269,6 +269,11 @@
                 "init"
                 "std"
                 "sys"
+                # `syntax` owns the Monad lexical grammar (tokenizer, tokens,
+                # keywords, operator characters). `lang` imports from it and
+                # `fmt` consumes its tokens, so it is a compiler input like
+                # `lang` itself.
+                "syntax"
                 "lang"
                 "codegen"
                 "cli"
