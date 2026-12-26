@@ -61,6 +61,19 @@ pub use lib::style {
 /// `ua_sheet` is here so an embedder can inspect or reuse it.
 pub use lib::ua_sheet {ua_sheet, ua_sheets}
 
+/// Custom properties and `var()`: the palette layer a real sheet is written in.
+///
+/// `style.mo` walks each node's ancestor chain for `--name` bindings and substitutes every `var()`
+/// before the declarations reach the computed layer, so `:root { --bg: #0d1117 }` plus `background:
+/// var(--bg)` yields a real colour instead of `color_none`. The pieces are here for a caller that
+/// wants the substitution without a document (`sheet_bindings` + `substitute`) and for the tests.
+pub use lib::custom_props {
+    Binding, Binding.of, is_custom_name, bindings_of, lookup, has_custom, has_custom_list,
+    any_custom, any_var_use, value_has_var, component_has_var,
+    substitute, substitute_value, substitute_component, resolve_var, fallback_of,
+    sheet_bindings,
+}
+
 /// The computed-value layer: declarations resolved to the numbers a solver reads.
 pub use lib::computed {
     CssLength, CssLength.is_auto, CssLength.px_or, CssLength.of_component,

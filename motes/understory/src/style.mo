@@ -57,6 +57,7 @@ use css::lib {CssDecl.prop, Rule.decls, Sheet.items}
 use css::lib {Matched, Matched.decl, Matched.lt, Matched.of, Matched.order, Matched.specificity}
 use css::lib {append_matched, cascade, matched_declarations_parsed, parse_sheet_selectors}
 use lib::ua_sheet {ua_sheet}
+use lib::custom_props {Binding, any_custom, any_var_use, bindings_of, has_custom_list, substitute_shared}
 use lib::types {
     Attr, Document, Document.nodes, Node, NodeKey, NodeKey.index, Node.node_is_element,
 }
@@ -243,6 +244,29 @@ def ua_ranked : RankedSheet :=
 
 /// The cascade proper, over already-ranked sheets.
 def style_ranked (ranked : List RankedSheet) (doc : Document) : StyledTree :=
+    style_with_flags (Shared.of ranked) doc
+
+/// Whether ANY ranked sheet declares a custom property.
+///
+/// One walk of the sheets per cascade, so a document whose sheets never mention `--x` pays nothing
+/// for `var()` support beyond this: the per-node ancestor walk is skipped entirely, and that walk
+/// would otherwise be an EXTRA cascade pass per ancestor on every node.
+#[terminating]
+def any_custom_in (ranked : List RankedSheet) : Bool :=
+    match ranked {
+        List.empty => Bool.false,
+        List.cons r rest =>
+            if any_custom r.parsed then Bool.true else any_custom_in rest,
+    }
+
+/// `style_ranked`'s body, over the ranked sheets behind a handle.
+///
+/// The handle is what makes "any custom property?" (a walk of the sheets) and "the parsed sheets"
+/// (the walk of the arena) cost ONE owning read between them: `List RankedSheet` is affine, so
+/// testing the flag and then handing the list on is two uses of one binder -- the restructure
+/// `style.mo`'s header records for `Document`. Both the flag and the handle are `Copy`.
+def style_with_flags (ranked : Shared (List RankedSheet)) (doc : Document) : StyledTree :=
+    let customs : Bool := Shared.read ranked (fn sheets => any_custom_in sheets) in
     // `doc` is read ONCE here, into a `Shared` handle: the hand-written spelling that reads
     // `Document.nodes doc` for the count and again for the walk is rejected ("`doc` is used
     // 2 times but is affine"). The handle is `Copy` unconditionally, so the walk may carry
@@ -255,7 +279,7 @@ def style_ranked (ranked : List RankedSheet) (doc : Document) : StyledTree :=
     // `parse_selector` (`bench/src/style_bench.mo`). `parse_sheet_selectors` returns the
     // sheet with each selector parsed exactly once, and `matched_declarations_parsed`
     // walks that. Same answers: `matching.mo`'s own suite diffs the two entry points.
-    let parsed : Shared (List RankedSheet) := Shared.of ranked in
+    let parsed : Shared (List RankedSheet) := ranked in
     // ONE pass over the arena, carrying the tail as it goes. The `List.get`-per-slot
     // spelling (`element_slot arena i` inside a counter) is quadratic: `List.get` walks
     // from the head every time, so a 1000-node frame walked the arena 1000 times and
@@ -270,7 +294,7 @@ def style_ranked (ranked : List RankedSheet) (doc : Document) : StyledTree :=
     // because the ancestor and sibling lookups index it absolutely (`style_pass`'s doc
     // comment records the cycle that spelling caused). `Shared.read` hands the walk its
     // cursor -- the payload -- without extracting an owner from the handle.
-    StyledTree.of (Shared.read arena (fn nodes => style_pass arena nodes parsed 0i64))
+    StyledTree.of (Shared.read arena (fn nodes => style_pass arena nodes parsed customs 0i64))
 
 /// One sheet with its selectors parsed once, and the origin its declarations rank at.
 ///
@@ -314,12 +338,12 @@ pub def RankedSheet.parsed (r : RankedSheet) : List ParsedItem := r.parsed
 /// and `arena` is a `Copy` handle, so neither binder is used twice.
 #[terminating]
 def style_pass (arena : Shared (List Node)) (rest : List Node)
-    (parsed : Shared (List RankedSheet)) (i : I64) : List StyledNode :=
+    (parsed : Shared (List RankedSheet)) (customs : Bool) (i : I64) : List StyledNode :=
     match rest {
         List.empty => List.empty,
         List.cons head tail =>
-            List.cons (style_slot_style arena parsed head i)
-                (style_pass arena tail parsed (I64.add i 1i64)),
+            List.cons (style_slot_style arena parsed customs head i)
+                (style_pass arena tail parsed customs (I64.add i 1i64)),
     }
 
 /// One node's styled node: its index, its declarations, and its place in the tree.
@@ -336,7 +360,7 @@ def style_pass (arena : Shared (List Node)) (rest : List Node)
 /// independent" claim needs to be true rather than aspirational. Nothing about it
 /// changes when it runs on a fiber -- that is the point of P6.
 pub def style_slot_style (arena : Shared (List Node)) (parsed : Shared (List RankedSheet))
-    (n : Node) (i : I64) : StyledNode :=
+    (customs : Bool) (n : Node) (i : I64) : StyledNode :=
     let info : SlotInfo := slot_info n i in
     // `text` is written here and was NOT until M5: `slot_info` computed it, nothing read it,
     // and every text run reached layout with `text := Option.none` -- so a document laid out
@@ -344,7 +368,7 @@ pub def style_slot_style (arena : Shared (List Node)) (parsed : Shared (List Ran
     // field, and the styled tree is where it belongs: it is a fact about the node, not a
     // declaration the cascade resolved.
     { index := i,
-        decls := decls_for info arena parsed,
+        decls := decls_for info arena parsed customs,
         children := info.children,
         parent := info.parent,
         text := info.text }
@@ -439,12 +463,102 @@ def html_space (b : U8) : Bool :=
 /// A node with no element view (a text run, or the document root) has no tag for a
 /// selector to match, so it resolves to nothing -- CSS's own answer, except that those
 /// nodes inherit, and inheritance is M3's job in `layout.mo` rather than the cascade's.
+///
+/// ## `var()` is substituted HERE, because only the tree knows the chain
+///
+/// A custom property inherits, so `var(--bg)` on a paragraph is answered by whichever ancestor
+/// declared `--bg` (in practice `:root`). `computed.mo`'s `apply_decl` sees one declaration block
+/// and no ancestors, so the substitution has to happen where the parent links are -- this def,
+/// which already has the arena. `custom_props.mo` owns the substitution itself; this def only
+/// collects the chain: every ancestor's block, OLDEST first, then the element's own, so that
+/// `lookup`'s "search to the end" answers the NEAREST declaration and no second precedence rule is
+/// invented here.
+///
+/// The chain costs one extra cascade pass per ANCESTOR, which is why the common case -- no custom
+/// property anywhere -- is tested first and skips it entirely. A sheet that never mentions `--x`
+/// therefore pays exactly what it paid before this landed.
 def decls_for (info : SlotInfo) (arena : Shared (List Node))
-    (parsed : Shared (List RankedSheet)) : List CssDecl :=
-    match info.element {
+    (parsed : Shared (List RankedSheet)) (customs : Bool) : List CssDecl :=
+    // The `customs` flag is a whole-document answer computed once: when no sheet declares a custom
+    // property, no node's chain can hold one, so the ancestor walk is skipped for every node.
+    if Bool.not customs
+    then
+        match info.element {
+            Option.none => List.empty,
+            Option.some slot => winners_of (collect_all parsed (element_of arena slot)),
+        }
+    else
+        match info.element {
+            Option.none => List.empty,
+            Option.some slot => decls_with_custom parsed arena slot,
+        }
+
+/// `decls_for`'s element arm: the block, plus `var()` substitution when the chain has anything to
+/// substitute.
+///
+/// `decls_for`'s element arm: the block, plus `var()` substitution when anything needs it.
+///
+/// A named def rather than an arm body, because `slot` is read THREE times here (the cascade, the
+/// chain, and the substitution) and a `match` binder is affine -- the same trap `computed.mo`'s
+/// `numeric_part` records. A typed `(slot : ArenaSlot)` parameter may be read freely, because
+/// `ArenaSlot` is `Copy`.
+///
+/// Both the block and the chain go behind handles BEFORE either is tested: each is read twice (once
+/// to ask "does this need substituting?", once to substitute) and a list is affine. Two handles
+/// rather than one record because they are different types and `Shared` is `Copy`.
+def decls_with_custom (parsed : Shared (List RankedSheet)) (arena : Shared (List Node))
+    (slot : ArenaSlot) : List CssDecl :=
+    let own : Shared (List CssDecl) :=
+        Shared.of (winners_of (collect_all parsed (element_of arena slot))) in
+    let chain : Shared (List Binding) := Shared.of (custom_chain parsed arena slot) in
+    // Two reasons to run the pass: the chain has a binding to resolve against, or this block has a
+    // `var()` of its own -- which may be a pure FALLBACK (`var(--nope, red)` needs no declaration
+    // anywhere, and skipping it would leave `var(...)` in the value, which nothing downstream reads).
+    if Bool.or (Shared.read chain (fn bs => has_custom_list bs))
+        (Shared.read own (fn ds => any_var_use ds))
+    then substitute_shared own chain
+    else Shared.read own (fn ds => ds)
+
+/// Every custom property on `slot`'s ancestor chain followed by its own: OLDEST first.
+///
+/// Built in two parts -- the ancestors (reversed, so the oldest comes first) and then the
+/// element's own -- because `custom_chain_at` already walks up, and appending the own block at the
+/// end is what makes `lookup`'s "last wins" mean "nearest wins".
+def custom_chain (parsed : Shared (List RankedSheet)) (arena : Shared (List Node))
+    (slot : ArenaSlot) : List Binding :=
+    let parents : List Binding := custom_chain_at parsed arena slot.parent in
+    List.append parents (bindings_of (slot_decls parsed arena slot) List.empty)
+
+/// The custom properties of the element at `link` and every ancestor of it, oldest first.
+#[terminating]
+def custom_chain_at (parsed : Shared (List RankedSheet)) (arena : Shared (List Node))
+    (link : Option NodeKey) : List Binding :=
+    match link {
         Option.none => List.empty,
-        Option.some slot => winners_of (collect_all parsed (element_of arena slot)),
+        Option.some k => custom_chain_linked parsed arena (NodeKey.index k),
     }
+
+/// `custom_chain_at` at arena position `p`.
+#[terminating]
+def custom_chain_linked (parsed : Shared (List RankedSheet)) (arena : Shared (List Node))
+    (p : I64) : List Binding :=
+    match element_slot arena p {
+        Option.none => List.empty,
+        Option.some slot => chain_linked parsed arena slot,
+    }
+
+/// `custom_chain_linked`'s element arm, named so `slot` may be read twice (`ArenaSlot` is `Copy`,
+/// a `match` binder is not).
+def chain_linked (parsed : Shared (List RankedSheet)) (arena : Shared (List Node))
+    (slot : ArenaSlot) : List Binding :=
+    let parents : List Binding := custom_chain_at parsed arena slot.parent in
+    List.append parents (bindings_of (slot_decls parsed arena slot) List.empty)
+
+/// Every declaration selecting `slot`, cascaded: the block whose custom properties the chain
+/// carries.
+def slot_decls (parsed : Shared (List RankedSheet)) (arena : Shared (List Node))
+    (slot : ArenaSlot) : List CssDecl :=
+    winners_of (collect_all parsed (element_of arena slot))
 
 /// Every matching declaration across ALL sheets, in source order, with a GLOBAL order index.
 ///
@@ -746,6 +860,8 @@ pub struct StylePlan {
     handle : Shared (List Node),
     /// Every sheet's selectors, parsed once, with the origin each ranks at.
     parsed : Shared (List RankedSheet),
+    /// Whether any sheet declares a custom property (computed once, see `style_ranked`).
+    customs : Bool,
 }
 
 pub instance Copy StylePlan {
@@ -813,7 +929,8 @@ def batch_nodes (plan : StylePlan) (slot : I64) (left : I64) (acc : List StyledN
         match Array.get plan.arena slot {
             Option.none => List.reverse acc,
             Option.some node =>
-                let here : StyledNode := style_slot_style plan.handle plan.parsed node slot in
+                let here : StyledNode :=
+                    style_slot_style plan.handle plan.parsed plan.customs node slot in
                 batch_nodes plan (I64.add slot 1i64) (I64.sub left 1i64) (List.cons here acc),
         }
 
@@ -891,9 +1008,11 @@ def build_parallel_style (sheets : List Sheet) (doc : Document) (workers : I64)
     let plan : StylePlan :=
         match doc {
             { nodes, .. } =>
+                let ranked : Shared (List RankedSheet) := Shared.of (author_ranked sheets) in
                 { arena := Array.from_list nodes,
                     handle := Shared.of nodes,
-                    parsed := Shared.of (author_ranked sheets) },
+                    parsed := ranked,
+                    customs := Shared.read ranked (fn rs => any_custom_in rs) },
         };
     let total : I64 := Array.length plan.arena;
     let batches : List StyleBatch := style_batches_of total workers;
