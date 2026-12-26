@@ -13,6 +13,11 @@
 init
 std
 sys
+# `syntax` owns the Monad lexical grammar (tokenizer, tokens, keywords,
+# operator characters). `lang` imports from it and `fmt` consumes its
+# tokens, so it is compiled INTO the binary. It carries no `[affine]`
+# table, so it joins the closure already at `error` -- at zero.
+syntax
 lang
 codegen
 cli
