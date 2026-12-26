@@ -478,8 +478,9 @@ def drop_space_byte (s : String) : String :=
 /// position, in source order.
 ///
 /// `origin` is the caller's -- `Origin.origin_author` for a sheet it parsed itself. Source order is assigned
-/// AFTER collection (by position in the list), which is why no counter is threaded through the walk: an
-/// at-rule body and the items after it simply concatenate, and the numbering follows the concatenation.
+/// AFTER collection (by position in the list), which is why no counter is threaded through the walk: the items
+/// simply concatenate in document order, and the numbering follows the concatenation. An at-rule occupies its
+/// position and contributes no declarations (`parse_item` says why).
 #[terminating]
 pub def matched_declarations (sheet : Sheet) (element : CssElement) (origin : Origin) : List Matched :=
     matched_declarations_parsed (parse_sheet_selectors sheet) element origin
@@ -518,13 +519,27 @@ def parse_items (items : List Item) : List ParsedItem :=
         List.cons head tail => List.cons (parse_item head) (parse_items tail),
     }
 
-/// One item, parsed. An at-rule keeps its nested body (its own prelude and name are not
-/// read by the cascade) so a `@media` block's rules still match.
+/// One item, parsed.
+///
+/// AN AT-RULE CONTRIBUTES NO MATCHES, and that is a correctness decision rather than an
+/// omission. To know whether an at-rule's body applies, the cascade would have to evaluate its
+/// prelude -- `(max-width: 860px)`, `print`, `supports(...)` -- and it has neither a viewport nor
+/// a medium to test one against. Descending into EVERY body unconditionally, which is what this
+/// did until 2026-12-26, is strictly worse than ignoring at-rules: `acorn.css`'s
+/// `@media print { … display: none }` then hides the site header, sidebar and footer ON SCREEN.
+///
+/// So the body is parsed as EMPTY. The node still occupies its source-order position (which the
+/// cascade's tiebreak reads) and contributes nothing. A future evaluator supplies a prelude test
+/// here and fills the body in -- and `parsed_item_collect` already recurses into whatever body it
+/// is given, so that change is confined to this arm.
+///
+/// The `Item` tree and the printer are untouched, so a sheet's `@media` rules still round-trip:
+/// this is a CASCADE decision, not a parse one.
 def parse_item (item : Item) : ParsedItem :=
     match item {
         Item.item_rule rule =>
             parsed_rule (List.map parse_selector (Rule.selectors rule)) (Rule.decls rule),
-        Item.item_at_rule _ _ body => parsed_at_rule (parse_items body),
+        Item.item_at_rule _ _ _body => parsed_at_rule List.empty,
     }
 
 /// Every match in a parsed item list, in source order.
@@ -566,23 +581,6 @@ def number (i : I64) (ms : List Matched) : List Matched :=
 def renumbered (m : Matched) (i : I64) : Matched :=
     Matched.of (Matched.decl m) (Matched.specificity m) m.origin i
 
-/// Every matching declaration in an item list, in source order, descending into at-rule bodies.
-#[terminating]
-def collect_matches (items : List Item) (origin : Origin) (element : CssElement) : List Matched :=
-    match items {
-        List.empty => List.empty,
-        List.cons head tail =>
-            append_matched (item_collect head origin element) (collect_matches tail origin element),
-    }
-
-/// One item's matches.
-#[terminating]
-def item_collect (item : Item) (origin : Origin) (element : CssElement) : List Matched :=
-    match item {
-        Item.item_rule rule => rule_matches rule origin element,
-        Item.item_at_rule _ _ body => collect_matches body origin element,
-    }
-
 /// `first ++ second`, keeping order.
 #[terminating]
 pub def append_matched (first : List Matched) (second : List Matched) : List Matched :=
@@ -595,6 +593,12 @@ pub def append_matched (first : List Matched) (second : List Matched) : List Mat
 ///
 /// The rule's specificity is the MAXIMUM over its matching selectors, which is what the cascade requires: a
 /// rule `a, #b { … }` that matches through `#b` is ranked by `#b`, not by whichever selector is listed first.
+///
+/// Unused today: `matched_declarations` goes through the PARSED path
+/// (`matched_declarations_parsed`), which needs a rule matched once per element rather than
+/// once per sheet. Kept because it is the readable statement of the max-specificity rule that
+/// `decl_matches`/`best_spec_over` implement, and because a caller holding an unparsed `Rule`
+/// is what the string entry point exists for.
 #[terminating]
 pub def rule_matches (rule : Rule) (origin : Origin) (element : CssElement) : List Matched :=
     match best_selector_specificity (Rule.selectors rule) element {

@@ -517,3 +517,122 @@ def corpus_sheet_agrees (oak : OakSheet) : Bool :=
             let btn : CssElement := CssElement.with_prev (CssElement.of "button") div in
             Bool.and (Shared.read h (fn s => paths_agree s div)) (Shared.read h (fn s => paths_agree s btn))
     }
+
+// ═══ At-rules contribute NOTHING to the cascade ═══
+//
+// `matching.mo`'s `parse_item` records the reasoning: the cascade has neither a viewport nor a
+// medium, so it cannot evaluate a prelude like `(max-width: 860px)` or `print`. Until 2026-12-26
+// it descended into EVERY at-rule body unconditionally, which is not "ignoring media queries" --
+// it is applying all of them at once. `motes/acorn/assets/acorn.css` ends with
+//
+//     @media print { .site-header, .sidebar, .toc { display: none; } }
+//
+// so the engine hid the site's header and sidebar ON SCREEN. These tests are the gate.
+//
+// Each asserts through BOTH entry points (`matched_declarations` and
+// `matched_declarations_parsed`), because they are separate code paths and the bug was live in
+// both. `test_the_parsed_selector_path_agrees_on_the_corpus` above keeps them in step for the
+// corpus; these pin the at-rule arm specifically.
+
+/// How many declarations `sheet_text` contributes to `element`, through the PARSED entry point.
+def parsed_match_count (sheet_text : String) (element : CssElement) : I64 :=
+    match Css.parse sheet_text {
+        Result.err _ => I64.neg 1i64,
+        Result.ok sheet =>
+            List.length (matched_declarations_parsed (parse_sheet_selectors sheet) element Origin.origin_author),
+    }
+
+/// How many declarations `sheet_text` contributes to `element`, through the STRING entry point.
+def string_match_count (sheet_text : String) (element : CssElement) : I64 :=
+    match Css.parse sheet_text {
+        Result.err _ => I64.neg 1i64,
+        Result.ok sheet => List.length (matched_declarations sheet element Origin.origin_author),
+    }
+
+/// Whether `sheet_text` contributes NO declaration to `element`, through both paths.
+def contributes_nothing (sheet_text : String) (element : CssElement) : Bool :=
+    Bool.and
+        (I64.beq (parsed_match_count sheet_text element) 0i64)
+        (I64.beq (string_match_count sheet_text element) 0i64)
+
+/// Whether `sheet_text` contributes AT LEAST ONE declaration to `element`, through both paths.
+def contributes_something (sheet_text : String) (element : CssElement) : Bool :=
+    Bool.and
+        (I64.gt (parsed_match_count sheet_text element) 0i64)
+        (I64.gt (string_match_count sheet_text element) 0i64)
+
+#[test]
+def test_an_at_rule_body_contributes_no_declarations : Bool :=
+    // The shape acorn.css uses, and the exact rule that broke: a `print`-only `display: none`
+    // must not hide anything on screen.
+    let sheet : String := "@media print { .site-header { display: none; } }\n" in
+    let header : CssElement := CssElement.with_attr (CssElement.of "div") "class" "site-header" in
+    contributes_nothing sheet header
+
+#[test]
+def test_a_width_query_body_contributes_no_declarations : Bool :=
+    // The other half of acorn.css's media usage: a narrow-screen branch that used to MERGE with
+    // the wide layout rather than being skipped.
+    let sheet : String := "@media (max-width: 860px) { .book { display: block; } }\n" in
+    contributes_nothing sheet (CssElement.of "div")
+
+#[test]
+def test_a_rule_outside_an_at_rule_still_matches : Bool :=
+    // The control. Skipping at-rule bodies must not silence ordinary rules, or the fix would
+    // "pass" by matching nothing at all.
+    let sheet : String := ".site-header { color: red; }\n@media print { .site-header { color: blue; } }\n" in
+    let header : CssElement := CssElement.with_attr (CssElement.of "div") "class" "site-header" in
+    contributes_something sheet header
+
+#[test]
+def test_an_at_rule_does_not_shadow_the_rule_after_it : Bool :=
+    // Source ORDER is what makes this interesting: the at-rule sits between two ordinary rules,
+    // and neither may be lost or reordered by skipping it.
+    let sheet : String := ".a { color: red; }\n@media print { .a { color: green; } }\n.a { color: blue; }\n" in
+    let a : CssElement := CssElement.with_attr (CssElement.of "div") "class" "a" in
+    let won : String :=
+        match Css.parse sheet {
+            Result.err _ => "PARSE ERROR",
+            Result.ok s =>
+                match cascade_property s a Origin.origin_author "color" {
+                    Option.none => "NONE",
+                    Option.some decl => CssDecl.render RenderOpts.compact decl,
+                },
+        } in
+    // Blue is last among the two ordinary rules, and `green` was inside an at-rule.
+    Bool.and (String.contains won "blue") (Bool.not (String.contains won "green"))
+
+#[test]
+def test_the_corpus_still_cascades_after_skipping_at_rules : Bool :=
+    // The corpus is full of `@media`; skipping their bodies must leave the ordinary rules intact.
+    // Stated over the corpus as a WHOLE rather than per sheet, because each oak_ui sheet targets a
+    // different family of classes (`.oak-root`, `.oak-btn`, ...) and a per-sheet assertion would
+    // be pinning which class a given sheet happens to use rather than the property at stake.
+    let root : CssElement :=
+        CssElement.with_attr (CssElement.of "div") "class" "oak-root oak-btn oak-nav" in
+    I64.gt (corpus_match_total root) 0i64
+
+/// How many declarations the whole corpus contributes to `element`, through the PARSED path.
+///
+/// Folded with an explicit accumulator over the sheet list, which is the shape the termination
+/// checker can see decreasing (the recursive call consumes `rest`, a structural subterm).
+def corpus_match_total (element : CssElement) : I64 :=
+    corpus_total_go oak_ui_sheets element 0i64
+
+#[terminating]
+def corpus_total_go (sheets : List OakSheet) (element : CssElement) (acc : I64) : I64 :=
+    match sheets {
+        List.empty => acc,
+        List.cons oak rest =>
+            corpus_total_go rest element (I64.add acc (parsed_match_count oak.source element)),
+    }
+
+#[test]
+def test_the_two_paths_agree_on_an_element_every_at_rule_would_have_touched : Bool :=
+    // The bug lived in BOTH entry points, so the agreement property is the one that keeps the fix
+    // from regressing into "fixed one path only".
+    let root : CssElement :=
+        CssElement.with_attr (CssElement.of "div") "class" "oak-root oak-btn oak-nav" in
+    List.all (fn (oak : OakSheet) =>
+        I64.beq (parsed_match_count oak.source root) (string_match_count oak.source root))
+        oak_ui_sheets
