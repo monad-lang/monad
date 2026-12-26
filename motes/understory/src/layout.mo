@@ -483,7 +483,7 @@ def box_height_of (env : LayoutEnv) (node : StyledNode) (available : F64) : F64 
             Option.some text =>
                 if StyledNode.is_blank_run text
                 then 0.0
-                else LayoutMetrics.height_at env.metrics (inherited_font_size_at env node),
+                else line_height_at env node,
             Option.none => element_height env node available,
         }
 
@@ -575,7 +575,7 @@ def wrap_nonblank (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (t
     (available : F64) (line_used : F64) (line_tallest : F64) : F64 :=
     let font : F64 := inherited_font_size_at env node in
     let width : F64 := LayoutMetrics.width_of env.metrics text font in
-    let line : F64 := LayoutMetrics.height_at env.metrics font in
+    let line : F64 := line_height_at env node in
     // The space available to the run is what remains on the open line.
     let avail : F64 := f_sub available line_used in
     if Bool.not (f_gt width avail)
@@ -968,7 +968,7 @@ def arrange_text_run (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode)
     else
         let font : F64 := inherited_font_size_at env node in
         let width : F64 := LayoutMetrics.width_of env.metrics text font in
-        let line : F64 := LayoutMetrics.height_at env.metrics font in
+        let line : F64 := line_height_at env node in
         arrange_run_on_line env rest node text x y available depth acc line_used line_tallest
             font width line
 
@@ -1086,7 +1086,7 @@ def own_color (env : LayoutEnv) (node : StyledNode) (inherited : I64) : I64 :=
 def text_run_placed (env : LayoutEnv) (node : StyledNode) (text : String) (x : F64) (y : F64)
     (available : F64) : Placed :=
     let font : F64 := inherited_font_size_at env node in
-    let line : F64 := LayoutMetrics.height_at env.metrics font in
+    let line : F64 := line_height_at env node in
     let run : TextRun := text_run_at x (baseline_of y line font) text font node env in
     { boxes := List.empty, runs := List.cons run List.empty }
 
@@ -1134,6 +1134,47 @@ def inherited_font_size_at (env : LayoutEnv) (node : StyledNode) : F64 :=
 pub def own_font_size (node : StyledNode) (inherited : F64) : F64 :=
     ComputedStyle.font_size
         (ComputedStyle.of_decls_inheriting (StyledNode.decls node) inherited)
+
+/// The height of ONE line of `node`'s text: its declared `line-height`, or the measurer's.
+///
+/// `line-height` INHERITS, exactly as `font-size` does, and for the same reason: a page that says
+/// `body { line-height: 1.65 }` means every line on it, not only the body's own. So this walks
+/// parent links for the nearest declaration -- the `inherited_font_size_at` shape, and it has the
+/// same cost (a node's depth).
+///
+/// The declared value is a FIXED px height once `computed.mo` has resolved it: `line-height: 1.65`
+/// became `1.65 * font_size` at the element that wrote it, which is what CSS's unitless form
+/// means. A percentage would inherit as the parent's USED height rather than as the ratio, and
+/// that difference is why `computed.mo` resolves the multiplier where it is written.
+#[terminating]
+def line_height_at (env : LayoutEnv) (node : StyledNode) : F64 :=
+    match declared_line_height env node {
+        Option.none => LayoutMetrics.height_at env.metrics (inherited_font_size_at env node),
+        Option.some px => px,
+    }
+
+/// `node`'s own or inherited `line-height`, or `none` when nothing on the chain declares one.
+#[terminating]
+def declared_line_height (env : LayoutEnv) (node : StyledNode) : Option F64 :=
+    match declared_line_height_here env node (inherited_font_size_at env node) {
+        Option.some px => Option.some px,
+        Option.none =>
+            match StyledNode.parent node {
+                Option.none => Option.none,
+                Option.some parent_key =>
+                    match node_at env parent_key {
+                        Option.none => Option.none,
+                        Option.some parent => declared_line_height env parent,
+                    },
+            },
+    }
+
+/// `node`'s OWN `line-height`, resolved at its own font size.
+def declared_line_height_here (env : LayoutEnv) (node : StyledNode) (font : F64) : Option F64 :=
+    match ComputedStyle.line_height (ComputedStyle.of_decls_inheriting (StyledNode.decls node) font) {
+        CssLength.length_auto => Option.none,
+        CssLength.length_px px => Option.some px,
+    }
 
 /// Whether `node` is laid out on an inline line.
 def is_inline (env : LayoutEnv) (node : StyledNode) : Bool :=
@@ -1416,7 +1457,7 @@ def run_text (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (text :
     then run_fold env rest y line_tallest open_count pending acc
     else
         let font : F64 := inherited_font_size_at env node in
-        let line : F64 := LayoutMetrics.height_at env.metrics font in
+        let line : F64 := line_height_at env node in
         run_fold env rest y (f_max line_tallest line) (I64.add open_count 1i64)
             (List.cons (node_key_of env node) pending) acc
 

@@ -130,6 +130,11 @@ def copy_nodes (handle : Shared (List StyledNode)) (acc : List StyledNode) : Lis
                 copy_nodes (Shared.of rest) (List.cons n acc),
         })
 
+/// A leaf element under the root at slot `index` with `kids` as its children.
+def child_with (index : I64) (kids : List NodeKey) : StyledNode :=
+    { index := index, decls := List.empty, children := kids,
+        parent := Option.some (NodeKey.of 0i64 0i64) }
+
 /// A leaf element under the root at slot `index`.
 def leaf (index : I64) (decls : List CssDecl) : StyledNode :=
     { index := index, decls := decls, children := List.empty,
@@ -410,6 +415,104 @@ def test_a_border_side_without_a_width_leaves_the_width_alone : Bool :=
             (List.cons (CssDecl.plain "border-top" values) List.empty) in
     let b : Edges := ComputedStyle.border (ComputedStyle.of_decls decls) in
     F64.beq b.top 1.0
+
+// ═══ 3c. Computed values: `line-height` and `max-width` ═══
+//
+// §12 group B's third item, the two of its four properties the engine can actually USE:
+// `line-height` changes every measurement on a page (`body { line-height: 1.65 }` alone makes a
+// book page a book page) and `max-width` is what bounds a column. `font-weight` and `text-align`
+// are deliberately NOT here -- see the note at the end of this section.
+
+/// The resolved `line-height` of a declaration list, or `-1` when it is `auto`.
+def line_height_of (decls : List CssDecl) : F64 :=
+    CssLength.px_or (ComputedStyle.line_height (ComputedStyle.of_decls decls)) (-1.0)
+
+#[test]
+def test_a_unitless_line_height_multiplies_the_font_size : Bool :=
+    // CSS's unitless form, and the one every real sheet writes: `line-height: 1.65` at the
+    // default 16 px is 26.4 px. A naive reading through `CssLength.of_component` would call it
+    // 1.65 PX, which is why `computed.mo`'s `line_height_css` resolves the multiplier itself.
+    F64.beq (line_height_of (one "line-height" (List.cons "1.65" List.empty))) 26.4
+
+#[test]
+def test_line_height_normal_is_auto : Bool :=
+    // `normal` leaves the height to the measurer -- collapsing it to a number here would bake
+    // one measurer's answer into the cascade.
+    CssLength.is_auto (ComputedStyle.line_height (ComputedStyle.of_decls (shorthand "line-height" (List.cons (Component.ident "normal") List.empty))))
+
+#[test]
+def test_a_px_line_height_is_its_value : Bool :=
+    F64.beq (line_height_of (one "line-height" (List.cons "20px" List.empty))) 20.0
+
+#[test]
+def test_an_em_line_height_is_relative_to_the_font_size : Bool :=
+    let decls : List CssDecl :=
+        List.append (one "font-size" (List.cons "20px" List.empty))
+            (one "line-height" (List.cons "1.5em" List.empty)) in
+    F64.beq (line_height_of decls) 30.0
+
+#[test]
+def test_a_declared_line_height_sets_the_line_box : Bool :=
+    // The layout half: one 16 px line becomes 32 px tall, so the `p` is 32 px rather than 16.
+    let kids : List StyledNode := List.cons (run 1i64 "abc") List.empty in
+    let root : List CssDecl := one "line-height" (List.cons "32px" List.empty) in
+    let boxes : List Box := layout_block (tree_with kids root) vp in
+    let r : Rect := rect_at boxes 0i64 in
+    F64.beq r.height 32.0
+
+#[test]
+def test_line_height_inherits_to_a_grandchild : Bool :=
+    // `body { line-height: 2 }` means the paragraph's lines too, not only the body's own. The
+    // grandchild declares nothing, so its height comes from the chain.
+    let kids : List StyledNode :=
+        List.cons (child_with 1i64 (List.cons (NodeKey.of 0i64 2i64) List.empty))
+            (List.cons (run 2i64 "abc") List.empty) in
+    let root : List CssDecl := one "line-height" (List.cons "2" List.empty) in
+    let boxes : List Box := layout_block (tree_with kids root) vp in
+    let r : Rect := rect_at boxes 1i64 in
+    F64.beq r.height 32.0
+
+#[test]
+def test_max_width_caps_an_auto_width : Bool :=
+    // The docgen layout in one declaration: a block that would fill a 200 px viewport is held to
+    // 120. `max-width` becomes the width when the width is `auto` (`computed.mo`'s
+    // `capped_width`), so the solver needs no second field.
+    let root : List CssDecl := one "max-width" (List.cons "120px" List.empty) in
+    let boxes : List Box := layout_block (tree_with List.empty root) vp in
+    let r : Rect := rect_at boxes 0i64 in
+    F64.beq r.width 120.0
+
+#[test]
+def test_max_width_does_not_widen_a_narrower_width : Bool :=
+    // A cap is an upper bound, not a target.
+    let decls : List CssDecl :=
+        List.append (one "width" (List.cons "50px" List.empty))
+            (one "max-width" (List.cons "120px" List.empty)) in
+    F64.beq (CssLength.px_or (ComputedStyle.width (ComputedStyle.of_decls decls)) 0.0) 50.0
+
+#[test]
+def test_max_width_lowers_a_wider_declared_width : Bool :=
+    let decls : List CssDecl :=
+        List.append (one "width" (List.cons "300px" List.empty))
+            (one "max-width" (List.cons "120px" List.empty)) in
+    F64.beq (CssLength.px_or (ComputedStyle.width (ComputedStyle.of_decls decls)) 0.0) 120.0
+
+#[test]
+def test_max_width_auto_leaves_the_width_alone : Bool :=
+    let decls : List CssDecl :=
+        List.append (one "width" (List.cons "300px" List.empty))
+            (shorthand "max-width" (List.cons (Component.ident "auto") List.empty)) in
+    F64.beq (CssLength.px_or (ComputedStyle.width (ComputedStyle.of_decls decls)) 0.0) 300.0
+
+// WHAT IS *NOT* HERE, and why: `font-weight` and `text-align`.
+//
+// Both are in §12's group B list, and neither can be honoured by this engine today. `font-weight`
+// needs the measurer to know about faces (`LayoutMetrics` has two closures, advance and
+// line-height, and no face parameter), and the v1 measurer is one fixed-advance monospace -- so a
+// declared weight could only be stored and ignored, which is exactly the "looks implemented"
+// failure the UA sheet's note refuses. `text-align` needs PAINT to know a run's leftover line
+// width, and `Placed` carries positions, not line boxes. Both are recorded as open rather than
+// half-wired: the field would change the computed style with no pixel to show for it.
 
 // ═══ 4. Block flow: the box a block gets ═══
 

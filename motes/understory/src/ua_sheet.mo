@@ -56,6 +56,43 @@ def em (n : String) : List CssDecl :=
         (CssDecl.plain "font-size" (List.cons (Component.number (String.concat n "em")) List.empty))
         List.empty
 
+/// `line-height: <n>` -- a unitless multiplier, which is CSS's own form and the one that
+/// inherits as a RATIO rather than as a fixed height.
+def line_height (n : String) : List CssDecl :=
+    List.cons
+        (CssDecl.plain "line-height" (List.cons (Component.number n) List.empty))
+        List.empty
+
+/// A heading's two declarations: its `em` scale and its `line-height` ratio.
+def heading (scale : F64) (ratio : F64) : List CssDecl :=
+    List.append (em (f64_text scale)) (line_height (f64_text ratio))
+
+/// A `F64` as decimal text, with no trailing zero: `2.0` is `"2"`, `1.5` is `"1.5"`, `1.17` is
+/// `"1.17"`.
+///
+/// Written rather than formatted: the values are the UA sheet's own few constants (2, 1.5, 1.17,
+/// 1.2, 1.25, 1.3, 1.35, 1.4, 1.0, 0.83, 0.67) and all are exact at two decimal places, so
+/// multiplying by 100 and dividing integers reproduces them exactly. `std::fmt`'s `show` would
+/// work too but a UA sheet has no business depending on the formatter for six constants.
+///
+/// The two-digit case is `frac >= 10`; the one-digit case needs `frac` a multiple of ten, and
+/// `1.50` (which `String.concat` of `1` + `.` + `50` would produce) is not what a stylesheet
+/// means by 1.5 -- a UA rule that wrote `1.50em` would round-trip differently from a hand-written
+/// `1.5em`.
+pub def f64_text (v : F64) : String :=
+    let hundredths : I64 := F64.to_i64 (v * 100.0) in
+    let whole : I64 := I64.div hundredths 100i64 in
+    let frac : I64 := I64.sub hundredths (I64.mul whole 100i64) in
+    if I64.beq frac 0i64 then I64.to_string whole
+    else if I64.lt frac 10i64
+    then String.concat (I64.to_string whole)
+        (String.concat ".0" (I64.to_string frac))
+    else if I64.beq (I64.mul (I64.div frac 10i64) 10i64) frac
+    then String.concat (I64.to_string whole)
+        (String.concat "." (I64.to_string (I64.div frac 10i64)))
+    else String.concat (I64.to_string whole)
+        (String.concat "." (I64.to_string frac))
+
 /// `margin: a b` (vertical, then horizontal).
 def margins (vertical : String) (horizontal : String) : List CssDecl :=
     List.cons
@@ -127,11 +164,12 @@ def metadata_selectors : List String :=
 /// than as a ranking.
 ///
 /// The margins are the ones a browser actually applies, restricted to the properties
-/// `computed.mo` resolves in v1 (`margin`, `font-size`): HTML's default `body` margin, the `1em`
-/// vertical rhythm between paragraphs and lists, and the heading scale. `line-height`,
-/// `font-weight`, `text-align` and the list markers are NOT here because the engine has no
-/// field for them yet (§12 group B's third item); adding a declaration no stage reads would
-/// make the sheet look more complete than the engine is.
+/// `computed.mo` resolves AND a stage consumes (`margin`, `font-size`, `line-height`): HTML's
+/// default `body` margin, the `1em` vertical rhythm between paragraphs and lists, and the heading
+/// scale. `font-weight`, `text-align` and the list markers are NOT here: `font-weight` needs a
+/// measurer that knows about faces and `text-align` needs paint to know a line's leftover width
+/// (§12 group B's third item), and a declaration no stage reads would make the sheet look more
+/// complete than the engine is.
 def items : List Item :=
     [rule_of metadata_selectors (display "none"),
         rule_of inline_selectors (display "inline"),
@@ -139,12 +177,14 @@ def items : List Item :=
         rule_of heading_selectors (display "block"),
         rule "body" (margins "8px" "8px"),
         rule "p" (margins "1em" "0"),
-        rule "h1" (em "2"),
-        rule "h2" (em "1.5"),
-        rule "h3" (em "1.17"),
-        rule "h4" (em "1"),
-        rule "h5" (em "0.83"),
-        rule "h6" (em "0.67"),
+        // The headings get their scale AND the tighter line box HTML gives them: a 32 px heading
+        // on a 26.4 px body line-height would sit in a 2-line-tall box otherwise.
+        rule "h1" (heading 2.0 1.2),
+        rule "h2" (heading 1.5 1.25),
+        rule "h3" (heading 1.17 1.3),
+        rule "h4" (heading 1.0 1.35),
+        rule "h5" (heading 0.83 1.4),
+        rule "h6" (heading 0.67 1.4),
         rule "ul" (margins "1em" "0"),
         rule "ol" (margins "1em" "0"),
         rule "pre" (margins "1em" "0"),

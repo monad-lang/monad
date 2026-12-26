@@ -28,11 +28,11 @@ use lib::types {
     Box, Box.rect, Command, Document, Document.of_roots, EngineFrame, Node, NodeKey, NodeKey.of,
     TextRun, Viewport,
 }
-use lib::computed {ComputedStyle}
+use lib::computed {ComputedStyle, CssLength}
 use lib::style {
     StyledNode, StyledNode.decls, StyledTree, StyledTree.nodes, style_cascade, style_document,
 }
-use lib::ua_sheet {ua_sheet, ua_sheets}
+use lib::ua_sheet {f64_text, ua_sheet, ua_sheets}
 use lib::stage {Stage, Stage.style, frame_real}
 use lib::layout {layout_block}
 use lib::markup {Markup.parse}
@@ -299,6 +299,41 @@ def rule_selectors (sels : List String) (acc : List String) : List String :=
         List.empty => acc,
         List.cons s rest => rule_selectors rest (List.cons s acc),
     }
+
+// ═══ 3b. The UA sheet's line-height, and the helper that writes it ═══
+
+#[test]
+def test_an_h1_line_box_is_tighter_than_its_font_size_would_suggest : Bool :=
+    // HTML's UA sheet gives the headings their own line-height ratio (1.2 for `h1`), and without
+    // it a 32 px `h1` would sit in a line box of the measurer's 2.0 ratio (`LayoutMetrics.default`
+    // is 16 px per line at 16 px, i.e. 32 px at a 32 px font) -- whereas the UA sheet asks for
+    // 1.2 * 32 = 38.4 px per line. The page below wraps to two lines at 400 px, so the box is 76.8
+    // and the ONE-LINE value is the thing asserted here: 38.4, not 32.
+    //
+    // A separate test pins line-height arithmetic at the value level
+    // (`layout_tests.mo`'s `test_a_unitless_line_height_multiplies_the_font_size`); this one is
+    // the page-level statement that the UA sheet's heading ratio reached the solver.
+    // The expected value is built with the SAME arithmetic the engine does (1.2 * 32 per line,
+    // two lines) rather than written as a decimal literal: `F64.beq` is exact (`types.mo`'s
+    // header), and `76.8` and `2.0 * 1.2 * 32.0` need not be the same double.
+    let per_line : F64 := 1.2 * 32.0 in
+    F64.beq (box_height_for "<html><body><h1>Hi</h1></body></html>" "" 2i64) (2.0 * per_line)
+
+#[test]
+def test_f64_text_writes_no_trailing_zero : Bool :=
+    // `1.5` must print `"1.5"`, not `"1.50"`: a UA rule that wrote `1.50em` is a different source
+    // spelling, and the sheet's own printer would then disagree with the hand-written corpus.
+    Bool.and
+        (String.beq (f64_text 1.5) "1.5")
+        (Bool.and (String.beq (f64_text 2.0) "2")
+            (Bool.and (String.beq (f64_text 1.17) "1.17") (String.beq (f64_text 0.83) "0.83")))
+
+#[test]
+def test_f64_text_keeps_a_leading_zero_fraction_digit : Bool :=
+    // `1.05` needs BOTH fraction digits, and the one-digit branch must not turn it into `1.5`.
+    Bool.and
+        (String.beq (f64_text 1.05) "1.05")
+        (Bool.and (String.beq (f64_text 1.4) "1.4") (String.beq (f64_text 0.5) "0.5"))
 
 // ═══ 4. The author-only entry point is unchanged ═══
 

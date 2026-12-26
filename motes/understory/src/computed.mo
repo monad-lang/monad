@@ -138,6 +138,18 @@ pub struct ComputedStyle {
     padding : Edges,
     border : Edges,
     font_size : F64,
+    /// The line box height, or `auto` for the measurer's own (`line-height`).
+    ///
+    /// A `CssLength` rather than an `F64`, because `line-height: normal` and `line-height: 1.65`
+    /// are different questions: `normal` means "whatever the font's own metrics say" (the
+    /// measurer answers it), while a number or a length is a FIXED height the author chose.
+    /// Collapsing `auto` to a number here would bake one measurer's answer into the cascade.
+    ///
+    /// `line-height: 1.65` -- a bare number -- is CSS's unitless form and means 1.65 times the
+    /// element's own font size. `unit_length` treats a bare number as px for the BOX properties,
+    /// which is right there (`padding: 0`) and wrong here, so `line_height_of_decls` resolves the
+    /// unitless form itself before this field ever sees it (see `line_height_css`).
+    line_height : CssLength,
     overflow : CssOverflow,
     /// The background colour, packed RGB (`0xRRGGBB`), or `color_none`.
     background : I64,
@@ -228,6 +240,7 @@ pub def ComputedStyle.initial : ComputedStyle :=
         padding := Edges.zero,
         border := Edges.zero,
         font_size := default_font_size,
+        line_height := CssLength.length_auto,
         overflow := CssOverflow.overflow_visible,
         background := color_none,
         color := color_none }
@@ -535,6 +548,7 @@ pub def ComputedStyle.with_font_size (size : F64) : ComputedStyle :=
         padding := Edges.zero,
         border := Edges.zero,
         font_size := size,
+        line_height := CssLength.length_auto,
         overflow := CssOverflow.overflow_visible,
         background := color_none,
         color := color_none }
@@ -625,6 +639,13 @@ pub def apply_decl (d : CssDecl) (font_size : F64) (acc : ComputedStyle) : Compu
         // Already folded in by `font_size_of`; keeping the field in step matters for a caller that
         // inspects the style rather than laying it out.
         { acc with font_size := font_size }
+    else if String.beq prop "line-height" then
+        { acc with line_height := line_height_css (first_value values) font_size }
+    // `max-width`: a declared WIDTH acts as a CAP rather than a replacement. `CssLength` carries a
+    // cap as its own `px` value, so a cap that is tighter than the width replaces it and a looser
+    // one leaves it -- which is the whole of `max-width`'s meaning for a solver that has no
+    // shrink-to-fit.
+    else if String.beq prop "max-width" then max_width_decl (first_value values) font_size acc
     // A LONGHAND: one edge of one box property. `auto` for a margin is real CSS (auto-margin
     // centring) that v1 does not implement, and `slot_px` collapses it to the edge's existing
     // value rather than to zero -- so `margin: 0 8px; margin-left: auto` keeps 8 and does not
@@ -651,6 +672,49 @@ pub def apply_decl (d : CssDecl) (font_size : F64) (acc : ComputedStyle) : Compu
     else if String.beq prop "border-bottom" then { acc with border := edges_with acc.border BOTTOM (slot_px_value (leading_lengths values) font_size acc.border.bottom) }
     else if String.beq prop "border-left" then { acc with border := edges_with acc.border LEFT (slot_px_value (leading_lengths values) font_size acc.border.left) }
     else acc
+
+/// A `line-height` value as the computed field.
+///
+/// `normal` (and anything unreadable) is `length_auto`: the measurer decides. A bare NUMBER is
+/// CSS's unitless form and multiplies the element's own font size -- `line-height: 1.65` at 16 px
+/// is 26.4 px -- which is why this cannot go through `CssLength.of_component`, whose bare-number
+/// rule is "px" (right for `padding: 0`, wrong here). A length with a unit (`1.65em`, `20px`)
+/// resolves normally.
+pub def line_height_css (c : Component) (font_size : F64) : CssLength :=
+    let unit : String := unit_part c in
+    match numeric_part c {
+        Option.none => CssLength.length_auto,
+        Option.some text =>
+            match Parse.f64 text {
+                Option.none => CssLength.length_auto,
+                Option.some value =>
+                    // Empty unit is the unitless multiplier form. `em` also means "times the font
+                    // size", so the two share a branch -- `unit_length` answers the same for `em`.
+                    if String.is_empty unit then CssLength.length_px (value * font_size)
+                    else unit_length unit value font_size,
+            },
+    }
+
+/// The `max-width` arm of `apply_decl`: a cap that only ever lowers the width.
+///
+/// `auto` (CSS's initial value) and an unreadable value leave the width alone. A cap WIDER than
+/// the current width also leaves it alone -- `max-width` is an upper bound, not a target -- and a
+/// cap on an `auto` width becomes the width, which is the docgen layout in one line
+/// (`max-width: 860px` on a block that would otherwise fill the viewport).
+def max_width_decl (c : Component) (font_size : F64) (acc : ComputedStyle) : ComputedStyle :=
+    match CssLength.of_component c font_size {
+        CssLength.length_auto => acc,
+        CssLength.length_px cap => { acc with width := capped_width acc.width cap },
+    }
+
+/// `width` limited to `cap`.
+def capped_width (width : CssLength) (cap : F64) : CssLength :=
+    match width {
+        CssLength.length_auto => CssLength.length_px cap,
+        // A cap only ever LOWERS the width, so it applies when it is the smaller of the two.
+        // `F64.lt` is private (`init/number.mo`), which is why the comparison goes through `<`.
+        CssLength.length_px px => CssLength.length_px (if cap < px then cap else px),
+    }
 
 /// The `border-color` arm of `apply_decl`.
 ///
@@ -861,6 +925,9 @@ pub def ComputedStyle.border (c : ComputedStyle) : Edges := c.border
 
 /// The element's own font size in px.
 pub def ComputedStyle.font_size (c : ComputedStyle) : F64 := c.font_size
+
+/// The line box height, or `auto` for the measurer's own.
+pub def ComputedStyle.line_height (c : ComputedStyle) : CssLength := c.line_height
 
 /// Whether this box clips its content (`overflow: hidden`), which paint turns into a clip push.
 pub def ComputedStyle.overflow (c : ComputedStyle) : CssOverflow := c.overflow

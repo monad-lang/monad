@@ -73,6 +73,7 @@ pub use lib::computed {
     ComputedStyle.display, ComputedStyle.width, ComputedStyle.height,
     ComputedStyle.margin, ComputedStyle.padding, ComputedStyle.border, ComputedStyle.font_size,
     ComputedStyle.overflow, ComputedStyle.background, ComputedStyle.color,
+    ComputedStyle.line_height, line_height_css, max_width_decl, capped_width,
     default_font_size, numeric_part, unit_part,
     Side, Side.side_top, Side.side_right, Side.side_bottom, Side.side_left,
     edges_with, slot_px_value,
