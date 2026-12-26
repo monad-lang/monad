@@ -903,6 +903,11 @@ jobs:
       # tree's compiler (it carries `monad fmt`, and the style it enforces is
       # this commit's), and the flake's `.#monad` is exactly that -- the
       # pinned nightly compiling this checkout, stamped with its revision.
+      # The step guard matches the job's: measured 2026-12-26, a cold build
+      # on a fully-loaded runner exceeded 15 min and the step timed out
+      # before the fmt check ever ran (run 51937849540); the tree has grown
+      # since the 15 was picked, and every other job realizes the same action
+      # under a 60-120 min job guard.
       - uses: ./.github/actions/tree-compiler
         timeout-minutes: 30
 
