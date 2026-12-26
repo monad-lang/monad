@@ -147,7 +147,7 @@ def test_stored_multi_block_roundtrip : IO Bool := do {
     let b <- list_to_buf raw2;
     let n : I64 := List.length raw2;
     let z <- zlib_stored b n;
-    let zl : I64 := Shared.read z (fn zb => Buf.length zb);
+    let zl : I64 := Shared.read_with (fn zb => Buf.length zb) z;
     let r <- zlib_uncompress z zl 300000i64;
     match r {
         Result.err _ => return false,

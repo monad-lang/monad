@@ -20,6 +20,7 @@
 /// image, or a rejected header) instead of looping or crashing. Every bound below is
 /// checked against `List.length` before it is used, so "0 past the end" is a fallback
 /// for the paths a length check already guards.
+use init::view {View, View.clone}
 use std::buf {Buf}
 use canopy_paint {ColorBytes}
 use lib::image {Image, Image.of_parts}
@@ -521,8 +522,8 @@ def rgba_of (bytes : List U8) (at : I64) : QoiRgba :=
 /// views, so the signature is unchanged.
 def put_pixel (buf : Shared (Buf U8)) (n : I64) (c : QoiRgba) : IO Unit :=
     let i : I64 := I64.mul n 4i64 in
-    Shared.read buf (fn b => do {
-        let b1 := Buf.set_u8_own b i (byte_of c.r);
+    Shared.with_view buf (fn __view => do {
+        let b1 := Buf.set_u8_own (View.clone __view) i (byte_of c.r);
         let b2 := Buf.set_u8_own b1 (I64.add i 1i64) (byte_of c.g);
         let b3 := Buf.set_u8_own b2 (I64.add i 2i64) (byte_of c.b);
         let b4 := Buf.set_u8_own b3 (I64.add i 3i64) (byte_of c.a);

@@ -2943,16 +2943,15 @@ def cb_stmt_var_of (kind : CbBindKind) (at : CbSpan) (step : DeclsStep) : StmtSt
 #[terminating]
 def cb_stmt_var_check (kind : CbBindKind) (at : CbSpan) (decls : List CbDeclarator)
     (p : CbP) : StmtStep :=
-    cb_var_check_shared kind at (Shared.of decls) p
-
-#[terminating]
-def cb_var_check_shared (kind : CbBindKind) (at : CbSpan) (decls : Shared (List CbDeclarator))
-    (p : CbP) : StmtStep :=
-    Shared.read decls (fn d =>
-        match cb_duplicate_decl kind d List.empty {
-            Option.some e => StmtStep.stmt_err e,
-            Option.none => Shared.read decls (fn d2 => cb_stmt_var_semi kind at d2 p),
-        })
+    // The declarator list is consulted twice: once to look for a duplicate,
+    // then again to parse the declaration. A bare alias carries both reads
+    // (`view-migration-state.md` rule 3), so no `Shared` handle -- and no
+    // `Copy StmtStep` -- is needed at all.
+    let d := decls in
+    match cb_duplicate_decl kind d List.empty {
+        Option.some e => StmtStep.stmt_err e,
+        Option.none => cb_stmt_var_semi kind at d p,
+    }
 
 #[terminating]
 def cb_stmt_var_semi (kind : CbBindKind) (at : CbSpan) (decls : List CbDeclarator)
@@ -3885,20 +3884,21 @@ def cb_for_next_decl (p : CbP) (acc : List CbDeclarator) : DeclsStep :=
 #[terminating]
 def cb_for_classic_decls (at : CbSpan) (kind : CbBindKind) (decls : List CbDeclarator)
     (p : CbP) : StmtStep :=
-    cb_for_classic_dup kind at (Shared.of decls) p
+    cb_for_classic_dup kind at decls p
 
 /// The duplicate check, with the list shared so the same value reaches both the check
 /// and the node it goes into -- a field write on a `Copy` value is one use of the
 /// binder, and `decls` read twice is an affine diagnostic (the same shape
-/// `cb_var_check_shared` has for a statement-level `var`).
+/// `cb_stmt_var_check` has for a statement-level `var`).
 #[terminating]
 def cb_for_classic_dup (kind : CbBindKind) (at : CbSpan)
-    (decls : Shared (List CbDeclarator)) (p : CbP) : StmtStep :=
-    Shared.read decls (fn d =>
-        match cb_duplicate_decl kind d List.empty {
-            Option.some e => StmtStep.stmt_err e,
-            Option.none => Shared.read decls (fn d2 => cb_for_classic_dup_ok at kind d2 p),
-        })
+    (decls : List CbDeclarator) (p : CbP) : StmtStep :=
+    // Same shape as `cb_stmt_var_check`: a bare alias carries the two reads.
+    let d := decls in
+    match cb_duplicate_decl kind d List.empty {
+        Option.some e => StmtStep.stmt_err e,
+        Option.none => cb_for_classic_dup_ok at kind d p,
+    }
 
 #[terminating]
 def cb_for_classic_dup_ok (at : CbSpan) (kind : CbBindKind) (decls : List CbDeclarator)
@@ -4138,11 +4138,11 @@ def cb_program_of (body : List CbStmt) (span : CbSpan) (strict : Bool) : Result 
 
 #[terminating]
 def cb_script_span_shared (body : Shared (List CbStmt)) : CbSpan :=
-    Shared.read body (fn b => cb_script_span b)
+    Shared.read_with (fn b => cb_script_span b) body
 
 #[terminating]
 def cb_script_strict_shared (body : Shared (List CbStmt)) : Bool :=
-    Shared.read body (fn b => cb_script_strict b)
+    Shared.read_with (fn b => cb_script_strict b) body
 
 /// The span a program covers: its first statement's start to its last one's end.
 #[terminating]

@@ -4,7 +4,7 @@ use std::list {List.intercalate}
 use lib::strmap {str_map_empty, str_map_insert, str_map_lookup}
 // For the `HashMap` type itself, which the `loc_suffixes` field names.
 use std::map {HashMap}
-use init::view {View, View.read}
+use init::view {View, View.read_with}
 use llvm::target {pointer_bits_of}
 
 pub type LLVMType {
@@ -673,9 +673,9 @@ def show_phi (bits : I64) (pairs : Shared (List PhiPair)) : String :=
     // Two reads of one `Shared`: the join and the type probe each hand the
     // payload to a single-use lambda, so rendering costs no `Clone` of the
     // pair list.
-    let inner := Shared.read pairs (fn ps => join_phi_pairs bits ps) in
+    let inner := Shared.read_with (fn ps => join_phi_pairs bits ps) pairs in
     String.concat "phi "
-        (String.concat (Shared.read pairs (fn ps => show_llvm_type_bits bits (phi_pairs_type ps)))
+        (String.concat (Shared.read_with (fn ps => show_llvm_type_bits bits (phi_pairs_type ps)) pairs)
             (String.concat " " inner))
 
 #[partial]
@@ -695,8 +695,8 @@ def show_gep (bits : I64) (base : LLVMValue) (indices : Shared (List I64)) : Str
     // handing the payload to a single-use lambda.
     let pre := String.concat "getelementptr "
         (String.concat (show_llvm_value_typed bits base)
-            (String.concat ", " (Shared.read indices (fn is => I64.to_string (list_i64_len is))))) in
-    Shared.read indices (fn is => join_gep_indices pre is)
+            (String.concat ", " (Shared.read_with (fn is => I64.to_string (list_i64_len is)) indices))) in
+    Shared.read_with (fn is => join_gep_indices pre is) indices
 
 #[partial]
 def join_gep_indices (pre : String) (indices : List I64) : String := match indices {
@@ -1074,7 +1074,7 @@ def emit_functions_go (bits : I64) (fs : List LLVMFunction)
         // support. The wrapper is `Copy`; the payload is handed to
         // `emit_function` inside the read and dropped with the frame, so one
         // render costs one lookup, not a `Clone` of the whole table.
-        let text := Shared.read dbg_refs (fn refs => String.concat (emit_function bits f refs) "\n") in
+        let text := Shared.read_with (fn refs => String.concat (emit_function bits f refs) "\n") dbg_refs in
         emit_functions_go bits rest dbg_refs (List.cons text acc),
 }
 
@@ -1183,13 +1183,14 @@ def module_prefix_of (fn_name : String) : Option String :=
 /// function to.
 #[partial]
 def module_file_ref (file_refs : Shared (HashMap String I64)) (fn_name : String) : I64 :=
-    // The wrapper is matched once here to get its VIEW of the table, then
-    // `View.read` hands the table to the lookup. A `HashMap` has no `Copy`, so
-    // this is the only lawful read: the view is never extracted and the
-    // wrapper's own `Copy` is what lets every caller repeat it.
+    // The wrapper is matched once here to get its VIEW of the table, and the
+    // result is read THROUGH the view with `View.read_with`: the lookup answers
+    // an `I64`, which is `Copy`, so the `[Copy B]` gate is met and the table
+    // itself is never extracted. A `HashMap` has no `Copy`, so this is the only
+    // lawful read; the wrapper's own `Copy` is what lets every caller repeat it.
     match file_refs {
         Shared.of_view view =>
-            View.read view (fn table =>
+            View.read_with (fn table =>
                 match module_prefix_of fn_name {
                     Option.some prefix =>
                         match str_map_lookup prefix table {
@@ -1197,7 +1198,7 @@ def module_file_ref (file_refs : Shared (HashMap String I64)) (fn_name : String)
                             Option.none => 3,
                         },
                     Option.none => 3,
-                }),
+                }) view,
     }
 
 /// The interned per-module file table: the lookup map, the rendered

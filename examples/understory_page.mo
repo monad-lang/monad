@@ -314,10 +314,10 @@ def title_drawn (cmds : List Command) : Bool :=
 pub def check_pixels (canvas : Canvas) : IO Bool := do {
     // Behind a `Shared` handle: this def reads a column of pixels out of one canvas, and a handle
     // is `Copy` unconditionally while a `Canvas` is affine. The handle is the documented way to
-    // read one owner more than once, and `Shared.read` hands the payload to a lambda.
+    // read one owner more than once, and `Shared.read_with` hands the payload to a lambda.
     let view : Shared Canvas := Shared.of canvas;
     let _ <- println "understory_page: checking pixels";
-    let census : Census := Shared.read view (fn c => survey_all c 0i64 0i64 empty_census);
+    let census : Census := Shared.read_with (fn c => survey_all c 0i64 0i64 empty_census) view;
     let _ <-
         if census.page
         then IO.pure Unit.unit
@@ -359,6 +359,13 @@ struct Census {
     head : Bool,
     lead : Bool,
     note : Bool
+}
+
+/// `Census` is four `Bool`s, so a duplicate is free. It is `Copy` because the survey leaves the
+/// canvas through `Shared.read_with`, whose result must be `Copy` (a non-`Copy` result would be the
+/// bare-`B` escape that `View` exists to close).
+pub instance Copy Census {
+    def copy (c : Census) : Pair Census Census := Pair.pair c c
 }
 
 pub def empty_census : Census :=

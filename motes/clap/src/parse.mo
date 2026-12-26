@@ -5,7 +5,7 @@
 /// while this parser is the strict, typed one new CLIs use.
 use std::list {}
 use std::io {IO.write_stderr}
-use init::view {View, View.read}
+use init::view {View, View.clone}
 use lib::spec {
     Cli.ArgKind, Cli.ArgSpec, Cli.ArgValue, Cli.ArgValueType, Cli.CommandSpec,
     Cli.ParseResult, Cli.Parsed, Cli.arg_value, Cli.digit_of, Cli.parse_i64,
@@ -304,17 +304,37 @@ pub def Cli.required_positional_after
     }
 
 #[partial]
-/// Read a `Shared` payload through `View.read`.
+/// Read a `Shared` payload through a continuation, under the name this file's
+/// call sites already use.
 ///
-/// `Shared` wraps a `View`, not an owner: its constructor is `of_view` and its
-/// one field is a `View A`. A `View` cannot be extracted (`#[opaque]`), so the
-/// payload is read by handing it to a continuation. `View.clone` is the other
-/// read, but it is `[Copy A]`-gated and `List Cli.ArgValue` has no `Copy`, so
-/// `View.read` -- which never duplicates the payload -- is the only route here.
-pub def Cli.with_shared {A : Type} {B : Type} (h : Shared A) (f : A -> B) : B :=
-    match h {
-        Shared.of_view view => View.read view f,
-    }
+/// `[Copy A]` is the gate. A `Shared` wraps a `View`, and a `View` may not be
+/// turned back into a bare owner -- that is the whole point of `View` being
+/// `#[opaque]`. `View.clone` IS that turn, and it is `[Copy A]`-gated, so this
+/// bridge is lawful exactly when duplicating the payload is. Every caller here
+/// passes `Shared (List Cli.ArgValue)`, and `Cli.ArgValue` is `Copy`, so the
+/// list's elements are duplicable; the old `View.read` skipped even that gate.
+///
+/// A payload that is NOT `Copy` must use `Shared.with_view` and stay in `View`
+/// land (`View.read_with` for a `Copy` result).
+///
+/// `Copy (List Cli.ArgValue)` is declared below as a CONCRETE instance: it is a
+/// commitment about one immutable list of an already-`Copy` element type, not a
+/// parametric rule. Deliberately not `[Copy A] Copy (List A)`: a parametric
+/// instance's premise is not discharged by this checker (measured: it accepts
+/// `Copy (Box (Cell I64))`), so that spelling would license duplicating a list of
+/// linear handles. See plans/type-system/parametric-instance-premise-not-discharged.md.
+pub def Cli.with_shared [Copy A] {A : Type} {B : Type} (h : Shared A) (f : A -> B) : B :=
+    Shared.with_view h (fn v => f (View.clone v))
+
+/// `List Cli.ArgValue` is `Copy`: the element type is an immutable `Copy` struct,
+/// so a duplicate shares one list. This is what lets `Cli.with_shared` keep its
+/// payload-continuation signature.
+///
+/// CONCRETE, not `[Copy A] Copy (List A)`: see `Cli.with_shared`'s note.
+pub instance Copy (List Cli.ArgValue) {
+    def copy (xs : List Cli.ArgValue) : Pair (List Cli.ArgValue) (List Cli.ArgValue) :=
+        Pair.pair xs xs
+}
 
 pub def Cli.check_i64_options (args : List Cli.ArgSpec) (options : Shared (List Cli.ArgValue)) : Option String :=
     match args {

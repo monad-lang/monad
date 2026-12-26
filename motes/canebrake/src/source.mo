@@ -21,7 +21,7 @@
 /// is a total function and not an `IO` action: a lexer over an in-memory string
 /// has no effect to perform.
 use std::buf {Buf}
-use init::shared {Shared}
+use init::shared {Shared, Shared.read_with}
 
 /// A source text under a byte cursor: the buffer and its byte length.
 pub struct CbSrc {
@@ -43,7 +43,7 @@ pub def cb_src_of_text (text : String) : CbSrc :=
 /// uses (see `cb_chunk_of_words` for the same shape).
 def cb_src_with_buf (b : Buf U8) : CbSrc :=
     let shared : Shared (Buf U8) := Shared.of b in
-    let n : I64 := Shared.read shared (fn buf => Buf.length buf) in
+    let n : I64 := Shared.read_with (fn buf => Buf.length buf) shared in
     let s : CbSrc := { bytes := shared, len := n } in
     s
 
@@ -57,7 +57,7 @@ pub def CbSrc.byte_at (s : CbSrc) (i : I64) : Option U8 :=
         { bytes, len } =>
             if Bool.or (I64.lt i 0i64) (Bool.not (I64.lt i len))
             then Option.none
-            else Option.some (Shared.read bytes (fn buf => Buf.get_u8 buf i)),
+            else Option.some (Shared.read_with (fn buf => Buf.get_u8 buf i) bytes),
     }
 
 /// The byte at `i`, or 0 past the end.
@@ -70,7 +70,7 @@ pub def CbSrc.at (s : CbSrc) (i : I64) : U8 :=
     match s {
         { bytes, len } =>
             if Bool.or (I64.lt i 0i64) (Bool.not (I64.lt i len)) then 0u8
-            else Shared.read bytes (fn buf => Buf.get_u8 buf i),
+            else Shared.read_with (fn buf => Buf.get_u8 buf i) bytes,
     }
 
 /// Whether `i` is inside the source.
@@ -98,8 +98,8 @@ def CbSrc.clamp (i : I64) (len : I64) : I64 :=
 #[terminating]
 def CbSrc.text_go (b : Shared (Buf U8)) (i : I64) (end : I64) (acc : List U8) : String :=
     if Bool.not (I64.lt i end) then String.from_list (List.reverse acc)
-    else Shared.read b (fn buf =>
-        CbSrc.text_go b (i + 1i64) end (List.cons (Buf.get_u8 buf i) acc))
+    else Shared.read_with (fn buf =>
+        CbSrc.text_go b (i + 1i64) end (List.cons (Buf.get_u8 buf i) acc)) b
 
 /// The byte `b`'s ASCII view, or `none` when it is not ASCII. For keyword and
 /// punctuator comparison, which is ASCII by definition.

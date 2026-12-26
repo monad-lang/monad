@@ -30,7 +30,7 @@
 /// exactly one matching pop" is therefore true by construction: the two commands are emitted
 /// from one function body, one per clipping box, in a list this module builds.
 use std::list {}
-use init::shared {Shared}
+use init::shared {Shared, Shared.read_with}
 use init::string {}
 use canopy_layout {Edges, Rect}
 use lib::types {
@@ -98,7 +98,10 @@ pub instance Copy PaintEnv {
 #[terminating]
 def paint_all (env : PaintEnv) (boxes : List Box) (runs : List TextRun) (acc : List Command)
     : List Command :=
-    paint_walk env boxes runs acc (Shared.of List.empty)
+    // The open-clip depth list is an ACCUMULATOR threaded forward: each step
+    // closes pops, then rebuilds it with `open_after`. It is never shared between
+    // two holders, so it needs no handle -- it travels as a plain parameter.
+    paint_walk env boxes runs acc List.empty
 
 /// The walk, with the depths of the clips currently open.
 ///
@@ -115,20 +118,26 @@ def paint_all (env : PaintEnv) (boxes : List Box) (runs : List TextRun) (acc : L
 /// that instance is exactly the accident `S1.1` says must stay a type error.
 #[terminating]
 def paint_walk (env : PaintEnv) (boxes : List Box) (runs : List TextRun) (acc : List Command)
-    (open_at : Shared (List I64)) : List Command :=
+    (open_at : List I64) : List Command :=
     match boxes {
         // Runs FIRST, then the remaining pops: a run must be drawn INSIDE the innermost open
         // clip (that is what clipping a box's content means), and the accumulator is in reverse
         // order, so consing the pops after the runs puts them last.
-        List.empty => Shared.read open_at (fn depths => List.reverse (close_all depths (cons_runs runs acc))),
+        List.empty =>
+            // `open_at` is read ONCE for the final close, so the value itself does:
+            // an unannotated alias keeps the parameter's one use explicit.
+            let depths := open_at in
+            List.reverse (close_all depths (cons_runs runs acc)),
         List.cons b rest =>
             match b {
                 { key, rect, depth, .. } =>
-                    Shared.read open_at (fn depths =>
-                        let closed : List Command := close_deeper_than depth depths acc in
-                        let still_open : List I64 := keep_at_most depth depths in
-                        paint_walk env rest runs (paint_box env key rect closed)
-                            (Shared.of (open_after env key depth still_open))),
+                    // Two reads of `open_at` (close deeper, then keep at most), so a
+                    // bare alias carries both (`view-migration-state.md` rule 3).
+                    let depths := open_at in
+                    let closed : List Command := close_deeper_than depth depths acc in
+                    let still_open : List I64 := keep_at_most depth depths in
+                    paint_walk env rest runs (paint_box env key rect closed)
+                        (open_after env key depth still_open),
             },
     }
 

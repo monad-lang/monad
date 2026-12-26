@@ -76,8 +76,8 @@ def naive_p (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
         let c <- IO.pure (match Buf.get_f32_own c idx {
             Pair.pair c0 c1 =>
                 Buf.set_f32_own c1 idx (c0
-                    + Shared.read a (fn ab => Buf.get_f32 ab (i * k + p))
-                    * Shared.read b (fn bb => Buf.get_f32 bb (p * n + j)))
+                    + Shared.read_with (fn ab => Buf.get_f32 ab (i * k + p)) a
+                    * Shared.read_with (fn bb => Buf.get_f32 bb (p * n + j)) b)
         });
         naive_p a b c i j (p + 1) k n
     }

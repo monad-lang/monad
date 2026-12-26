@@ -25,7 +25,7 @@ pub use lib::clone {*}
 // re-export leaks those imported type names into every file that reaches
 // this hub — colliding with any other `Cell` (tui::types::Cell) and
 // breaking its `{ .. }` patterns.
-pub use lib::shared {Shared, Shared.of, Shared.wrap, Shared.read}
+pub use lib::shared {Shared, Shared.of, Shared.wrap, Shared.with_view, Shared.read_with}
 // `BigNat` (`init/src/bigint.mo`) is re-exported because the `Nat` fast paths
 // at the end of `init/src/prelude.mo` (feature `bignat`) name it. The
 // prelude's scope is `prelude.mo`'s own decls plus this hub, so a type the

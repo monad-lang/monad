@@ -24,6 +24,7 @@
 // No local is named `insert`/`select`/`prefix`/`tick` (the
 // constructor-shadowing risk).
 
+use init::view {View, View.read_with}
 use lib::model {Document, Document.of_text, Document.with_language,
     Document.diagnostics_of,
     EditorState, EditorMsg,
@@ -42,7 +43,7 @@ use lib::view {View.view, View.rows, View.row_segments, View.first_visible,
     RowView, RowView.line_of, RowView.text_of, RowView.start_of, RowView.stop_of}
 use lib::highlight {TokenKind, Highlight.style, Highlight.config_for}
 use lib::commands {update}
-use init::shared {Shared}
+use init::shared {Shared, Shared.read_with}
 use tui::types {Cell, Screen, TextStyle, TextSegment, Key}
 use tui::core {mk_screen, mk_rect, screen_get_cell, style_default, cell_char_of, cell_style_of}
 use tui::render {render}
@@ -119,10 +120,13 @@ def vw_screen (st : EditorState) : Shared Screen :=
 
 /// The cell at `(row, col)`, or a default cell when out of range.
 def vw_cell (sh : Shared Screen) (row : I64) (col : I64) : Cell :=
-    Shared.read sh (fn s => match screen_get_cell s row col {
+    // ONE read of the screen, taken through the handle's VIEW so no owner is
+    // extracted: the lookup's answer is a `Cell` (a `Copy` struct of a `String`
+    // and a style), so `View.read_with` carries it out.
+    Shared.with_view sh (fn v => View.read_with (fn s => match screen_get_cell s row col {
         Option.some c => c,
         Option.none => vw_blank_cell
-    })
+    }) v)
 
 def vw_blank_cell : Cell := { char := " ", style := style_default }
 

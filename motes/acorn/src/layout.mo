@@ -82,7 +82,7 @@ pub struct PageSpec {
 
 /// One shell list, prefixed for this page's depth and ready to embed.
 def shell_nodes (root : String) (shell : Shared Shell) (pick : Shell -> List Html.Node) : List (Oak.Node Unit) :=
-    Shared.read shell (fn s => List.map Oak.of_html (Passes.prefix_root root (pick s)))
+    Shared.read_with (fn s => List.map Oak.of_html (Passes.prefix_root root (pick s))) shell
 
 def shell_head (s : Shell) : List Html.Node :=
     match s { { head, .. } => head }
@@ -120,9 +120,9 @@ def sidebar_item (cfg : SiteConfig) (root : String) (current : String) (e : NavE
     }
 
 def sidebar (cfg : SiteConfig) (root : String) (entries : Shared (List NavEntry)) (current : String) : Oak.Node Unit :=
-    Shared.read entries (fn es =>
+    Shared.read_with (fn es =>
         Html.nav [Html.class_ ["sidebar"]]
-            [Html.ol [Html.class_ ["chapters"]] (List.map (sidebar_item cfg root current) es)])
+            [Html.ol [Html.class_ ["chapters"]] (List.map (sidebar_item cfg root current) es)]) entries
 
 def pager_link (cfg : SiteConfig) (root : String) (cls : String) (label : String) (c : Option NavChapter) : List (Oak.Node Unit) :=
     match c {

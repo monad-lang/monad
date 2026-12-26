@@ -52,8 +52,8 @@ def saxpy_loop (dst : Buf F32) (x : Shared (Buf F32)) (y : Shared (Buf F32))
     (i : I64) (n : I64) (a : F32) : IO (Buf F32) :=
     if I64.lt i n
     then do {
-        let v := a * Shared.read x (fn xb => Buf.get_f32 xb i)
-            + Shared.read y (fn yb => Buf.get_f32 yb i);
+        let v := a * Shared.read_with (fn xb => Buf.get_f32 xb i) x
+            + Shared.read_with (fn yb => Buf.get_f32 yb i) y;
         let dst <- IO.pure (Buf.set_f32_own dst i v);
         saxpy_loop dst x y (i + 1) n a
     }
@@ -103,8 +103,8 @@ def matmul_k (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
         let c <- IO.pure (match Buf.get_f32_own c idx {
             Pair.pair c0 c1 =>
                 Buf.set_f32_own c1 idx (c0
-                    + Shared.read a (fn ab => Buf.get_f32 ab (i * kdim + p))
-                    * Shared.read b (fn bb => Buf.get_f32 bb (p * n + j)))
+                    + Shared.read_with (fn ab => Buf.get_f32 ab (i * kdim + p)) a
+                    * Shared.read_with (fn bb => Buf.get_f32 bb (p * n + j)) b)
         });
         matmul_k a b c i j (p + 1) n kdim
     }
@@ -152,8 +152,8 @@ def ref_matmul_cell (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
         match Buf.get_f32_own c idx {
             Pair.pair c0 c1 =>
                 let v := c0
-                    + Shared.read a (fn ab => Buf.get_f32 ab (i * kdim + p))
-                    * Shared.read b (fn bb => Buf.get_f32 bb (p * n + j)) in
+                    + Shared.read_with (fn ab => Buf.get_f32 ab (i * kdim + p)) a
+                    * Shared.read_with (fn bb => Buf.get_f32 bb (p * n + j)) b in
                 ref_matmul_cell a b (Buf.set_f32_own c1 idx v) i j (p + 1) n kdim,
         }
     else c

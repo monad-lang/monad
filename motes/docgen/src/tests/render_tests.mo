@@ -127,8 +127,8 @@ def every_page_reaches_the_stylesheet (base : String) : Bool :=
     // not a second owner, so a `Shared` handle is the honest tool: `Clone` is
     // for a caller that needs two owners, and `Built` has no instance.
     let shared : Shared (List Built) := Shared.of pages in
-    Bool.and (I64.beq (List.length (Shared.read shared (fn ps => ps))) 4)
-        (List.all (fn (b : Built) => reaches_stylesheet css b) (Shared.read shared (fn ps => ps)))
+    Bool.and (I64.beq (List.length (Shared.read_with (fn ps => ps) shared)) 4)
+        (List.all (fn (b : Built) => reaches_stylesheet css b) (Shared.read_with (fn ps => ps) shared))
 
 def first_path (b : Built) : String :=
     match b {

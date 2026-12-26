@@ -38,13 +38,18 @@ use tensor::lib {Nn.softmax}
 /// what makes that true; the first version stopped only at `len` and padded
 /// with `0.0`, and `test_slice_past_the_end_is_short` caught it.
 #[terminating]
-pub def take_row (xs : Shared (List F32)) (start : I64) (len : I64) (j : I64)
+pub def take_row (xs : List F32) (start : I64) (len : I64) (j : I64)
     (acc : List F32) : List F32 :=
     if I64.lt j len
-    then Shared.read xs (fn xs1 => match List.get (start + j) xs1 {
-        Option.none => List.reverse acc,
-        Option.some x => take_row xs start len (j + 1) (List.cons x acc),
-    })
+    then
+        // The list is read once per step and carried to the next: a BARE alias
+        // re-binds it, which the affine rule exempts from the use count
+        // (`view-migration-state.md` rules 1 and 3).
+        let xs1 := xs in
+        match List.get (start + j) xs1 {
+            Option.none => List.reverse acc,
+            Option.some x => take_row xs1 start len (j + 1) (List.cons x acc),
+        }
     else List.reverse acc
 
 /// `a + b`, elementwise. The shorter one wins, so a length mismatch cannot
@@ -85,25 +90,28 @@ pub def vscale (k : F32) (xs : List F32) : List F32 := vscale_go k xs List.empty
 
 /// A flat row-major buffer as rows of `cols` each.
 #[terminating]
-pub def rows_of (flat : Shared (List F32)) (cols : I64) (n_rows : I64) (i : I64)
+pub def rows_of (flat : List F32) (cols : I64) (n_rows : I64) (i : I64)
     (acc : List (List F32)) : List (List F32) :=
     if I64.lt i n_rows
-    then rows_of flat cols n_rows (i + 1)
-        (List.cons (take_row flat (i * cols) cols 0 List.empty) acc)
+    then
+        let f := flat in
+        rows_of f cols n_rows (i + 1)
+            (List.cons (take_row f (i * cols) cols 0 List.empty) acc)
     else List.reverse acc
 
 /// Rows, flattened back to a row-major buffer. Appends each row's tail, so no
 /// reversal is involved and order cannot be lost.
 #[terminating]
-pub def flatten (rows : Shared (List (List F32))) (i : I64) (n : I64)
+pub def flatten (rows : List (List F32)) (i : I64) (n : I64)
     (acc : List F32) : List F32 :=
     if I64.lt i n
     then
-        let row : List F32 := Shared.read rows (fn rs => match List.get i rs {
+        let rs := rows in
+        let row : List F32 := match List.get i rs {
             Option.some r => r,
             Option.none => List.empty,
-        }) in
-        flatten rows (i + 1) n (List.append ((acc)) row)
+        } in
+        flatten rs (i + 1) n (List.append ((acc)) row)
     else acc
 
 // ─── matrix × vector ─────────────────────────────────────────────────
@@ -116,30 +124,37 @@ pub def flatten (rows : Shared (List (List F32))) (i : I64) (n : I64)
 /// transposition to be wrong in. `test_matvec` uses a NON-SQUARE weight
 /// (`[2][3]`), because a square one makes a transposed map indistinguishable.
 #[terminating]
-pub def matvec (w : Shared (List (List F32))) (x : Shared (List F32)) (i : I64)
+pub def matvec (w : List (List F32)) (x : List F32) (i : I64)
     (n_out : I64) (acc : List F32) : List F32 :=
     if I64.lt i n_out
     then
-        let row : List F32 := Shared.read w (fn ws => match List.get i ws {
+        // Both matrices are pure values owned by this def; a BARE alias re-binds
+        // each for the recursive call, so nothing is duplicated
+        // (`view-migration-state.md` rules 1 and 3).
+        let ws := w in
+        let xs := x in
+        let row : List F32 := match List.get i ws {
             Option.some r => r,
             Option.none => List.empty,
-        }) in
-        matvec w x (i + 1) n_out
-            (List.cons (Shared.read x (fn xs => dot row xs)) acc)
+        } in
+        matvec ws xs (i + 1) n_out
+            (List.cons (dot row xs) acc)
     else List.reverse acc
 
 /// `matvec` over every row of `xs`.
 #[terminating]
-pub def apply_rows (w : Shared (List (List F32))) (x : Shared (List (List F32)))
+pub def apply_rows (w : List (List F32)) (x : List (List F32))
     (n_rows : I64) (n_out : I64) (i : I64) (acc : List (List F32)) : List (List F32) :=
     if I64.lt i n_rows
     then
-        let row : List F32 := Shared.read x (fn xs => match List.get i xs {
+        let ws := w in
+        let xs := x in
+        let row : List F32 := match List.get i xs {
             Option.some r => r,
             Option.none => List.empty,
-        }) in
-        apply_rows w x n_rows n_out (i + 1)
-            (List.cons (matvec w (Shared.of row) 0 n_out List.empty) acc)
+        } in
+        apply_rows ws xs n_rows n_out (i + 1)
+            (List.cons (matvec ws row 0 n_out List.empty) acc)
     else List.reverse acc
 
 // ─── causal attention, one head ──────────────────────────────────────
@@ -157,10 +172,10 @@ pub def mask_value : F32 := 0.0f32 - 1000000000.0f32
 /// The mask is the whole reason this is not a plain matmul. Without it every
 /// position attends to the future -- so a model trained this way has a fine
 /// loss and generates nonsense, because it is reading its own answer.
-pub def score (q_row k_row : Shared (List F32)) (scale : F32) (i : I64) (j : I64) : F32 :=
+pub def score (q_row k_row : List F32) (scale : F32) (i : I64) (j : I64) : F32 :=
     if I64.lt i j
     then mask_value
-    else (Shared.read q_row (fn q => Shared.read k_row (fn k => dot q k))) * scale
+    else dot q_row k_row * scale
 
 /// One query row's output: `softmax(masked scores) @ v`.
 ///
@@ -168,32 +183,36 @@ pub def score (q_row k_row : Shared (List F32)) (scale : F32) (i : I64) (j : I64
 /// `sum_t probs[t] * v[t][c]`. Written as a per-column fold rather than as a
 /// matvec because `probs` is a ROW of the score matrix, not a weight.
 #[terminating]
-pub def attend_row_out (v : Shared (List (List F32))) (probs : Shared (List F32))
+pub def attend_row_out (v : List (List F32)) (probs : List F32)
     (n_keys : I64) (hd : I64) (c : I64) (acc : List F32) : List F32 :=
     if I64.lt c hd
     then
-        attend_row_out v probs n_keys hd (c + 1)
-            (List.cons (column_dot v probs n_keys c 0 0.0f32) acc)
+        let vs := v in
+        let ps := probs in
+        attend_row_out vs ps n_keys hd (c + 1)
+            (List.cons (column_dot vs ps n_keys c 0 0.0f32) acc)
     else List.reverse acc
 
 #[terminating]
-def column_dot (v : Shared (List (List F32))) (probs : Shared (List F32))
+def column_dot (v : List (List F32)) (probs : List F32)
     (n_keys : I64) (c : I64) (t : I64) (acc : F32) : F32 :=
     if I64.lt t n_keys
     then
-        let p : F32 := Shared.read probs (fn ps => match List.get t ps {
+        let vs := v in
+        let ps := probs in
+        let p : F32 := match List.get t ps {
             Option.some x => x,
             Option.none => 0.0f32,
-        }) in
-        let row : List F32 := Shared.read v (fn vs => match List.get t vs {
+        } in
+        let row : List F32 := match List.get t vs {
             Option.some r => r,
             Option.none => List.empty,
-        }) in
+        } in
         let x : F32 := match List.get c ((row)) {
             Option.some y => y,
             Option.none => 0.0f32,
         } in
-        column_dot v probs n_keys c (t + 1) (acc + (p * x))
+        column_dot vs ps n_keys c (t + 1) (acc + (p * x))
     else acc
 
 // ─── attention, assembled ────────────────────────────────────────────
@@ -204,33 +223,37 @@ def column_dot (v : Shared (List (List F32))) (probs : Shared (List F32))
 /// `~0` rather than being filtered out -- the standard formulation, and the one
 /// that keeps the row summing to 1.
 #[terminating]
-pub def probs_row (q : Shared (List (List F32))) (k : Shared (List (List F32)))
+pub def probs_row (q : List (List F32)) (k : List (List F32))
     (scale : F32) (qi : I64) (n_keys : I64) (j : I64) (acc : List F32) : List F32 :=
     if I64.lt j n_keys
     then
-        let q_row : List F32 := Shared.read q (fn qs => match List.get qi qs {
+        let qs := q in
+        let ks := k in
+        let q_row : List F32 := match List.get qi qs {
             Option.some r => r,
             Option.none => List.empty,
-        }) in
-        let k_row : List F32 := Shared.read k (fn ks => match List.get j ks {
+        } in
+        let k_row : List F32 := match List.get j ks {
             Option.some r => r,
             Option.none => List.empty,
-        }) in
-        probs_row q k scale qi n_keys (j + 1)
-            (List.cons (score (Shared.of q_row) (Shared.of k_row) scale qi j) acc)
+        } in
+        probs_row qs ks scale qi n_keys (j + 1)
+            (List.cons (score q_row k_row scale qi j) acc)
     else Nn.softmax (List.reverse acc)
 
 /// Every query row's attended output: `[seq][hd]`.
 #[terminating]
-pub def attend_all (q : Shared (List (List F32))) (k v : Shared (List (List F32)))
+pub def attend_all (q : List (List F32)) (k : List (List F32)) (v : List (List F32))
     (scale : F32) (seq : I64) (hd : I64) (i : I64) (acc : List (List F32))
     : List (List F32) :=
     if I64.lt i seq
     then
-        let probs : List F32 := probs_row q k scale i seq 0 List.empty in
-        let row : List F32 :=
-            attend_row_out v (Shared.of probs) seq hd 0 List.empty in
-        attend_all q k v scale seq hd (i + 1) (List.cons row acc)
+        let qs := q in
+        let ks := k in
+        let vs := v in
+        let probs : List F32 := probs_row qs ks scale i seq 0 List.empty in
+        let row : List F32 := attend_row_out vs probs seq hd 0 List.empty in
+        attend_all qs ks vs scale seq hd (i + 1) (List.cons row acc)
     else List.reverse acc
 
 /// `1 / sqrt hd`, the standard attention scale.

@@ -13,6 +13,7 @@
 /// alias renames a type but NOT its constructors, so two types called `Event`
 /// in one module would make every constructor pattern need a qualified
 /// spelling, which the parser does not accept in a `match`.
+use init::view {View, View.clone}
 use canopy::headless {Frame, layout_frame}
 use canopy {Drawn, Drawn.prim}
 use canopy::keys {chord_copy, chord_cut, chord_paste, shortcut_of}
@@ -353,7 +354,7 @@ pub def blit (w : Window) (c : Canvas) : IO Bool := do {
     // `upload` takes the owned buffer; the canvas's handle is read out of its
     // `Shared` cell for the call (SDL_UpdateTexture copies, so the payload only
     // has to outlive the call).
-    Shared.read (Canvas.buffer c) (fn pixels => upload w pixels pitch)
+    Shared.with_view (Canvas.buffer c) (fn v => upload w (View.clone v) pitch)
 }
 
 /// Upload and present in one call -- the ordinary frame.

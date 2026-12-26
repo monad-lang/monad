@@ -386,3 +386,14 @@ def SessionStore.add_cookie_pairs (headers : Headers) (pairs : List (Pair String
                 Pair.pair k v => SessionStore.add_cookie_pairs (Headers.add k v headers) rest
             }
     }
+
+/// A `SessionHandle` is ONE `Ref`: a shared mutable cell with interior
+/// mutability. Two owners of it are two views of the same cell, which is
+/// exactly what `Ref` means -- there is no payload to duplicate and no
+/// ownership to split. The `Shared` wrapper around it is therefore a second
+/// layer of the same thing, and `Shared.read_with (fn h => h)` (the identity
+/// extraction the view migration forbids) can be replaced by an honest
+/// `Copy`.
+pub instance Copy SessionHandle {
+    def copy (h : SessionHandle) : Pair SessionHandle SessionHandle := Pair.pair h h
+}

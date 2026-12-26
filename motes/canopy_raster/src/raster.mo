@@ -41,6 +41,7 @@
 /// edge is still anti-aliased, but two origins differing by 0.3 px produce two cache
 /// entries. That is a memory cost, not a correctness one, and the alternative (a
 /// fixed 4-phase cache) is what a real engine does once a benchmark asks for it.
+use init::view {View, View.clone}
 use canopy_layout {Point, Rect}
 use canopy_paint {Color, PathCmd}
 use canopy {FontId, Primitive}
@@ -746,7 +747,8 @@ pub def blit_mask (c : Canvas) (m : MaskEntry) (pen_x : F64) (pen_y : F64) (col 
         // canvas's handle is read out of its `Shared` cell for the call and the
         // returned handle dropped -- the native writes land in the same buffer
         // the canvas views.
-        Shared.read (Canvas.buffer c) (fn dst => do {
+        Shared.with_view (Canvas.buffer c) (fn v => do {
+            let dst := View.clone v;
             let _ <- Buf.blend_mask dst ox oy m.w m.h m.mask (U8.to_i64 px.r)
                 (U8.to_i64 px.g) (U8.to_i64 px.b) (U8.to_i64 px.a)
                 (I64.mul (Canvas.width c) 4i64) (Canvas.height c) cx0 cy0 cx1 cy1;

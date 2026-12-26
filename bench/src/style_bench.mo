@@ -109,7 +109,8 @@
 /// ```
 use std::list {}
 use std::io {IO.current_time_nano, IO.println}
-use init::shared {Shared}
+use init::shared {Shared, Shared.read_with, Shared.with_view}
+use init::view {View, View.clone}
 use css::lib {Css.parse, Item, Rule, Sheet}
 use understory::types {Document, Node, NodeKey, Stylesheet, Viewport}
 use understory::style {StyledTree, style_cascade, style_parallel}
@@ -239,7 +240,7 @@ def time_cascade (sheets : Shared (List Sheet)) (doc : Shared Document) (n : I64
     then IO.pure acc
     else do {
         let t0 <- now;
-        let t : StyledTree := Shared.read sheets (fn sh => Shared.read doc (fn d => style_cascade sh d));
+        let t : StyledTree := Shared.read_with (fn sh => Shared.read_with (fn d => style_cascade sh d) doc) sheets;
         let nodes := count_nodes t;
         let t1 <- now;
         // `nodes` is multiplied by zero rather than dropped: a result the compiler
@@ -258,7 +259,7 @@ def time_reference (sheets : Shared (List Sheet)) (doc : Shared Document) (n : I
     then IO.pure acc
     else do {
         let t0 <- now;
-        let t : StyledTree := Shared.read sheets (fn sh => Shared.read doc (fn d => Reference.style sh d));
+        let t : StyledTree := Shared.read_with (fn sh => Shared.read_with (fn d => Reference.style sh d) doc) sheets;
         let nodes := count_nodes t;
         let t1 <- now;
         let spent := I64.add (I64.sub t1 t0) (I64.mul 0i64 nodes);
@@ -300,7 +301,12 @@ def time_parallel (sheets : Shared (List Sheet)) (doc : Shared Document) (worker
     then IO.pure acc
     else do {
         let t0 <- now;
-        let t <- Shared.read sheets (fn sh => Shared.read doc (fn d => style_parallel sh d workers));
+        // The continuation IS an IO action, so the read goes through the views and
+        // clones the OWNED inputs out of them: `List Sheet` and `Document` are the
+        // two values the stage consumes, and `Shared` is `Copy` so the handle can be
+        // re-read every iteration.
+        let t <- Shared.with_view sheets (fn sv => Shared.with_view doc (fn dv =>
+            style_parallel (View.clone sv) (View.clone dv) workers));
         let nodes := count_nodes t;
         let t1 <- now;
         let spent := I64.add (I64.sub t1 t0) (I64.mul 0i64 nodes);

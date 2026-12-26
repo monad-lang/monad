@@ -38,7 +38,8 @@
 /// the arithmetic testable without `IO`, which is what `monad eval` can run
 /// and what `src/tests/string_tests.mo` pins.
 use std::buf {Buf}
-use init::shared {Shared}
+use init::shared {Shared, Shared.read_with, Shared.with_view}
+use init::view {View, View.read_with}
 use unicode::utf8 {Unicode.utf8_of_codepoint}
 
 /// One JS string. The buffer holds `length` code units, each in `0..0xFFFF`.
@@ -57,7 +58,7 @@ pub instance Copy CbStr {
 /// count, which is why `CbStr` holds a `Buf` and not a `List`.
 pub def CbStr.length (s : CbStr) : I64 :=
     match s {
-        { units } => Shared.read units (fn buf => Buf.length buf)
+        { units } => Shared.read_with (fn buf => Buf.length buf) units
     }
 
 /// The code unit at `i`, or `none` when out of range.
@@ -68,10 +69,15 @@ pub def CbStr.length (s : CbStr) : I64 :=
 pub def CbStr.unit_at (s : CbStr) (i : I64) : Option I64 :=
     match s {
         { units } =>
-            Shared.read units (fn buf =>
-                if Bool.or (I64.lt i 0i64) (Bool.not (I64.lt i (Buf.length buf)))
-                then Option.none
-                else Option.some (Buf.get_i64 buf i)),
+            // One `View.read_with` for the bound and the read (see
+            // `CbChunk.word_at`); -1 means "past the end", which a unit value
+            // can never be because units are unsigned 16-bit.
+            let u : I64 := Shared.with_view units (fn v =>
+                View.read_with (fn buf =>
+                    if Bool.or (I64.lt i 0i64) (Bool.not (I64.lt i (Buf.length buf)))
+                    then -1i64
+                    else Buf.get_i64 buf i) v) in
+            if I64.lt u 0i64 then Option.none else Option.some u,
     }
 
 // ─── the boundary: UTF-8 text <-> code units ───
@@ -222,13 +228,23 @@ pub def cb_str_empty : CbStr := cb_str_new List.empty
 /// which is the ungated read surface.
 pub def CbStr.to_units (s : CbStr) : List I64 :=
     match s {
-        { units } => Shared.read units (fn buf =>
-            CbStr.units_list units 0i64 (Buf.length buf) List.empty)
+        { units } =>
+            // The walk needs the buffer at EVERY step and `Buf I64` is not
+            // `Copy`. `Shared.with_view` hands out the view and imposes no gate
+            // of its own, so the recursion threads the VIEW and each step reads
+            // one `Copy` element out of it.
+            Shared.with_view units (fn v => CbStr.units_list v 0i64 (Buf.length_sh v) List.empty)
     }
 
+/// The length of the buffer a view names, without extracting it.
+def Buf.length_sh (v : View (Buf I64)) : I64 :=
+    View.read_with (fn buf => Buf.length buf) v
+
 #[terminating]
-def CbStr.units_list (units : Shared (Buf I64)) (i : I64) (n : I64) (acc : List I64)
+def CbStr.units_list (units : View (Buf I64)) (i : I64) (n : I64) (acc : List I64)
     : List I64 :=
     if Bool.not (I64.lt i n) then List.reverse acc
-    else Shared.read units (fn buf =>
-        CbStr.units_list units (i + 1i64) n (List.cons (Buf.get_i64 buf i) acc))
+    else
+        let v := units in
+        CbStr.units_list v (i + 1i64) n
+            (List.cons (View.read_with (fn buf => Buf.get_i64 buf i) v) acc)

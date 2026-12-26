@@ -113,7 +113,7 @@ pub instance Copy WsHeaders {
 
 /// Read the handshake headers out of a shared header list.
 pub def WsHeaders.of (h : Shared Headers) : WsHeaders :=
-    Shared.read h (fn headers =>
+    Shared.read_with (fn headers =>
         match headers {
             Headers.headers pairs =>
                 let ps := pairs in
@@ -124,7 +124,7 @@ pub def WsHeaders.of (h : Shared Headers) : WsHeaders :=
                         accept := Ws.joined "sec-websocket-accept" ps,
                         extensions := Ws.joined "sec-websocket-extensions" ps } in
                 v
-        })
+        }) h
 
 /// Every value stored under the lowercase `name`, joined with `,`, in
 /// stored order (keys are lowercased on insert).
@@ -233,7 +233,7 @@ pub def Ws.select_protocol (offered : Shared (List String)) (supported : List St
     }
 
 def Ws.contains (xs : Shared (List String)) (x : String) : Bool :=
-    Shared.read xs (fn ys => Ws.contains_list ys x)
+    Shared.read_with (fn ys => Ws.contains_list ys x) xs
 
 #[terminating]
 def Ws.contains_list (xs : List String) (x : String) : Bool :=
@@ -412,7 +412,7 @@ def Ws.prepend_rev (rc : List U8) (acc : List U8) : List U8 :=
 /// nothing above U+10FFFF) — RFC 3629 §4's table. Takes a shared list so a
 /// caller can still use the bytes after asking.
 pub def Ws.valid_utf8 (bytes : Shared (List U8)) : Bool :=
-    Shared.read bytes (fn bs => Ws.utf8_go bs)
+    Shared.read_with (fn bs => Ws.utf8_go bs) bytes
 
 #[terminating]
 def Ws.utf8_go (bytes : List U8) : Bool :=

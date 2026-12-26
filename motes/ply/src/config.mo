@@ -486,14 +486,15 @@ pub def Config.parse (text : String) (source : String) : Config :=
 /// above it in a file anyone would write.
 def root_config (root : BTreeMap String Toml.Value) (source : String) : Config :=
     // THE MAP IS READ THREE TIMES (once per table) and a `BTreeMap` is not
-    // `Copy`. It rides one `Shared` handle; each table pass reads through
-    // `Shared.read`.
-    let shared := Shared.of root in
+    // `Copy`, so it is bound to a BARE alias: the affine rule exempts an
+    // unannotated alias from the use count (`view-migration-state.md` rule 3),
+    // which is the language's own way of saying "read this value several times".
+    let r := root in
     // THE THREE TABLES FOLD IN THE ORDER A FILE READS, so the problem lines a user sees
     // are in the order they would find them: `[lsp]`, then `[options]`, then `[keys]`.
-    let lsped : Config := Shared.read shared (fn r => lsp_of_root r source Config.empty) in
-    let optioned : Config := Shared.read shared (fn r => option_over lsped (options_of_root r source)) in
-    Shared.read shared (fn r => rows_over optioned (rows_of_root r source))
+    let lsped : Config := lsp_of_root r source Config.empty in
+    let optioned : Config := option_over lsped (options_of_root r source) in
+    rows_over optioned (rows_of_root r source)
 
 /// `base` with `options`'s settings folded in -- `root_config`'s second table.
 def option_over (base : Config) (options : Config) : Config :=

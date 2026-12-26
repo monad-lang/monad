@@ -7,11 +7,14 @@
 /// with the stored-block zlib encoder, and write signature + IHDR + IDAT +
 /// IEND, computing each chunk's CRC over its type+data bytes.
 ///
-/// The image is RGBA8, row-major, in a `Shared (Buf U8)`. Reads go through
-/// `Shared.read`; writes thread an owned handle handed out by `Shared.read`
-/// through `Buf.set_u8_own` (a write through a `Shared` view is untypeable),
-/// so every public signature is unchanged.
+/// The image is RGBA8, row-major, in a `Shared (Buf U8)`. Reads clone a `Copy`
+/// element out of the view (`Shared.read_with`); writes go through
+/// `Shared.with_view` and clone the view into an owned handle that is threaded
+/// through `Buf.set_u8_own`, because a write through a `Shared` view is
+/// untypeable. Every public signature is unchanged.
 use std::buf {Buf, Buf.get_u8, Buf.length, Buf.new_u8, Buf.set_u8_own}
+use init::view {View}
+use init::shared {Shared, Shared.with_view}
 use std::io {IO.read_file_bytes, IO.write_file_bytes}
 use std::path {Path}
 use parsec::core {ParseError, ParseResult}
@@ -78,20 +81,25 @@ pub def PngImage.index (i : PngImage) (x : I64) (y : I64) : I64 :=
 pub def PngImage.pixel (i : PngImage) (x : I64) (y : I64) : PngPixel :=
     let at : I64 := PngImage.index i x y in
     let px : PngPixel := {
-        r := Shared.read i.pixels (fn pb => Buf.get_u8 pb at),
-        g := Shared.read i.pixels (fn pb => Buf.get_u8 pb (I64.add at 1i64)),
-        b := Shared.read i.pixels (fn pb => Buf.get_u8 pb (I64.add at 2i64)),
-        a := Shared.read i.pixels (fn pb => Buf.get_u8 pb (I64.add at 3i64)),
+        r := Shared.read_with (fn pb => Buf.get_u8 pb at) i.pixels,
+        g := Shared.read_with (fn pb => Buf.get_u8 pb (I64.add at 1i64)) i.pixels,
+        b := Shared.read_with (fn pb => Buf.get_u8 pb (I64.add at 2i64)) i.pixels,
+        a := Shared.read_with (fn pb => Buf.get_u8 pb (I64.add at 3i64)) i.pixels,
     } in
     px
 
 /// Write one pixel. The `Shared` handle is read once into an owned handle
-/// (`Shared.read` hands the payload to the lambda), which the four writes
+/// (`Shared.read_with` hands the payload to the lambda), which the four writes
 /// thread through `Buf.set_u8_own`; the writes land in the same buffer the
 /// caller's handle views, so the public signature is unchanged.
+/// Write one pixel. A `Shared` is read by handing out its VIEW
+/// (`Shared.with_view`), never the payload as an owner: the four writes thread
+/// the owned handle through `Buf.set_u8_own`, and they land in the same buffer
+/// the caller's handle views, so the public signature is unchanged.
 pub def PngImage.set_pixel (i : PngImage) (x : I64) (y : I64) (px : PngPixel) : IO Unit :=
     let at : I64 := PngImage.index i x y in
-    Shared.read i.pixels (fn b => do {
+    Shared.with_view i.pixels (fn v => do {
+        let b := View.clone v;
         let b1 := Buf.set_u8_own b at px.r;
         let b2 := Buf.set_u8_own b1 (I64.add at 1i64) px.g;
         let b3 := Buf.set_u8_own b2 (I64.add at 2i64) px.b;
@@ -100,7 +108,8 @@ pub def PngImage.set_pixel (i : PngImage) (x : I64) (y : I64) (px : PngPixel) : 
     })
 
 pub def PngImage.fill (i : PngImage) (px : PngPixel) : IO Unit :=
-    Shared.read i.pixels (fn b => fill_from b (I64.mul (I64.mul i.width i.height) 4i64) 0i64 px)
+    Shared.with_view i.pixels (fn v =>
+        fill_from (View.clone v) (I64.mul (I64.mul i.width i.height) 4i64) 0i64 px)
 
 #[partial]
 def fill_from (buf : Buf U8) (n : I64) (at : I64) (px : PngPixel) : IO Unit :=
@@ -199,7 +208,7 @@ def copy_span (span : InputBytes) (src : Shared (Buf U8)) (dst : Buf U8) (dst_at
     if I64.lt (I64.sub n 1i64) i
     then IO.pure dst
     else do {
-        let b : U8 := Shared.read src (fn sb => Buf.get_u8 sb (I64.add (Input.input_offset span) i));
+        let b : U8 := Shared.read_with (fn sb => Buf.get_u8 sb (I64.add (Input.input_offset span) i)) src;
         let dst2 := Buf.set_u8_own dst (I64.add dst_at i) b;
         copy_span span src dst2 dst_at (I64.add i 1i64) n
     }
@@ -375,17 +384,19 @@ pub def decode_file (path : Path) : IO (Result String PngImage) := do {
 
 def byte_of (v : I64) : U8 := U32.to_u8 (I64.to_u32 v)
 
-/// Single-byte write through a `Shared` handle: read the payload out into an
-/// owned handle, write, drop. The write lands in the buffer the caller's
-/// handle views.
+/// Single-byte write through a `Shared` handle: the handle hands out its VIEW
+/// (`Shared.with_view`), the view is cloned to the owned buffer, and the write
+/// lands in the buffer the caller's handle views.
 def write_u8 (out : Shared (Buf U8)) (at : I64) (v : U8) : IO Unit :=
-    Shared.read out (fn b => do {
-        let b2 := Buf.set_u8_own b at v;
+    Shared.with_view out (fn view => do {
+        let b := View.clone view;
+        let _b2 := Buf.set_u8_own b at v;
         IO.pure Unit.unit
     })
 
 def write_be32 (out : Shared (Buf U8)) (at : I64) (v : I64) : IO Unit :=
-    Shared.read out (fn b => do {
+    Shared.with_view out (fn view => do {
+        let b := View.clone view;
         let b1 := Buf.set_u8_own b at (byte_of (I64.and (I64.shr v 24i64) 0xFFi64));
         let b2 := Buf.set_u8_own b1 (I64.add at 1i64)
             (byte_of (I64.and (I64.shr v 16i64) 0xFFi64));
@@ -396,7 +407,8 @@ def write_be32 (out : Shared (Buf U8)) (at : I64) (v : I64) : IO Unit :=
     })
 
 def write_tag (out : Shared (Buf U8)) (at : I64) (a : U8) (b : U8) (c : U8) (d : U8) : IO Unit :=
-    Shared.read out (fn ob => do {
+    Shared.with_view out (fn view => do {
+        let ob := View.clone view;
         let o1 := Buf.set_u8_own ob at a;
         let o2 := Buf.set_u8_own o1 (I64.add at 1i64) b;
         let o3 := Buf.set_u8_own o2 (I64.add at 2i64) c;
@@ -412,7 +424,7 @@ def write_sig (out : Shared (Buf U8)) : IO Unit := do {
 #[partial]
 def copy_buf (src : Shared (Buf U8)) (dst : Shared (Buf U8)) (dst_at : I64) (n : I64)
     (i : I64) : IO Unit :=
-    Shared.read dst (fn b => copy_buf_go src b dst_at n i)
+    Shared.with_view dst (fn v => copy_buf_go src (View.clone v) dst_at n i)
 
 #[partial]
 def copy_buf_go (src : Shared (Buf U8)) (dst : Buf U8) (dst_at : I64) (n : I64)
@@ -420,7 +432,7 @@ def copy_buf_go (src : Shared (Buf U8)) (dst : Buf U8) (dst_at : I64) (n : I64)
     if I64.lt (I64.sub n 1i64) i
     then IO.pure Unit.unit
     else do {
-        let b : U8 := Shared.read src (fn sb => Buf.get_u8 sb i);
+        let b : U8 := Shared.read_with (fn sb => Buf.get_u8 sb i) src;
         let dst2 := Buf.set_u8_own dst (I64.add dst_at i) b;
         copy_buf_go src dst2 dst_at n (I64.add i 1i64)
     }
@@ -429,7 +441,7 @@ def copy_buf_go (src : Shared (Buf U8)) (dst : Buf U8) (dst_at : I64) (n : I64)
 #[partial]
 def write_rows (raw : Shared (Buf U8)) (pixels : Shared (Buf U8)) (w : I64) (h : I64)
     (row : I64) : IO Unit :=
-    Shared.read raw (fn b => write_rows_go b pixels w h row)
+    Shared.with_view raw (fn v => write_rows_go (View.clone v) pixels w h row)
 
 #[partial]
 def write_rows_go (raw : Buf U8) (pixels : Shared (Buf U8)) (w : I64) (h : I64)
@@ -451,7 +463,7 @@ def write_row_go (raw : Buf U8) (pixels : Shared (Buf U8)) (n : I64) (src_at : I
     if I64.lt (I64.sub n 1i64) i
     then IO.pure raw
     else do {
-        let b : U8 := Shared.read pixels (fn pb => Buf.get_u8 pb (I64.add src_at i));
+        let b : U8 := Shared.read_with (fn pb => Buf.get_u8 pb (I64.add src_at i)) pixels;
         let raw2 := Buf.set_u8_own raw (I64.add dst_at i) b;
         write_row_go raw2 pixels n src_at dst_at (I64.add i 1i64)
     }
@@ -495,14 +507,14 @@ def encode_go (img : PngImage) : IO (Result String (Shared (Buf U8))) := do {
     let raw : Shared (Buf U8) := Shared.of raw_b;
     let _ <- write_rows raw img.pixels img.width img.height 0i64;
     let z <- zlib_compress_stored raw raw_size;
-    let zlen : I64 := Shared.read z (fn b => Buf.length b);
+    let zlen : I64 := Shared.read_with (fn b => Buf.length b) z;
     encode_chunks img z zlen
 }
 
 pub def encode_buf (img : PngImage) : IO (Result String (Shared (Buf U8))) :=
     if I64.lt img.width 1i64 || I64.lt img.height 1i64
     then IO.pure (Result.err "cannot encode an empty image")
-    else if Bool.not (I64.beq (Shared.read img.pixels (fn b => Buf.length b))
+    else if Bool.not (I64.beq (Shared.read_with (fn b => Buf.length b) img.pixels)
         (I64.mul (I64.mul img.width img.height) 4i64))
     then IO.pure (Result.err "pixel buffer size does not match the image extent")
     else encode_go img

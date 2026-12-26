@@ -69,8 +69,10 @@ pub type At (A : Type) { at_witness }
 /// representation.
 ///
 /// The payload can never be extracted as an owner: there is no `take`, and the
-/// only reads are `View.clone` (gated on `[Copy A]`) and `View.scope`. To
-/// obtain an owner of a non-`Copy` payload, use the owning handle directly.
+/// only reads are `View.clone` (gated on `[Copy A]`), `View.read_with` (gated on
+/// `[Copy B]`), `View.map` (which keeps the result wrapped) and
+/// `View.scope_with` (which wraps it too). To obtain an owner of a non-`Copy`
+/// payload, use the owning handle directly.
 #[opaque]
 pub type View (A : Type) { view_witness }
 
@@ -143,7 +145,7 @@ pub def Cell.view_mut (c : Cell A) : Pair (Cell A) (MutView A) :=
 /// `[Copy A]` is what makes it lawful rather than a hole: the owner keeps a
 /// payload while a copy leaves, which is only sound if duplicating `A` is.
 /// A non-`Copy` payload therefore has NO escape — read it through
-/// `View.scope` (an owning `Cell`) instead.
+/// `View.scope_with`, which wraps the result, or keep the owning `Cell`.
 ///
 /// The native is `monad_view_payload`, which the fused-`let` path already
 /// emits directly; this def is what gives it a callable wrapper.
@@ -188,49 +190,17 @@ pub def View.call2 (v : View (A -> B -> C)) (a : A) (b : B) : C :=
 pub def View.call2v (v : View (A -> B -> C)) (a : View A) (b : B) : C :=
     view_call2v_raw v a b
 
-// ── Reading a view of a non-`Copy` VALUE ────────────────────────────
-//
-// A `Shared` (`init/src/shared.mo`) is `Copy` regardless of `A`, which is
-// exactly what lets a non-`Copy` payload such as a `BTreeMap` or a `HashMap`
-// travel through a recursion that reads it at every level. But a `Shared`
-// carries a `View`, and `View.clone` is `[Copy A]`-gated -- so without the
-// operation below, a `Shared (BTreeMap String Toml.Value)` can be MATCHED and
-// nothing more: the map inside it is unreachable.
-//
-// `View.read` is the read (`with` is a reserved keyword, so the name is
-// `read`). It is `View.scope`'s shape (hand the payload to a
-// continuation, return the continuation's result) minus the `Cell`, because a
-// view DOES hold the payload's own word. The continuation's result is a `B`,
-// so nothing of the payload escapes -- `A` appears only as the continuation's
-// parameter, and a `B` that mentions `A` is the caller's business, not a hole
-// this primitive opens.
-//
-// It is the same runtime function `View.scope` uses (`view_scope_impl`:
-// `apply_closure1_impl(f, cell->payload)`), so this adds NO runtime symbol and
-// no allocator path; the only difference is that the handle is a view, which is
-// the same word.
-
-#[native view_read]
-priv def view_read_raw (v : View A) (f : A -> B) : B
-
-/// Read a `View A` without extracting it: apply `f` to the payload and return
-/// `f`'s result. No `Copy A` is needed, because the payload is never
-/// duplicated or stored -- it is handed to `f` and dropped with the frame.
-pub def View.read (v : View A) (f : A -> B) : B :=
-    view_read_raw v f
-
 // ── View.map: the sound transformation ──────────────────────────────
 //
-// `View.read` above is an ELIMINATION: it returns a bare `B`, and when `A`
-// is linear, `View.read v (fn x => x)` extracts the payload as an owner
-// (`B = A`). Since `View A` is `Copy`, this can be repeated -- two owners of
-// one allocation, a double free. See plans/type-system/view-read-map.md and
-// slow_tests/src/view_read_adversarial_tests.mo.
-//
-// `View.map` is the sound replacement: it applies `f` to the payload and
+// `View.map` applies `f` to the payload and
 // wraps the result in a FRESH cell, returning a `View B`. The payload never
 // escapes the View wrapper as an owner -- the result type is `View B`, not
 // `B`. The original cell is untouched.
+//
+// This is the replacement for the old `View.read`, which was an ELIMINATION:
+// it returned a bare `B`, so `View.read v (fn x => x)` extracted the payload
+// as an owner (`B = A`) and, since `View A` is `Copy`, two such calls gave two
+// owners of one allocation. See plans/type-system/view-read-map.md.
 //
 // `View.map` IS `Functor.map` for `View`; the instance is below.
 
@@ -281,17 +251,33 @@ pub instance {A : Type} Copy (View A) {
 pub def Cell.copy [Copy A] (c : Cell A) : Pair A (Cell A) :=
     view_copy_raw c
 
-#[native view_scope]
-priv def view_scope_raw (c : Cell A) (f : A -> RawIO B) : RawIO B
-
-/// Observe the payload **inside a scope** without extracting it.
+/// Observe the payload of a cell while keeping the result **wrapped**, and
+/// hand the consuming handle back.
 ///
-/// This is the only way to see a non-`Copy` payload: the value is handed to
-/// `f` and never leaves, so no copy is made and none can be. `f` returns a
-/// `RawIO` action so the continuation cannot escape the borrow by returning
-/// the payload itself.
-pub def View.scope (c : Cell A) (f : A -> RawIO B) : IO B :=
-    IO.mk (view_scope_raw c f)
+/// This replaces the old `View.scope (c : Cell A) (f : A -> RawIO B) : IO B`,
+/// which had exactly `View.read`'s hole in `IO` clothing: with `B = A` and
+/// `f = fn x => IO.pure x` the payload escaped as an OWNER, and the `Cell` was
+/// still usable afterwards (measured: `View.scope c (fn x => IO.pure x)`
+/// followed by `Cell.copy c ...` type-checked with 0 errors). The cell was
+/// never poisoned by the runtime either -- `view_scope_impl` only reads
+/// `c->payload`.
+///
+/// The sound shape is `View.map` plus the handle: the payload goes into `f`
+/// and the result is wrapped in a FRESH cell, so what comes back is a
+/// `View B`, never a bare `B`. `[Copy B]` is the controlled-elimination gate,
+/// and it is what makes the identity extraction untypeable for a linear
+/// payload (`B = A` would need `Copy A`).
+///
+/// The `Cell` is consumed and returned (view-types P2), so the handle
+/// discipline is unchanged: a caller cannot read through a view of a cell it
+/// may no longer hold.
+///
+/// Note the payload is NOT freed by this operation; it stays owned by the
+/// returned cell, exactly as `Cell.view` left it.
+pub def View.scope_with [Copy B] (c : Cell A) (f : A -> B) : Pair (View B) (Cell A) :=
+    match Cell.view c {
+        Pair.pair owner v => Pair.pair (View.map f v) owner,
+    }
 
 /// Overwrite the payload, leaving the cell intact. No `Copy` needed: the
 /// new value moves in.

@@ -15,7 +15,7 @@
 //   * The reference stage still draws nothing, so the differential shape S4.3 asks for survives
 //     M5.
 use std::list {}
-use init::shared {Shared}
+use init::shared {Shared, Shared.read_with}
 use init::string {}
 use canopy_layout {Edges, Rect}
 use css::lib {
@@ -467,7 +467,7 @@ def every_fill_in (cmds : List Command) (boxes : Shared (List Box)) : Bool :=
         List.cons c rest =>
             match c {
                 Command.cmd_fill rect _ =>
-                    Shared.read boxes (fn bs => Bool.and (rect_is_a_box rect bs) (every_fill_in rest boxes)),
+                    Shared.read_with (fn bs => Bool.and (rect_is_a_box rect bs) (every_fill_in rest boxes)) boxes,
                 Command.cmd_text _ => every_fill_in rest boxes,
                 Command.cmd_push_clip _ => every_fill_in rest boxes,
                 Command.cmd_pop_clip => every_fill_in rest boxes,
@@ -561,10 +561,10 @@ def test_a_pretty_printed_page_lays_out_like_the_minified_one : Bool :=
     // Two `EngineFrame`s are affine, so each count is read through one `Shared.read` and only the
     // `I64` leaves.
     let pair : Shared (Pair EngineFrame EngineFrame) := Shared.of (Pair.pair pretty minified) in
-    Shared.read pair (fn ps =>
+    Shared.read_with (fn ps =>
         match ps {
             Pair.pair a b => same_shape a b,
-        })
+        }) pair
 
 /// Whether two frames agree on both counts.
 ///
@@ -621,7 +621,7 @@ def test_a_print_only_rule_does_not_hide_the_page : Bool :=
     // If the at-rule had been applied, the frame would match the `display: none` one: no box for
     // the header at all. It must not.
     let pair : Shared (Pair EngineFrame EngineFrame) := Shared.of (Pair.pair shown hidden_would_be) in
-    Shared.read pair (fn ps =>
+    Shared.read_with (fn ps =>
         match ps {
             Pair.pair a b => Bool.not (I64.beq (shape_boxes (shape_of a)) (shape_boxes (shape_of b))),
-        })
+        }) pair

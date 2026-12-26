@@ -41,7 +41,7 @@ use lib::rows {
 
 /// A `Tensor` as `[n_rows][n_cols]`. CONSUMES the tensor.
 pub def weight_rows (t : Tensor) (n_rows : I64) (n_cols : I64) : List (List F32) :=
-    rows_of (Shared.of (Tensor.to_list t)) n_cols n_rows 0 List.empty
+    rows_of (Tensor.to_list t) n_cols n_rows 0 List.empty
 
 /// A `Tensor` as one flat list. CONSUMES the tensor.
 pub def weight_flat (t : Tensor) : List F32 := Tensor.to_list t
@@ -199,22 +199,22 @@ def mlp_stage (cfg : ModelConfig) (norm w_gate w_up w_down : Tensor) (x : List (
 
 def gate_up (cfg : ModelConfig) (w_gate w_up : Tensor) (h : List (List F32))
     : Result ModelError (List (List F32)) :=
-    let hh : Shared (List (List F32)) := Shared.of h in
-    let n : I64 := Shared.read hh (fn h1 => List.length h1) in
+    let hh := h in
+        let n : I64 := List.length hh in
     let g : List (List F32) :=
-        apply_rows (Shared.of (weight_rows w_gate cfg.d_ff cfg.d_model))
+        apply_rows (weight_rows w_gate cfg.d_ff cfg.d_model)
             hh n cfg.d_ff 0 List.empty in
     let u : List (List F32) :=
-        apply_rows (Shared.of (weight_rows w_up cfg.d_ff cfg.d_model))
+        apply_rows (weight_rows w_up cfg.d_ff cfg.d_model)
             hh n cfg.d_ff 0 List.empty in
     zip_rows (fn a b => in_order (Nn.swiglu a b List.empty)) g u
         0 n List.empty
 
 def down_project (cfg : ModelConfig) (w_down : Tensor) (a : List (List F32))
     : Result ModelError (List (List F32)) :=
-    let ah : Shared (List (List F32)) := Shared.of a in
-    let n : I64 := Shared.read ah (fn a1 => List.length a1) in
-    Result.ok (apply_rows (Shared.of (weight_rows w_down cfg.d_model cfg.d_ff))
+    let ah := a in
+        let n : I64 := List.length ah in
+    Result.ok (apply_rows (weight_rows w_down cfg.d_model cfg.d_ff)
         ah n cfg.d_model 0 List.empty)
 
 /// Multi-head CAUSAL attention. Each head is a column range `[g*hd, g*hd+hd)`;
@@ -222,20 +222,20 @@ def down_project (cfg : ModelConfig) (w_down : Tensor) (a : List (List F32))
 /// grouped-query attention (the divisor is 1 for plain multi-head).
 def attention (cfg : ModelConfig) (wq wk wv wo : Tensor) (h : List (List F32))
     : Result ModelError (List (List F32)) :=
-    let hh : Shared (List (List F32)) := Shared.of h in
-    let n : I64 := Shared.read hh (fn h1 => List.length h1) in
+    let hh := h in
+        let n : I64 := List.length hh in
     let q : List (List F32) :=
-        apply_rows (Shared.of (weight_rows wq cfg.d_model cfg.d_model))
+        apply_rows (weight_rows wq cfg.d_model cfg.d_model)
             hh n cfg.d_model 0 List.empty in
     let k : List (List F32) :=
-        apply_rows (Shared.of (weight_rows wk (cfg.n_kv_heads * (I64.div cfg.d_model cfg.n_heads)) cfg.d_model))
+        apply_rows (weight_rows wk (cfg.n_kv_heads * (I64.div cfg.d_model cfg.n_heads)) cfg.d_model)
             hh n (cfg.n_kv_heads * (I64.div cfg.d_model cfg.n_heads)) 0 List.empty in
     let v : List (List F32) :=
-        apply_rows (Shared.of (weight_rows wv (cfg.n_kv_heads * (I64.div cfg.d_model cfg.n_heads)) cfg.d_model))
+        apply_rows (weight_rows wv (cfg.n_kv_heads * (I64.div cfg.d_model cfg.n_heads)) cfg.d_model)
             hh n (cfg.n_kv_heads * (I64.div cfg.d_model cfg.n_heads)) 0 List.empty in
     let out : List (List F32) := heads cfg q k v 0 cfg.n_heads n List.empty in
-    Result.ok (apply_rows (Shared.of (weight_rows wo cfg.d_model cfg.d_model))
-        (Shared.of out) n cfg.d_model 0 List.empty)
+    Result.ok (apply_rows (weight_rows wo cfg.d_model cfg.d_model)
+        out n cfg.d_model 0 List.empty)
 
 /// Every head's `[seq][hd]` block, concatenated per ROW in head order, so the
 /// result is `[seq][d_model]` again.
@@ -254,7 +254,7 @@ def heads (cfg : ModelConfig) (q k v : List (List F32)) (g : I64) (n_heads : I64
         let kg : List (List F32) := head_cols k2 kv_g hd seq 0 List.empty in
         let vg : List (List F32) := head_cols v2 kv_g hd seq 0 List.empty in
         let out : List (List F32) :=
-            attend_all (Shared.of qg) (Shared.of kg) (Shared.of vg) (scale_of hd)
+            attend_all qg kg vg (scale_of hd)
                 seq hd 0 List.empty in
         heads cfg q2 k2 v2 (g + 1) n_heads seq (zip_append acc out 0 seq hd List.empty)
     else acc
@@ -292,19 +292,19 @@ pub def head_cols (xs : List (List F32)) (g : I64) (hd : I64) (seq : I64)
             Option.none => List.empty,
         } in
         head_cols xs2 g hd seq (i + 1)
-            (List.cons (take_row (Shared.of row) (g * hd) hd 0 List.empty) acc)
+            (List.cons (take_row row (g * hd) hd 0 List.empty) acc)
     else List.reverse acc
 
 /// `[seq][d_model] @ lm_head^T` -> `[seq][vocab_size]`.
 def project (cfg : ModelConfig) (lm_head : Tensor) (xs : List (List F32))
     : Result ModelError Tensor :=
-    let xh : Shared (List (List F32)) := Shared.of xs in
-    let n : I64 := Shared.read xh (fn x1 => List.length x1) in
+    let xh := xs in
+        let n : I64 := List.length xh in
     let out : List (List F32) :=
-        apply_rows (Shared.of (weight_rows lm_head cfg.vocab_size cfg.d_model))
+        apply_rows (weight_rows lm_head cfg.vocab_size cfg.d_model)
             xh n cfg.vocab_size 0 List.empty in
     // `Tensor.from_list` is total: it allocates `n * vocab` and fills from the
     // list, so there is no `Result` to unwrap. `flatten` already guarantees the
     // length (it is `n` rows of `vocab` each).
     Result.ok (Tensor.from_list n cfg.vocab_size
-        (flatten (Shared.of out) 0 n List.empty))
+        (flatten out 0 n List.empty))

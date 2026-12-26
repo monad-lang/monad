@@ -34,7 +34,7 @@ use canopy_layout {Rect}
 use css::lib {CssDecl, Component}
 use std::array {Array}
 use std::list {}
-use init::shared {Shared}
+use init::shared {Shared, Shared.read_with}
 
 def vp : Viewport := Viewport.of 200.0 100.0
 
@@ -53,11 +53,11 @@ def keys_from (from : I64) (count : I64) : List NodeKey :=
 
 #[partial]
 def copy_nodes (handle : Shared (List StyledNode)) (acc : List StyledNode) : List StyledNode :=
-    Shared.read handle (fn nodes =>
+    Shared.read_with (fn nodes =>
         match nodes {
             List.empty => List.reverse acc,
             List.cons n rest => copy_nodes (Shared.of rest) (List.cons n acc),
-        })
+        }) handle
 
 def leaf (index : I64) (decls : List CssDecl) : StyledNode :=
     { index := index, decls := decls, children := List.empty,
@@ -71,7 +71,7 @@ def tree_with (kids : List StyledNode) : StyledTree :=
     let shared : Shared (List StyledNode) := Shared.of kids in
     let root : StyledNode :=
         { index := 0i64, decls := List.empty,
-            children := keys_from 1i64 (Shared.read shared (fn ks => List.length ks)),
+            children := keys_from 1i64 (Shared.read_with (fn ks => List.length ks) shared),
             parent := Option.none } in
     StyledTree.of (List.cons root (copy_nodes shared List.empty))
 

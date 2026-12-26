@@ -45,7 +45,7 @@ use lib::layout {resolve_length, layout_block, words_of, plan_lines, LinePlan, L
 use canopy_layout {Edges, Rect}
 use css::lib {CssDecl, CssDecl.plain, Component, Component.ident, Component.number}
 use std::list {}
-use init::shared {Shared}
+use init::shared {Shared, Shared.read_with}
 
 // ═══ Fixtures ═══
 
@@ -105,12 +105,12 @@ def four_sided (a : String) (b : String) (c : String) (d : String) : List CssDec
 def tree_with (kids : List StyledNode) (root_decls : List CssDecl) : StyledTree :=
     // `kids` is read twice -- once to number the root's child keys, once to place the nodes
     // after it -- so it goes behind a `Shared` handle, which is `Copy`. The payload itself
-    // never leaves this def: `List.length` reads it inside a `Shared.read`, and `copy_nodes`
+    // never leaves this def: `List.length` reads it inside a `Shared.read_with`, and `copy_nodes`
     // rebuilds an OWNED list from it one element at a time. The handle is what is threaded,
     // not the payload.
     let shared : Shared (List StyledNode) := Shared.of kids in
     StyledTree.of
-        (List.cons (root_node_of (Shared.read shared (fn ks => List.length ks)) root_decls)
+        (List.cons (root_node_of (Shared.read_with (fn ks => List.length ks) shared) root_decls)
             (copy_nodes shared List.empty))
 
 /// Slot 0, given how many children it has.
@@ -127,18 +127,18 @@ def keys_from (from : I64) (count : I64) : List NodeKey :=
 
 /// An owned copy of the nodes behind `handle`, consed onto `acc` in order.
 ///
-/// `Shared.read` hands the payload to the lambda, which matches on it: the tail goes back
+/// `Shared.read_with` hands the payload to the lambda, which matches on it: the tail goes back
 /// behind a handle because a list is affine, and each element is consed straight onto the
 /// new list (`StyledNode` is `Copy`, so the element is duplicated by the compiler). This is
 /// the same shape `style.mo`'s `duplicate_decls` uses for `CssDecl`.
 #[partial]
 def copy_nodes (handle : Shared (List StyledNode)) (acc : List StyledNode) : List StyledNode :=
-    Shared.read handle (fn nodes =>
+    Shared.read_with (fn nodes =>
         match nodes {
             List.empty => List.reverse acc,
             List.cons n rest =>
                 copy_nodes (Shared.of rest) (List.cons n acc),
-        })
+        }) handle
 
 /// A leaf element under the root at slot `index` with `kids` as its children.
 def child_with (index : I64) (kids : List NodeKey) : StyledNode :=
@@ -159,7 +159,7 @@ def run (index : I64) (text : String) : StyledNode :=
 def two_leaves (decls : List CssDecl) : List StyledNode :=
     // Two leaves share ONE declaration list. `CssDecl` is `Copy` but the list spine is not,
     // so the handle is what is reused and each leaf rebuilds its own list out of a
-    // `Shared.read` -- the `duplicate_decls` shape `style.mo` uses for the same reason.
+    // `Shared.read_with` -- the `duplicate_decls` shape `style.mo` uses for the same reason.
     let shared : Shared (List CssDecl) := Shared.of decls in
     List.cons (leaf_from 1i64 shared) (List.cons (leaf_from 2i64 shared) List.empty)
 
@@ -172,18 +172,18 @@ def leaf_from (index : I64) (handle : Shared (List CssDecl)) : StyledNode :=
 
 /// A leaf under the root at slot `index`, whose declarations come from a handle.
 ///
-/// `copy_decls` builds an owned list first, so the payload never leaves the `Shared.read`
+/// `copy_decls` builds an owned list first, so the payload never leaves the `Shared.read_with`
 /// it is read in.
 
 /// An owned copy of the declarations behind `handle`, consed onto `acc` in order.
 #[partial]
 def copy_decls (handle : Shared (List CssDecl)) (acc : List CssDecl) : List CssDecl :=
-    Shared.read handle (fn decls =>
+    Shared.read_with (fn decls =>
         match decls {
             List.empty => List.reverse acc,
             List.cons d rest =>
                 copy_decls (Shared.of rest) (List.cons d acc),
-        })
+        }) handle
 
 /// Three text runs of ten bytes each, at slots 1..3.
 def three_runs : List StyledNode :=
@@ -791,17 +791,17 @@ def test_a_first_child_box_is_contained_in_its_parent : Bool :=
     let boxes : Shared (List Box) :=
         Shared.of (layout_block (tree_with (two_leaves (num_decl "height" "20px")) List.empty) vp) in
     // Two rects out of one box list: a `List Box` is affine, so the list goes behind a
-    // handle and each read goes through `Shared.read`. Only `Rect` (which is `Copy`) leaves.
-    let parent : Rect := Shared.read boxes (fn bs => rect_at bs 0i64) in
-    let child : Rect := Shared.read boxes (fn bs => rect_at bs 1i64) in
+    // handle and each read goes through `Shared.read_with`. Only `Rect` (which is `Copy`) leaves.
+    let parent : Rect := Shared.read_with (fn bs => rect_at bs 0i64) boxes in
+    let child : Rect := Shared.read_with (fn bs => rect_at bs 1i64) boxes in
     Rect.contains parent child
 
 #[test]
 def test_a_second_child_box_is_contained_in_its_parent : Bool :=
     let boxes : Shared (List Box) :=
         Shared.of (layout_block (tree_with (two_leaves (num_decl "height" "20px")) List.empty) vp) in
-    let parent : Rect := Shared.read boxes (fn bs => rect_at bs 0i64) in
-    let child : Rect := Shared.read boxes (fn bs => rect_at bs 2i64) in
+    let parent : Rect := Shared.read_with (fn bs => rect_at bs 0i64) boxes in
+    let child : Rect := Shared.read_with (fn bs => rect_at bs 2i64) boxes in
     Rect.contains parent child
 
 // ═══ 9. P7: monotone width ═══
@@ -888,8 +888,8 @@ def test_a_grandchild_is_contained_in_its_parent : Bool :=
     // P5 one level deeper than section 8 reaches. With the viewport threaded instead of the
     // containing block, the grandchild is 200 wide inside a 160-wide parent.
     let boxes : Shared (List Box) := Shared.of (layout_block nested_tree vp) in
-    let parent : Rect := Shared.read boxes (fn bs => rect_at bs 1i64) in
-    let grandchild : Rect := Shared.read boxes (fn bs => rect_at bs 2i64) in
+    let parent : Rect := Shared.read_with (fn bs => rect_at bs 1i64) boxes in
+    let grandchild : Rect := Shared.read_with (fn bs => rect_at bs 2i64) boxes in
     Rect.contains parent grandchild
 
 #[test]

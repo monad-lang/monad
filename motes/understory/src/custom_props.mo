@@ -65,6 +65,26 @@ pub instance Copy Binding {
     def copy (b : Binding) : Pair Binding Binding := Pair.pair b b
 }
 
+/// `List Component` is a token list built from `String`s; a duplicate SHARES one list.
+///
+/// CONCRETE, not `[Copy A] Copy (List A)`: a parametric instance's premise is not discharged by
+/// this checker. See plans/type-system/parametric-instance-premise-not-discharged.md.
+pub instance Copy (List Component) {
+    def copy (cs : List Component) : Pair (List Component) (List Component) := Pair.pair cs cs
+}
+
+/// The `Option` layer over it, for a lookup's result.
+pub instance Copy (Option (List Component)) {
+    def copy (o : Option (List Component))
+        : Pair (Option (List Component)) (Option (List Component)) := Pair.pair o o
+}
+
+/// A declaration list is a list of immutable records, so a duplicate SHARES one list. Needed
+/// because `substitute_shared`'s owner is returned through `Shared.read_with`.
+pub instance Copy (List CssDecl) {
+    def copy (ds : List CssDecl) : Pair (List CssDecl) (List CssDecl) := Pair.pair ds ds
+}
+
 /// A custom property's name and value.
 pub def Binding.of (name : String) (value : List Component) : Binding :=
     { name := name, value := value }
@@ -96,14 +116,14 @@ pub def bindings_of (decls : List CssDecl) (acc : List Binding) : List Binding :
 #[partial]
 pub def lookup (chain : Shared (List Binding)) (name : String) (found : Option (List Component))
     : Option (List Component) :=
-    Shared.read chain (fn bindings =>
+    Shared.read_with (fn bindings =>
         match bindings {
             List.empty => found,
             List.cons b rest =>
                 if String.beq b.name name
                 then lookup (Shared.of rest) name (Option.some b.value)
                 else lookup (Shared.of rest) name found,
-        })
+        }) chain
 
 /// `decls` with every `var()` in every value substituted from `chain`.
 ///
@@ -126,7 +146,7 @@ pub def substitute (decls : List CssDecl) (chain : Shared (List Binding)) : List
 /// lambda, which is the whole substitution.
 pub def substitute_shared (decls : Shared (List CssDecl)) (chain : Shared (List Binding))
     : List CssDecl :=
-    Shared.read decls (fn ds => substitute_go ds chain List.empty)
+    Shared.read_with (fn ds => substitute_go ds chain List.empty) decls
 
 /// `substitute`'s fold.
 #[terminating]

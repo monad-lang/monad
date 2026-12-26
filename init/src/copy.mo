@@ -167,3 +167,25 @@ pub instance {E : Type} [Copy E] Comonad (Pair E) {
                 },
         }
 }
+
+/// `Copy (Option String)`: a `Option String` is a nullable pointer, so
+/// duplicating it shares one immutable string. CONCRETE, because a parametric
+/// `[Copy A] Copy (Option A)` is unsound on this checker -- its premise is not
+/// discharged, so it would resolve for `Option (Cell I64)` too. See
+/// plans/type-system/parametric-instance-premise-not-discharged.md.
+///
+/// This is a common enough shape (`Ctx.header`, `Ctx.param`, `lib_doc`,
+/// `Json.get_str`'s caller, a lookup that may miss) that every reader would
+/// otherwise need its own instance.
+pub instance Copy (Option String) {
+    def copy (o : Option String) : Pair (Option String) (Option String) :=
+        match o {
+            // `String` is `Copy` (an immutable pointer), so its own `copy` is
+            // what produces the two owners; naming the payload twice would be a
+            // double move of an affine binder instead.
+            some s => match Copy.copy s {
+                Pair.pair a b => Pair.pair (some a) (some b),
+            },
+            none => Pair.pair none none,
+        }
+}

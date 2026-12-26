@@ -1735,17 +1735,21 @@ def paste_into_buffer (st : EditorState) (text : String) : Pair EditorState (Cmd
         Option.some _doc =>
             let normal : String := paste_clean text in
             let heads : List I64 := selection_heads (doc_selections st) in
-            // ONE HANDLE FOR TWO WALKS: the change list and the caret rebuild
-            // each read the same head list, and a `List` is not `Copy`, so it
-            // travels as a `Shared` whose view both walks read.
-            let shared := Shared.of heads in
-            let changes : List Change := paste_changes shared normal in
+            // TWO WALKS OVER ONE HEAD LIST. A `List` is not `Copy`, so the list
+            // is bound to a BARE alias and passed to each walk as a PARAMETER:
+            // the affine rule counts a parameter's uses, and each walk uses it
+            // once (`view-migration-state.md` rules 1 and 3). That is cheaper and
+            // plainer than minting a `Shared` handle, which is what this used to
+            // do -- one allocation and an unsound API for a value that never
+            // outlived the def.
+            let hs := heads in
+            let changes : List Change := paste_changes hs normal in
             match apply_changes st changes {
                 Pair.pair after cmd =>
                     // The registers take the pasted block as well, so `p`
                     // repeats it: a paste the registers do not know about
                     // would be the one yank-shaped edit `p` cannot repeat.
-                    paste_advance after shared normal cmd
+                    paste_advance after hs normal cmd
             }
     }
 
@@ -1754,11 +1758,11 @@ def paste_into_buffer (st : EditorState) (text : String) : Pair EditorState (Cmd
 ///
 /// THE HEADS COME BACK FROM THE SAME LIST the changes were built from, so the
 /// two cannot disagree about which caret gets which text.
-def paste_advance (st : EditorState) (shared : Shared (List I64)) (text : String)
+def paste_advance (st : EditorState) (hs : List I64) (text : String)
     (cmd : Cmd EditorMsg) : Pair EditorState (Cmd EditorMsg) :=
     let kept : EditorState := EditorState.with_registers st
         (List.cons text (EditorState.registers_of st)) in
-    let ranges : List Selection := Shared.read shared (fn heads => paste_ranges heads text 0 List.empty) in
+    let ranges : List Selection := paste_ranges hs text 0 List.empty in
     let ranges2 := ranges in
     if List.is_empty ranges2
     then Pair.pair kept cmd
@@ -1787,12 +1791,11 @@ def selection_heads_go (rs : List Selection) : List I64 :=
 /// so the list already is; this relies on that invariant rather than
 /// re-sorting a list whose order is already fixed.
 ///
-/// ONE HANDLE FOR TWO WALKS: the same head list is walked once here and once
-/// in `paste_advance`, and a `List` is not `Copy`, so it travels as a `Shared`
-/// whose view both walks read.
+/// The head list is walked once here and once in `paste_advance`; it travels as
+/// a bare alias at the call site, so each walk takes it as a parameter.
 #[terminating]
-def paste_changes (shared : Shared (List I64)) (text : String) : List Change :=
-    Shared.read shared (fn heads => paste_changes_go heads text)
+def paste_changes (heads : List I64) (text : String) : List Change :=
+    paste_changes_go heads text
 
 #[terminating]
 def paste_changes_go (heads : List I64) (text : String) : List Change :=

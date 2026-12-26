@@ -90,7 +90,7 @@ def copy_block (out : Buf U8) (raw : Shared (Buf U8)) (src_from : I64) (dst_from
     if I64.lt (I64.sub len 1i64) i
     then IO.pure out
     else do {
-        let v : U8 := Shared.read raw (fn b => Buf.get_u8 b (I64.add src_from i));
+        let v : U8 := Shared.read_with (fn b => Buf.get_u8 b (I64.add src_from i)) raw;
         let o1 := Buf.set_u8_own out (I64.add dst_from i) v;
         copy_block o1 raw src_from dst_from len (I64.add i 1i64)
     }

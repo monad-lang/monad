@@ -39,7 +39,7 @@ def list_to_buf_go (s : Buf U8) (xs : List U8) (i : I64) : IO (Buf U8) :=
 
 /// The first `Buf.length s` bytes of `s`, in order.
 pub def buf_to_list (s : Shared (Buf U8)) : IO (List U8) := do {
-    let n : I64 := Shared.read s (fn b => Buf.length b);
+    let n : I64 := Shared.read_with (fn b => Buf.length b) s;
     IO.pure (List.reverse (buf_to_list_go s n 0i64 List.empty))
 }
 
@@ -48,4 +48,4 @@ def buf_to_list_go (s : Shared (Buf U8)) (n : I64) (i : I64) (acc : List U8) : L
     if I64.lt (I64.sub n 1i64) i
     then acc
     else buf_to_list_go s n (I64.add i 1i64)
-        (List.cons (Shared.read s (fn b => Buf.get_u8 b i)) acc)
+        (List.cons (Shared.read_with (fn b => Buf.get_u8 b i) s) acc)

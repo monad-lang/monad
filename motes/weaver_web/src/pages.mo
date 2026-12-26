@@ -123,15 +123,18 @@ def table_node (rows : List WebBoardRow) : Html.Node :=
 /// a bare list with no path is the kind of page that makes someone wonder
 /// whether they are looking at the right checkout.
 pub def index_page (repo : String) (rows : List WebBoardRow) : String :=
-    let sh : Shared (List WebBoardRow) := Shared.of rows in
-    let n : I64 := Shared.read sh (fn rs => List.length rs) in
+    // The row list is read twice (its length, then the table). A BARE ALIAS
+    // carries both reads (`view-migration-state.md` rule 3), so no `Shared`
+    // handle and no `Copy Html.Node` is involved.
+    let rs := rows in
+    let n : I64 := List.length rs in
     let count : String := String.concat (I64.to_string n) " plans" in
     let subtitle : Html.Node :=
         el "p" [attr "class" "meta"] [txt (String.concat repo (String.concat " -- " count))] in
     let content : List Html.Node :=
         if I64.beq n 0
         then [text_el "p" "No plans in this repo yet."]
-        else [Shared.read sh (fn rs => table_node rs)] in
+        else [table_node rs] in
     document "weaver plans" (List.append [text_el "h1" "Plans", subtitle] content)
 
 // ── one plan ────────────────────────────────────────────────────────────

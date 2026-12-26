@@ -22,11 +22,12 @@
 /// A pixel read goes through `Shared (Buf U8)` (the buffer is copied into every
 /// pixel, which a rasterizer does constantly). A pixel WRITE cannot go through
 /// the `Shared` view -- no view-accepting `Buf` setter exists -- so a write
-/// reads the payload out with `Shared.read` and threads the owned handle
+/// reads the payload out with `Shared.read_with` and threads the owned handle
 /// through `Buf.set_u8_own`; the writes land in the same buffer the caller's
 /// handle views. That is why every drawing function in this mote keeps taking a
 /// `Shared (Buf U8)`: the public signatures are unchanged and the owned handle
 /// lives only inside the writing call.
+use init::view {View, View.clone}
 use std::buf {Buf}
 use std::array {Array}
 use canopy_layout {Point, Rect}
@@ -89,18 +90,18 @@ pub def clamp_i64 (v : I64) (lo : I64) (hi : I64) : I64 :=
 /// so this is cheap enough to assert on per pixel in a golden.
 pub def Canvas.pixel (c : Canvas) (x : I64) (y : I64) : ColorBytes :=
     let i : I64 := Canvas.index c x y in
-    let r : U8 := Shared.read c.buf (fn pb => Buf.get_u8 pb i) in
-    let g : U8 := Shared.read c.buf (fn pb => Buf.get_u8 pb (I64.add i 1i64)) in
-    let b : U8 := Shared.read c.buf (fn pb => Buf.get_u8 pb (I64.add i 2i64)) in
-    let a : U8 := Shared.read c.buf (fn pb => Buf.get_u8 pb (I64.add i 3i64)) in
+    let r : U8 := Shared.read_with (fn pb => Buf.get_u8 pb i) c.buf in
+    let g : U8 := Shared.read_with (fn pb => Buf.get_u8 pb (I64.add i 1i64)) c.buf in
+    let b : U8 := Shared.read_with (fn pb => Buf.get_u8 pb (I64.add i 2i64)) c.buf in
+    let a : U8 := Shared.read_with (fn pb => Buf.get_u8 pb (I64.add i 3i64)) c.buf in
     let px : ColorBytes := { r := r, g := g, b := b, a := a } in
     px
 
 /// Store `px` at `(x, y)` outright, with no blending.
 pub def Canvas.set_pixel (c : Canvas) (x : I64) (y : I64) (px : ColorBytes) : IO Unit :=
     let i : I64 := Canvas.index c x y in
-    Shared.read c.buf (fn b => do {
-        let b1 := Buf.set_u8_own b i px.r;
+    Shared.with_view c.buf (fn __view => do {
+        let b1 := Buf.set_u8_own (View.clone __view) i px.r;
         let b2 := Buf.set_u8_own b1 (I64.add i 1i64) px.g;
         let b3 := Buf.set_u8_own b2 (I64.add i 2i64) px.b;
         let b4 := Buf.set_u8_own b3 (I64.add i 3i64) px.a;
@@ -126,17 +127,17 @@ pub def Canvas.blend (c : Canvas) (x : I64) (y : I64) (px : ColorBytes) (cov : F
     then IO.pure Unit.unit
     else if F64.gt sa 0.999999
     then Canvas.set_pixel c x y px
-    else Shared.read c.buf (fn b => do {
-        let dr : I64 := U8.to_i64 (Buf.get_u8 b i);
-        let dg : I64 := U8.to_i64 (Buf.get_u8 b (I64.add i 1i64));
-        let db : I64 := U8.to_i64 (Buf.get_u8 b (I64.add i 2i64));
-        let da : I64 := U8.to_i64 (Buf.get_u8 b (I64.add i 3i64));
+    else Shared.with_view c.buf (fn __view => do {
+        let dr : I64 := U8.to_i64 (Buf.get_u8 (View.clone __view) i);
+        let dg : I64 := U8.to_i64 (Buf.get_u8 (View.clone __view) (I64.add i 1i64));
+        let db : I64 := U8.to_i64 (Buf.get_u8 (View.clone __view) (I64.add i 2i64));
+        let da : I64 := U8.to_i64 (Buf.get_u8 (View.clone __view) (I64.add i 3i64));
         let keep : F64 := 1.0 - sa;
         let r : U8 := mix_channel (I64.to_f64 (U8.to_i64 px.r)) dr sa keep;
         let g : U8 := mix_channel (I64.to_f64 (U8.to_i64 px.g)) dg sa keep;
         let bb : U8 := mix_channel (I64.to_f64 (U8.to_i64 px.b)) db sa keep;
         let a : U8 := mix_alpha da sa keep;
-        let b1 := Buf.set_u8_own b i r;
+        let b1 := Buf.set_u8_own (View.clone __view) i r;
         let b2 := Buf.set_u8_own b1 (I64.add i 1i64) g;
         let b3 := Buf.set_u8_own b2 (I64.add i 2i64) bb;
         let b4 := Buf.set_u8_own b3 (I64.add i 3i64) a;
@@ -221,7 +222,12 @@ def copy_rows (c : Canvas) (ts : Shared (Buf U8)) (x0 : I64) (y : I64) (y1 : I64
     then IO.pure Unit.unit
     else do {
         let off : I64 := I64.mul (I64.add (I64.mul y c.width) x0) 4i64;
-        let _ <- Shared.read c.buf (fn dst => Shared.read ts (fn src => Buf.copy_into dst off src));
+        // TWO VIEWS, TWO CLONES, ONE COPY. `Buf.copy_into` consumes both handles,
+        // so each is pulled out of its own view with `View.clone` (`Buf U8` is
+        // `Copy`). Neither view can be turned into the other, so the reads nest.
+        let _ <- Shared.with_view c.buf (fn dv =>
+            Shared.with_view ts (fn sv =>
+                Buf.copy_into (View.clone dv) off (View.clone sv)));
         copy_rows c ts x0 (I64.add y 1i64) y1
     }
 

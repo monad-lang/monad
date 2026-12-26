@@ -1208,14 +1208,14 @@ def test_hcomp_result_type_is_unified_with_the_expected_type : Bool :=
 ///
 /// `phi` is read twice (the composite's own face and the system built
 /// over it), so it travels as a `Shared` handle: `Shared A` is Copy, `Term` is
-/// not. Each read is a `Shared.read`, which hands the payload to its viewer's
+/// not. Each read is a `Shared.read_with`, which hands the payload to its viewer's
 /// frame and never duplicates it -- `Shared.get` no longer exists (memory
 /// rules M4/M5: a view is consumed, not handed out as an owner).
 def hcomp_in (phi : Term) : Term :=
     let b : Shared Term := Shared.of phi in
     cub_hcomp cub_interval
-        (Shared.read b (fn p => p))
-        (system_over (Shared.read b (fn p => p)))
+        (Shared.read_with (fn p => p) b)
+        (system_over (Shared.read_with (fn p => p) b))
         cub_i0
 
 #[test]

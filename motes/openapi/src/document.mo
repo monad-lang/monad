@@ -84,29 +84,36 @@ pub def Openapi.document_of (info : Openapi.Info) (endpoints : List Openapi.Endp
 
 /// Every problem with `endpoints`, in declaration order. Empty means clean.
 pub def Openapi.problems (endpoints : List Openapi.Endpoint) : List String :=
-    let sh := Shared.of endpoints in
-    Shared.read sh (fn eps =>
-        List.append
-            (List.append
-                (Openapi.duplicate_ids eps)
-                (List.filter_map Openapi.path_problem eps))
-            (Openapi.duplicate_routes eps))
+    // The list is read once here, so no handle is needed at all: a local alias
+    // is the affine-clean way to reach an owned parameter.
+    let eps := endpoints in
+    List.append
+        (List.append
+            (Openapi.duplicate_ids eps)
+            (List.filter_map Openapi.path_problem eps))
+        (Openapi.duplicate_routes eps)
 
 /// `operationId`s declared twice. Reported once per repeated id, naming both
 /// paths so the fix is obvious.
 def Openapi.duplicate_ids (endpoints : List Openapi.Endpoint) : List String :=
-    Openapi.dup_ids_go endpoints (Shared.of endpoints) (List.empty : List String)
+    // `dup_ids_go` reads the whole list at every step to COUNT a repeated id, so
+    // it needs the list besides the tail it walks. A bare alias carries that
+    // (the affine rule exempts an unannotated alias, `view-migration-state.md`
+    // rule 3); no `Shared` handle is needed.
+    let eps := endpoints in
+    Openapi.dup_ids_go eps eps (List.empty : List String)
 
 #[partial]
-def Openapi.dup_ids_go (rest : List Openapi.Endpoint) (all : Shared (List Openapi.Endpoint)) (seen : List String) : List String :=
+def Openapi.dup_ids_go (rest : List Openapi.Endpoint) (all : List Openapi.Endpoint) (seen : List String) : List String :=
     match rest {
         List.empty => List.reverse seen,
         List.cons e tail =>
-            Shared.read all (fn eps => Openapi.dup_ids_step all tail seen e (Openapi.count_id e.operation_id eps)),
+            let eps := all in
+            Openapi.dup_ids_step eps tail seen e (Openapi.count_id e.operation_id eps),
     }
 
 #[partial]
-def Openapi.dup_ids_step (all : Shared (List Openapi.Endpoint)) (tail : List Openapi.Endpoint) (seen : List String) (e : Openapi.Endpoint) (n : I64) : List String :=
+def Openapi.dup_ids_step (all : List Openapi.Endpoint) (tail : List Openapi.Endpoint) (seen : List String) (e : Openapi.Endpoint) (n : I64) : List String :=
     let seen2 := seen in
     if I64.gt n 1
     then
@@ -159,18 +166,21 @@ def Openapi.segment_has_inner_colon (segment : String) : Bool :=
 
 /// Two endpoints with the same method and path: the second is unreachable.
 def Openapi.duplicate_routes (endpoints : List Openapi.Endpoint) : List String :=
-    Openapi.dup_routes_go endpoints (Shared.of endpoints) (List.empty : List String)
+    // Same shape as `duplicate_ids`: the whole list is read at every step.
+    let eps := endpoints in
+    Openapi.dup_routes_go eps eps (List.empty : List String)
 
 #[partial]
-def Openapi.dup_routes_go (rest : List Openapi.Endpoint) (all : Shared (List Openapi.Endpoint)) (seen : List String) : List String :=
+def Openapi.dup_routes_go (rest : List Openapi.Endpoint) (all : List Openapi.Endpoint) (seen : List String) : List String :=
     match rest {
         List.empty => List.reverse seen,
         List.cons e tail =>
-            Shared.read all (fn eps => Openapi.dup_routes_step all tail seen (Openapi.route_key e) (Openapi.count_route e eps))
+            let eps := all in
+            Openapi.dup_routes_step eps tail seen (Openapi.route_key e) (Openapi.count_route e eps)
     }
 
 #[partial]
-def Openapi.dup_routes_step (all : Shared (List Openapi.Endpoint)) (tail : List Openapi.Endpoint) (seen : List String) (key : String) (n : I64) : List String :=
+def Openapi.dup_routes_step (all : List Openapi.Endpoint) (tail : List Openapi.Endpoint) (seen : List String) (key : String) (n : I64) : List String :=
     let seen2 := seen in
     if I64.gt n 1
     then
@@ -309,9 +319,12 @@ def Openapi.tags_json (endpoints : List Openapi.Endpoint) : Json :=
 /// endpoints that share a path must land in the same object -- which is why
 /// this groups first and renders second.
 def Openapi.paths_json (endpoints : List Openapi.Endpoint) : Json :=
-    let sh := Shared.of endpoints in
-    Shared.read sh (fn eps =>
-        Json.make_object (Openapi.paths_map sh (Openapi.path_keys eps) BTreeMap.empty))
+    let eps := endpoints in
+    // `paths_map` recurses and needs the LIST at every step, so it takes the
+    // value rather than a `Shared`: the recursion re-reads `keys`, never `eps`,
+    // after the first pass (`Openapi.path_keys eps` is computed once, here).
+    let keys := Openapi.path_keys eps in
+    Json.make_object (Openapi.paths_map eps keys BTreeMap.empty)
 
 /// Every distinct templated path, sorted, in first-declaration order per path.
 def Openapi.path_keys (endpoints : List Openapi.Endpoint) : List String :=
@@ -319,12 +332,17 @@ def Openapi.path_keys (endpoints : List Openapi.Endpoint) : List String :=
         (List.sort_by String.lt (List.map (fn (e : Openapi.Endpoint) => Openapi.path_template e.path) endpoints))
 
 #[partial]
-def Openapi.paths_map (endpoints : Shared (List Openapi.Endpoint)) (keys : List String) (acc : BTreeMap String Json) : BTreeMap String Json :=
+def Openapi.paths_map (endpoints : List Openapi.Endpoint) (keys : List String) (acc : BTreeMap String Json) : BTreeMap String Json :=
     match keys {
         List.empty => acc,
         List.cons k rest =>
-            Openapi.paths_map endpoints rest
-                (Shared.read endpoints (fn eps => Map.insert k (Openapi.path_item_json eps k) acc)),
+            // `endpoints` IS the accumulator's source here and is named exactly
+            // once per step, so the value can travel as itself: an unannotated
+            // `let` alias re-binds it for the recursive call, and `path_item_json`
+            // takes it by parameter.
+            let eps := endpoints in
+            let acc2 := Map.insert k (Openapi.path_item_json eps k) acc in
+            Openapi.paths_map eps rest acc2,
     }
 
 /// The methods documented on one path, in declaration order.

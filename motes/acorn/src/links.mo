@@ -142,11 +142,11 @@ def check_href (pages : Shared (List PageLinks)) (from_page : String) (href : St
 def check_target (pages : Shared (List PageLinks)) (from_page : String) (href : String) (t : Pair String String) : Option String :=
     match t {
         Pair.pair path frag =>
-            Shared.read pages (fn ps => match has_page ps path {
+            Shared.read_with (fn ps => match has_page ps path {
                 Option.none => Option.some (broken from_page href "no such page"),
                 Option.some p =>
                     if has_id p frag then Option.none else Option.some (broken from_page href "no such anchor"),
-            }),
+            }) pages,
     }
 
 def broken (from_page : String) (href : String) (why : String) : String :=
@@ -159,8 +159,7 @@ def page_problems (pages : Shared (List PageLinks)) (p : PageLinks) : List Strin
 
 /// Every broken internal link across `pages`, as `page: href (why)`.
 pub def Links.broken (pages : List PageLinks) : List String :=
-    let all := Shared.of pages in
-    Shared.read all (fn ps => problems_of all ps)
+    problems_of (Shared.of pages) pages
 
 def problems_of (all : Shared (List PageLinks)) (pages : List PageLinks) : List String :=
     match pages {

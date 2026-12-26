@@ -156,14 +156,18 @@ pub def DocRender.mote_pages (cfg : SiteConfig) (base : String) (m : DocMote) : 
 /// The module pages for a mote whose module list the caller already holds.
 /// The list is read more than once (once per page, and again for the sidebar),
 /// so it travels as a `Shared` handle: `Shared` is `Copy` regardless of `A`,
-/// and `Shared.read` reads through it without a `Copy (List DocModule)`.
+/// and `Shared.read_with` reads through it without a `Copy (List DocModule)`.
 def DocRender.pages_for_modules
     (cfg : SiteConfig) (base : String) (mote : String) (mods : List DocModule) : List Built :=
     // The list is walked once for the pages and each page re-reads it through
     // the handle, so bind it as a `Shared` FIRST and read the walk through
     // that: `Shared` is `Copy`, so both uses are reads of one owner.
     let shared : Shared (List DocModule) := Shared.of mods in
-    Shared.read shared (fn ms => List.map (fn (md : DocModule) => DocRender.module_page cfg base shared mote md.module) ms)
+    // `Shared.read_with`'s `[Copy B]` gate is met because `Copy (List DocModule)`
+    // and `Copy (List Built)` are declared concretely in `model.mo`/`render.mo`:
+    // both are immutable rendering data whose elements are themselves `Copy`, so
+    // duplicating the list shares one spine and cannot duplicate a linear handle.
+    Shared.read_with (fn ms => List.map (fn (md : DocModule) => DocRender.module_page cfg base shared mote md.module) ms) shared
 
 /// One module's page, given the mote's whole module list so its sidebar can
 /// link every sibling. Its `root` climbs from its base-relative path:
@@ -171,13 +175,13 @@ def DocRender.pages_for_modules
 pub def DocRender.module_page (cfg : SiteConfig) (base : String) (mods : Shared (List DocModule)) (mote : String) (module : String) : Built :=
     let rel : String := DocRender.page_path mote module in
     let root : String := root_for rel in
-    match Shared.read mods (fn ms => find_module ms module) {
+    match Shared.read_with (fn ms => find_module ms module) mods {
         Option.none => Built.page (at_base base rel) (empty_page cfg mote root module),
         Option.some md =>
             match md {
                 { file, doc, items, .. } =>
                     let nav : Shared (List NavModule) :=
-                        Shared.read mods (fn ms => Shared.of (DocRender.nav_modules ms)) in
+                        Shared.read_with (fn ms => Shared.of (DocRender.nav_modules ms)) mods in
                     Built.page (at_base base rel)
                         (Layout.document_with cfg (Shared.of (doc_shell (Option.some mote)))
                             (with_sidebar nav mote module root (module_spec root module file doc items))),
@@ -230,7 +234,7 @@ def sidebar (nav : Shared (List NavModule)) (mote : String) (module : String) (r
             [element "p" [attr "class" "mote-name"]
                 [element "a" [attr "href" (String.concat root (DocRender.mote_home_path mote))] [text mote]],
                 element "p" [attr "class" "nav-label"] [text "Modules"],
-                element "ol" List.empty (sidebar_items (Shared.read nav (fn ns => ns)) mote module root)],
+                element "ol" List.empty (sidebar_items (Shared.read_with (fn ns => ns) nav) mote module root)],
             element "div" [attr "class" "api-main"] body]
 
 /// A module's path without its mote prefix -- what a mote's own pages show:
@@ -279,10 +283,10 @@ def DocRender.home_page_for_modules
             body := [element "div" [attr "class" "hub"]
                 (List.append
                     [element "h1" List.empty [text mote],
-                        element "p" [attr "class" "mote-meta"] [text (Shared.read shared (fn ms => module_count_text ms))]]
+                        element "p" [attr "class" "mote-meta"] [text (Shared.read_with (fn ms => module_count_text ms) shared)]]
                     (List.append
-                        (module_doc_nodes (Shared.read shared (fn ms => lib_doc mote ms)))
-                        [module_links root mote (Shared.read shared (fn ms => ms))]))] } in
+                        (module_doc_nodes (Shared.read_with (fn ms => lib_doc mote ms) shared))
+                        [module_links root mote (Shared.read_with (fn ms => ms) shared)]))] } in
     Built.page (at_base base rel) (Layout.document_with cfg (Shared.of (doc_shell (Option.some mote))) spec)
 
 /// The doc comment of a mote's `lib` module, its overview by convention.
@@ -448,8 +452,9 @@ def doc_nodes (doc : Option String) : List Html.Node :=
 
 /// A markdown string rendered to HTML nodes with the book's own options.
 def markdown_nodes (text : String) : List Html.Node :=
-    let doc : Shared Markdown.Document := Shared.of (Markdown.parse_with Markdown.site_options text) in
-    Markdown.to_html_nodes_with doc_html_options (Shared.read doc (fn d => d))
+    // ONE read of one owned value: no handle, no view.
+    Markdown.to_html_nodes_with doc_html_options
+        (Markdown.parse_with Markdown.site_options text)
 
 /// A signature as a Monad code block. `language-monad` is the class the
 /// book's own fences carry, so the page needs no extra rule for it.
@@ -461,16 +466,20 @@ def code_block (signature : String) : Html.Node :=
 
 /// The hub body: a heading, then one card per mote.
 def hub_body (motes : List DocMote) : List Html.Node :=
-    // `motes` is tested for emptiness and then walked; bind it as a `Shared`
-    // so both are reads of one owner rather than two uses of one binder.
-    let shared : Shared (List DocMote) := Shared.of motes in
-    Shared.read shared (fn ms =>
-        match ms {
-            List.empty => [element "p" List.empty [text "No motes to document."]],
-            List.cons _ rest =>
-                [element "div" [attr "class" "hub"]
-                    (List.append [hub_heading] (hub_sections ms))],
-        })
+    // ONE `match` on the list, so the parameter is used once: the emptiness test
+    // and the walk are the SAME match, and the tail is handed on to
+    // `hub_sections`. The `Shared` handle this used to mint existed only to make
+    // the emptiness test and the walk two reads of one owner; making them one
+    // match removes the need for it.
+    // The emptiness test and the walk are two reads of one list, so the list is
+    // bound to a BARE ALIAS first: an unannotated alias is exempt from the
+    // affine use count (`view-migration-state.md` rule 3). The `Shared` handle
+    // this used to mint existed only to make those two reads legal.
+    let ms := motes in
+    if List.is_empty ms
+    then [element "p" List.empty [text "No motes to document."]]
+    else [element "div" [attr "class" "hub"]
+        (List.append [hub_heading] (hub_sections ms))]
 
 /// The hub's heading, so the page names itself before the list of motes.
 def hub_heading : Html.Node :=

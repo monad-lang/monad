@@ -42,6 +42,7 @@
 /// offsets are checked against the payload length rather than the file length,
 /// so a truncated file is caught by the bounds rather than by an out-of-range
 /// read.
+use init::view {View, View.read_with}
 use std::io {IO.read_file_bytes}
 use std::path {Path}
 use std::map {Map, BTreeMap, BTreeMap.to_list}
@@ -206,7 +207,7 @@ def entry_of (j : Json) : Result Error Entry := match j {
 /// exactly what that is for (`init/src/shared.mo`), and a view may be passed to
 /// another `Shared` parameter -- which is how the three lookups are threaded.
 def entry_of_object (h : Shared (BTreeMap String Json)) : Result Error Entry :=
-    match Shared.read h (fn m => Json.object_get "dtype" m) {
+    match Shared.read_with (fn m => Json.object_get "dtype" m) h {
         Option.none => Result.err (Error.bad_header "an entry has no 'dtype'"),
         Option.some dt => entry_with_dtype h dt,
     }
@@ -236,7 +237,7 @@ def entry_with_offsets (dtype_s : String) (shape : List I64) (h : Shared (BTreeM
 /// integer. A float or a negative dimension is a header this reader refuses
 /// rather than truncates.
 def shape_of (h : Shared (BTreeMap String Json)) : Result Error (List I64) :=
-    match Shared.read h (fn m => Json.object_get "shape" m) {
+    match Shared.read_with (fn m => Json.object_get "shape" m) h {
         Option.none => Result.err (Error.bad_header "an entry has no 'shape'"),
         Option.some s => match Json.get_array s {
             Result.err e => Result.err (Error.bad_header e),
@@ -266,7 +267,7 @@ def dims_of (items : List Json) (acc : List I64) : Result Error (List I64) := ma
 
 /// `data_offsets` as `(begin, end)`.
 def offsets_of (h : Shared (BTreeMap String Json)) : Result Error (Pair I64 I64) :=
-    match Shared.read h (fn m => Json.object_get "data_offsets" m) {
+    match Shared.read_with (fn m => Json.object_get "data_offsets" m) h {
         Option.none => Result.err (Error.bad_header "an entry has no 'data_offsets'"),
         Option.some s => match Json.get_array s {
             Result.err e => Result.err (Error.bad_header e),
@@ -429,13 +430,13 @@ def decode_f32_go (bytes : Shared (Buf U8)) (start : I64) (count : I64) (i : I64
     if I64.lt i count
     then
         let at : I64 := start + (i * 4) in
-        let bits : U32 := Shared.read bytes (fn b =>
+        let bits : U32 := Shared.read_with (fn b =>
             let b2 := b in
             U32.or
                 (U32.or (U8.to_u32 (Buf.get_u8 b2 at))
                     (U32.shl (U8.to_u32 (Buf.get_u8 b2 (at + 1))) 8u32))
                 (U32.or (U32.shl (U8.to_u32 (Buf.get_u8 b2 (at + 2))) 16u32)
-                    (U32.shl (U8.to_u32 (Buf.get_u8 b2 (at + 3))) 24u32))) in
+                    (U32.shl (U8.to_u32 (Buf.get_u8 b2 (at + 3))) 24u32))) bytes in
         decode_f32_go bytes start count (i + 1)
             (Buf.set_f32_own out i (F32.of_bits bits))
     else out
@@ -497,7 +498,15 @@ def slice_ordered (xs : List U8) (start : I64) (len : I64) : List U8 :=
 /// reverses a reversed list back into order.
 #[terminating]
 def order_bytes (bytes : Shared (List U8)) (i : I64) (acc : List U8) : List U8 :=
-    match Shared.read bytes (fn bs => List.get i bs) {
+    // Per-step read of ONE element. `Shared.read_with` carries it out because
+    // `Copy (Option U8)` is declared below: `U8` is an immutable scalar, so an
+    // `Option` of it duplicates nothing. `bytes` is `Copy` (`Shared` always is),
+    // which is what lets the recursion hold it across steps.
+    // THE RESULT IS ANNOTATED: without it the checker solves `List.get i bs` to
+    // `Option A` and never narrows `A` to `U8`, so the `[Copy B]` gate has no
+    // instance to look up. `List.get_u8` would say it directly but only
+    // `Array` has that spelling.
+    match Shared.read_with (fn (bs : List U8) => List.get i bs) bytes {
         Option.some b => order_bytes bytes (i + 1) (List.cons b acc),
         Option.none => acc,
     }
@@ -521,7 +530,7 @@ def order_bytes (bytes : Shared (List U8)) (i : I64) (acc : List U8) : List U8 :
 /// about a reversal neither of them states in its type.
 def le_u64 (bs : List U8) : I64 :=
     let h : Shared (List U8) := Shared.of bs in
-    let n : I64 := Shared.read h (fn b => List.length b) in
+    let n : I64 := Shared.read_with (fn b => List.length b) h in
     le_u64_from h n 0 0
 
 #[terminating]
@@ -530,7 +539,7 @@ def le_u64_from (bs : Shared (List U8)) (n : I64) (acc : I64) (i : I64) : I64 :=
     then
         // `i` counts from the list's front, so the byte that is `i` positions
         // from the END carries weight `i`.
-        match Shared.read bs (fn b => List.get (n - 1 - i) b) {
+        match Shared.read_with (fn (b : List U8) => List.get (n - 1 - i) b) bs {
             Option.some b =>
                 // `U8` is AFFINE, so the byte is widened ONCE and the `I64` is
                 // what the branches below share: `U8.to_i64 b` written twice in
@@ -545,3 +554,17 @@ def le_u64_from (bs : Shared (List U8)) (n : I64) (acc : I64) (i : I64) : I64 :=
             Option.none => acc,
         }
     else acc
+
+/// A byte lookup that may miss: `U8` is an immutable scalar, so an `Option U8`
+/// duplicates nothing. CONCRETE, because a parametric `[Copy A] Copy (Option A)`
+/// is unsound on this checker (its premise is not discharged -- see
+/// plans/type-system/parametric-instance-premise-not-discharged.md).
+pub instance Copy (Option U8) {
+    def copy (o : Option U8) : Pair (Option U8) (Option U8) :=
+        match o {
+            some b => match Copy.copy b {
+                Pair.pair a b => Pair.pair (some a) (some b),
+            },
+            none => Pair.pair none none,
+        }
+}

@@ -596,7 +596,7 @@ def lsp_take_inflight (inflight : List (Pair I64 LspFeature)) (id : Shared Json)
         List.cons one rest =>
             match one {
                 Pair.pair want f =>
-                    if String.beq (I64.to_string want) (Shared.read id (fn j => lsp_id_text j))
+                    if String.beq (I64.to_string want) (Shared.read_with (fn j => lsp_id_text j) id)
                     then Pair.pair (Option.some f) (List.append (List.reverse acc) rest)
                     else lsp_take_inflight rest id (List.cons one acc)
             }
@@ -605,15 +605,22 @@ def lsp_take_inflight (inflight : List (Pair I64 LspFeature)) (id : Shared Json)
 /// A response's id as text, for comparison with the integer we recorded.
 /// A number id is rendered without quotes; a string id keeps them, which makes
 /// a numeric match impossible to confuse with a text one.
+///
+/// `id` is an owned parameter read three times, so it is reached through a BARE
+/// alias (`let j := id`): the affine rule exempts an unannotated alias from the
+/// use count, which is the language's own way of saying "read this many times"
+/// (`view-migration-state.md` rule 3). The old spelling minted a `Shared` and
+/// read through it, which allocated for no reason and went through an API that
+/// could hand out owners.
 def lsp_id_text (id : Json) : String :=
-    let shared := Shared.of id in
-    match (Shared.read shared (fn j => Json.get_num j)) {
+    let j := id in
+    match Json.get_num j {
         Result.ok num =>
             match (Json.get_num_i64 (Result.ok num)) {
                 Result.ok n => I64.to_string n,
-                Result.err _ => Shared.read shared (fn j => Json.to_string j)
+                Result.err _ => Json.to_string j
             },
-        Result.err _ => Shared.read shared (fn j => Json.to_string j)
+        Result.err _ => Json.to_string j
     }
 
 // ── The handshake ────────────────────────────────────────────────────────
@@ -763,15 +770,18 @@ def lsp_jump_from_result (result : Option Json) : Option LspJump :=
 
 /// One `Location` as a jump target: its uri and its start position, converted
 /// to a 1-based source line (the gutter's convention).
+///
+/// `loc` is an owned parameter read twice, so a bare alias carries the reads
+/// (see `lsp_id_text` for why that is the idiom and not a workaround).
 def lsp_location_jump (loc : Json) : Option LspJump :=
-    let shared := Shared.of loc in
-    match (Shared.read shared (fn j => rpc_field "uri" j)) {
+    let j := loc in
+    match rpc_field "uri" j {
         Option.none => Option.none,
         Option.some u =>
             match Json.get_str u {
                 Result.err _ => Option.none,
                 Result.ok uri =>
-                    match (Shared.read shared (fn j => rpc_field "range" j)) {
+                    match rpc_field "range" j {
                         Option.none => Option.none,
                         Option.some range => lsp_jump_at uri range
                     }
@@ -781,11 +791,11 @@ def lsp_location_jump (loc : Json) : Option LspJump :=
 /// The jump for a location `uri` whose `range` starts on the wire line the
 /// range names. Wire lines are 0-based; source lines are 1-based.
 def lsp_jump_at (uri : String) (range : Json) : Option LspJump :=
-    match (rpc_field "start" range) {
+    match rpc_field "start" range {
         Option.none => Option.none,
         Option.some start =>
-            let shared := Shared.of start in
-            match (Shared.read shared (fn j => rpc_field "line" j)) {
+            let j := start in
+            match rpc_field "line" j {
                 Option.none => Option.none,
                 Option.some l =>
                     match Json.get_num_i64 (Json.get_num l) {
@@ -797,7 +807,7 @@ def lsp_jump_at (uri : String) (range : Json) : Option LspJump :=
                             // test file's `lsp_feed_bytes` records).
                             let source_line : I64 := wire_line + 1 in
                             Option.some (LspJump.mk uri source_line
-                                (Shared.read shared (fn j => lsp_number_field "character" j)))
+                                (lsp_number_field "character" j))
                     }
             }
     }
@@ -835,15 +845,15 @@ def lsp_hover_from_result (result : Option Json) : Option String :=
 /// A hover `contents` value as text: the `MarkupContent.value` form, or a bare
 /// string, which the protocol also allows.
 def lsp_contents_text (contents : Json) : Option String :=
-    let shared := Shared.of contents in
-    match (Shared.read shared (fn j => rpc_field "value" j)) {
+    let j := contents in
+    match rpc_field "value" j {
         Option.some v =>
             match Json.get_str v {
                 Result.ok t => Option.some t,
                 Result.err _ => Option.none
             },
         Option.none =>
-            match Shared.read shared (fn j => Json.get_str j) {
+            match Json.get_str j {
                 Result.ok t => Option.some t,
                 Result.err _ => Option.none
             }
@@ -922,14 +932,14 @@ def lsp_completions_from_result (result : Option Json) : List LspCompletion :=
 
 /// One result value as items: the array form, or the wrapped object form.
 def lsp_completion_items (r : Json) : List LspCompletion :=
-    let shared := Shared.of r in
-    match Shared.read shared (fn j => Json.get_array j) {
+    let j := r in
+    match Json.get_array j {
         Result.ok items => lsp_completion_items_of items,
         Result.err _ =>
             // NOT AN ARRAY, SO TRY THE WRAPPER. A `null` result (a server with
             // nothing to offer) lands here too and answers the empty list, which
             // is the same answer an empty array gives.
-            match Shared.read shared (fn j => rpc_field "items" j) {
+            match rpc_field "items" j {
                 Option.none => List.empty,
                 Option.some items =>
                     match Json.get_array items {
@@ -954,13 +964,13 @@ def lsp_completion_items_of (items : List Json) : List LspCompletion :=
 
 /// One item, or `none` when it has no label to show.
 def lsp_completion_of (item : Json) : Option LspCompletion :=
-    let shared := Shared.of item in
-    match Shared.read shared (fn j => rpc_field "label" j) {
+    let j := item in
+    match rpc_field "label" j {
         Option.none => Option.none,
         Option.some label_value =>
             match Json.get_str label_value {
                 Result.err _ => Option.none,
-                Result.ok label => Option.some (lsp_completion_named shared label)
+                Result.ok label => Option.some (lsp_completion_named j label)
             }
     }
 
@@ -971,13 +981,14 @@ def lsp_completion_of (item : Json) : Option LspCompletion :=
 /// THE ORDER IS THE PROTOCOL'S PRIORITY, and it matters: `textEdit` is the newer and
 /// more precise form (it can also REPLACE a range), `insertText` is the older one,
 /// and the label is the last-resort fallback the spec itself names.
-def lsp_completion_named (shared : Shared Json) (label : String) : LspCompletion :=
-    let kind : I64 := Shared.read shared (fn j => lsp_completion_kind j) in
-    let detail : String := Shared.read shared (fn j => lsp_completion_detail j) in
-    match Shared.read shared (fn j => lsp_completion_new_text j) {
+def lsp_completion_named (item : Json) (label : String) : LspCompletion :=
+    let j := item in
+    let kind : I64 := lsp_completion_kind j in
+    let detail : String := lsp_completion_detail j in
+    match lsp_completion_new_text j {
         Option.some text => mk_completion label text true kind detail,
         Option.none =>
-            match Shared.read shared (fn j => lsp_completion_insert_text j) {
+            match lsp_completion_insert_text j {
                 Option.some text => mk_completion label text true kind detail,
                 // NO TEXT OF ITS OWN: insert the label, which the spec says is what
                 // a client does then. `inserting` stays true because something IS
@@ -1017,11 +1028,11 @@ def lsp_completion_kind (item : Json) : I64 :=
 /// hover, and for the same reason.
 def lsp_completion_detail (item : Json) : String :=
     // THE ITEM IS READ TWICE (`detail`, then `documentation`) and a `Json` is not
-    // `Copy`.
-    let shared := Shared.of item in
-    match Shared.read shared (fn j => rpc_string_field "detail" j) {
+    // `Copy`, so a bare alias carries the reads.
+    let j := item in
+    match rpc_string_field "detail" j {
         Option.some d => d,
-        Option.none => Shared.read shared (fn j => lsp_completion_doc j)
+        Option.none => lsp_completion_doc j
     }
 
 /// The `documentation` half of `lsp_completion_detail`.
@@ -1029,11 +1040,11 @@ def lsp_completion_doc (item : Json) : String :=
     match rpc_field "documentation" item {
         Option.none => "",
         Option.some doc =>
-            let doc_shared := Shared.of doc in
-            match Shared.read doc_shared (fn j => rpc_string_field "value" j) {
+            let d := doc in
+            match rpc_string_field "value" d {
                 Option.some v => v,
                 Option.none =>
-                    match Shared.read doc_shared (fn j => Json.get_str j) {
+                    match Json.get_str d {
                         Result.ok s => s,
                         Result.err _ => ""
                     }
@@ -1095,17 +1106,17 @@ def lsp_diagnostics_of (items : List Json) : List LspDiagnostic :=
 
 /// One diagnostic entry, with its START position's wire line/character.
 ///
-/// ONE SHARED HANDLE FOR `item`, and the fields are pulled in the order the
-/// nesting needs them: a `Json` is not `Copy`, so reading `item` for its range
-/// and then again for its message is two uses and the affine rule refuses it.
-/// `Shared` is the remedy the rest of this file uses for the same reason.
+/// `item` is an owned parameter read three times, so a BARE alias carries the
+/// reads (`let j := item`): the affine rule exempts an unannotated alias from
+/// the use count (`view-migration-state.md` rule 3). The fields are still pulled
+/// in the order the nesting needs them.
 def lsp_diagnostic_of (item : Json) : Option LspDiagnostic :=
-    let shared := Shared.of item in
-    let sev : I64 := Shared.read shared (fn j => lsp_number_field "severity" j) in
-    match Shared.read shared (fn j => lsp_message_text j) {
+    let j := item in
+    let sev : I64 := lsp_number_field "severity" j in
+    match lsp_message_text j {
         Option.none => Option.none,
         Option.some msg =>
-            match (Shared.read shared (fn j => rpc_field "range" j)) {
+            match rpc_field "range" j {
                 Option.none => Option.none,
                 Option.some range => lsp_diagnostic_range range sev msg
             }
@@ -1115,10 +1126,10 @@ def lsp_diagnostic_of (item : Json) : Option LspDiagnostic :=
 /// already read. `range` is read once here, so the caller may hand it over
 /// unshared.
 def lsp_diagnostic_range (range : Json) (sev : I64) (msg : String) : Option LspDiagnostic :=
-    let shared := Shared.of range in
-    let wire_line : I64 := Shared.read shared (fn j => lsp_number_field "line" (lsp_start_field j)) in
-    let finish : Json := Shared.read shared (fn j => lsp_end_field j) in
-    let start : Json := Shared.read shared (fn j => lsp_start_field j) in
+    let r := range in
+    let wire_line : I64 := lsp_number_field "line" (lsp_start_field r) in
+    let finish : Json := lsp_end_field r in
+    let start : Json := lsp_start_field r in
     let source_line : I64 := wire_line + 1 in
     Option.some
         (LspDiagnostic.mk source_line

@@ -1,6 +1,7 @@
 /// Session middleware over `HandlerT`: the handle is installed into the
 /// context, committed after the handler, and loadable on the next request.
 
+use init::view {View, View.clone}
 use std::test {}
 use http::cookie {SameSite}
 use http::strings {Strings.split_on}
@@ -35,7 +36,10 @@ def with_header (name : String) (value : String) (req : Request) : Request :=
     }
 
 def set_session_value (handle : Shared SessionHandle) : HandlerT IO Response := do {
-    let h : SessionHandle := Shared.read handle (fn h => h);
+    // A `SessionHandle` is one `Ref`, so duplicating it is lawful (`Copy
+    // SessionHandle`); the identity extraction through a `Shared` was the
+    // unsound spelling of the same thing.
+    let h : SessionHandle := Shared.with_view handle (fn v => View.clone v);
     let _u : Unit <- HandlerT.lift_io (SessionHandle.put h "k" "v");
     HandlerT.pure_io (Response.ok_text "ok")
 }
@@ -49,7 +53,7 @@ def set_value : HandlerT IO Response := do {
 }
 
 def read_session_value (handle : Shared SessionHandle) : HandlerT IO Response := do {
-    let h : SessionHandle := Shared.read handle (fn h => h);
+    let h : SessionHandle := Shared.with_view handle (fn v => View.clone v);
     let s : Session <- HandlerT.lift_io (SessionHandle.get h);
     match Session.get s "k" {
         Option.some v => HandlerT.pure_io (Response.ok_text v),

@@ -155,11 +155,11 @@ def guide_title (from : String) : String :=
 /// enough that a second pass to measure it is free.
 def guide_lines (rows : List Continuation) (acc : List String) : List String :=
     // THE ROWS ARE READ TWICE (the width pass, then the layout pass) and a
-    // `List` is not `Copy`. They ride one `Shared` handle; each pass reads
-    // through `Shared.read`.
-    let shared := Shared.of rows in
-    let width : I64 := Shared.read shared (fn r => guide_width r 0) in
-    Shared.read shared (fn r => guide_lines_go r width acc)
+    // `List` is not `Copy`, so they are bound to a BARE alias and passed to each
+    // pass as a parameter (`view-migration-state.md` rules 1 and 3).
+    let rs := rows in
+    let width : I64 := guide_width rs 0 in
+    guide_lines_go rs width acc
 
 /// The widest spelled remainder in `rows`.
 #[terminating]

@@ -122,13 +122,13 @@ pub def png_header_ok (h : PngHeader) : Result String Unit :=
 def row_bit (raw : Shared (Buf U8)) (row_start : I64) (bit_index : I64) (bd : I64) : I64 :=
     let byte_i : I64 := I64.add row_start (I64.div bit_index 8i64) in
     let shift : I64 := I64.sub (I64.sub 8i64 bd) (I64.rem bit_index 8i64) in
-    let byte : I64 := U8.to_i64 (Shared.read raw (fn b => Buf.get_u8 b byte_i)) in
+    let byte : I64 := U8.to_i64 (Shared.read_with (fn b => Buf.get_u8 b byte_i) raw) in
     I64.and (I64.shr byte shift) (I64.sub (I64.shl 1i64 bd) 1i64)
 
 /// A big-endian 16-bit sample at `i`.
 def sample16 (raw : Shared (Buf U8)) (i : I64) : I64 :=
-    I64.add (I64.mul (U8.to_i64 (Shared.read raw (fn b => Buf.get_u8 b i))) 256i64)
-        (U8.to_i64 (Shared.read raw (fn b => Buf.get_u8 b (I64.add i 1i64))))
+    I64.add (I64.mul (U8.to_i64 (Shared.read_with (fn b => Buf.get_u8 b i) raw)) 256i64)
+        (U8.to_i64 (Shared.read_with (fn b => Buf.get_u8 b (I64.add i 1i64)) raw))
 
 /// Scale a gray sample to 0..255.
 def scale_gray (s : I64) (bd : I64) : I64 :=
@@ -148,7 +148,7 @@ def gray_px (raw : Shared (Buf U8)) (row : I64) (x : I64) (bd : I64) (trns : Png
     : Result String PngRgba :=
     let s : I64 :=
         if I64.lt bd 8i64 then row_bit raw row (I64.mul x bd) bd
-        else if I64.beq bd 8i64 then U8.to_i64 (Shared.read raw (fn b => Buf.get_u8 b (I64.add row x)))
+        else if I64.beq bd 8i64 then U8.to_i64 (Shared.read_with (fn b => Buf.get_u8 b (I64.add row x)) raw)
         else sample16 raw (I64.add row (I64.mul x 2i64)) in
     let v : I64 := scale_gray s bd in
     let key : I64 := span_pair trns 0i64 in
@@ -166,9 +166,9 @@ def rgb_px (raw : Shared (Buf U8)) (row : I64) (x : I64) (bd : I64) (trns : PngS
     if I64.beq bd 8i64
     then
         let base : I64 := I64.add row (I64.mul x 3i64) in
-        let r : I64 := U8.to_i64 (Shared.read raw (fn rb => Buf.get_u8 rb base)) in
-        let g : I64 := U8.to_i64 (Shared.read raw (fn rb => Buf.get_u8 rb (I64.add base 1i64))) in
-        let b : I64 := U8.to_i64 (Shared.read raw (fn rb => Buf.get_u8 rb (I64.add base 2i64))) in
+        let r : I64 := U8.to_i64 (Shared.read_with (fn rb => Buf.get_u8 rb base) raw) in
+        let g : I64 := U8.to_i64 (Shared.read_with (fn rb => Buf.get_u8 rb (I64.add base 1i64)) raw) in
+        let b : I64 := U8.to_i64 (Shared.read_with (fn rb => Buf.get_u8 rb (I64.add base 2i64)) raw) in
         let a : U8 := if rgb_key_matches trns r g b then 0u8 else 255u8 in
         let px : PngRgba := { r := u8_of r, g := u8_of g, b := u8_of b, a := a } in
         Result.ok px
@@ -188,7 +188,7 @@ def palette_px (raw : Shared (Buf U8)) (row : I64) (x : I64) (bd : I64)
     (plte : PngSpan) (trns : PngSpan) : Result String PngRgba :=
     let idx : I64 :=
         if I64.lt bd 8i64 then row_bit raw row (I64.mul x bd) bd
-        else U8.to_i64 (Shared.read raw (fn b => Buf.get_u8 b (I64.add row x))) in
+        else U8.to_i64 (Shared.read_with (fn b => Buf.get_u8 b (I64.add row x)) raw) in
     let plen : I64 := span_len plte in
     if Bool.not (I64.lt (I64.add (I64.mul idx 3i64) 2i64) plen)
     then Result.err "palette index out of range"
@@ -206,11 +206,11 @@ def gray_alpha_px (raw : Shared (Buf U8)) (row : I64) (x : I64) (bd : I64)
     : Result String PngRgba :=
     let stride : I64 := I64.mul 2i64 (I64.div bd 8i64) in
     let base : I64 := I64.add row (I64.mul x stride) in
-    let v : I64 := U8.to_i64 (Shared.read raw (fn b => Buf.get_u8 b base)) in
+    let v : I64 := U8.to_i64 (Shared.read_with (fn b => Buf.get_u8 b base) raw) in
     let a : I64 :=
         if I64.beq bd 8i64
-        then U8.to_i64 (Shared.read raw (fn b => Buf.get_u8 b (I64.add base 1i64)))
-        else U8.to_i64 (Shared.read raw (fn b => Buf.get_u8 b (I64.add base 2i64))) in
+        then U8.to_i64 (Shared.read_with (fn b => Buf.get_u8 b (I64.add base 1i64)) raw)
+        else U8.to_i64 (Shared.read_with (fn b => Buf.get_u8 b (I64.add base 2i64)) raw) in
     let px : PngRgba := { r := u8_of v, g := u8_of v, b := u8_of v, a := u8_of a } in
     Result.ok px
 
@@ -219,10 +219,10 @@ def rgba_px (raw : Shared (Buf U8)) (row : I64) (x : I64) (bd : I64)
     let step : I64 := I64.div bd 8i64 in
     let stride : I64 := I64.mul 4i64 step in
     let base : I64 := I64.add row (I64.mul x stride) in
-    let r : I64 := U8.to_i64 (Shared.read raw (fn rb => Buf.get_u8 rb base)) in
-    let g : I64 := U8.to_i64 (Shared.read raw (fn rb => Buf.get_u8 rb (I64.add base step))) in
-    let b : I64 := U8.to_i64 (Shared.read raw (fn rb => Buf.get_u8 rb (I64.add base (I64.mul 2i64 step)))) in
-    let a : I64 := U8.to_i64 (Shared.read raw (fn rb => Buf.get_u8 rb (I64.add base (I64.mul 3i64 step)))) in
+    let r : I64 := U8.to_i64 (Shared.read_with (fn rb => Buf.get_u8 rb base) raw) in
+    let g : I64 := U8.to_i64 (Shared.read_with (fn rb => Buf.get_u8 rb (I64.add base step)) raw) in
+    let b : I64 := U8.to_i64 (Shared.read_with (fn rb => Buf.get_u8 rb (I64.add base (I64.mul 2i64 step))) raw) in
+    let a : I64 := U8.to_i64 (Shared.read_with (fn rb => Buf.get_u8 rb (I64.add base (I64.mul 3i64 step))) raw) in
     let px : PngRgba := { r := u8_of r, g := u8_of g, b := u8_of b, a := u8_of a } in
     Result.ok px
 

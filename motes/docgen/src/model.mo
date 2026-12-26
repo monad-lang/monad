@@ -69,6 +69,34 @@ pub instance Copy DocModule {
     def copy (m : DocModule) : Pair DocModule DocModule := Pair.pair m m
 }
 
+/// The collected module list is rendering INPUT: it is built once, never
+/// mutated while pages are rendered, and every page walks it several times
+/// (finding a module, counting them, linking them, building a sidebar).
+///
+/// A CONCRETE instance, not `[Copy A] Copy (List A)`: the parametric spelling is
+/// unsound on this checker because an instance's premise is not discharged
+/// (`instance [Copy A] Copy (Box A)` resolves for `Box (Cell I64)` -- see
+/// plans/type-system/parametric-instance-premise-not-discharged.md). A concrete
+/// instance has no premise to skip. `DocModule` is itself `Copy` and immutable,
+/// so duplicating the list shares one spine and cannot duplicate a `Cell`.
+pub instance Copy (List DocModule) {
+    def copy (ms : List DocModule) : Pair (List DocModule) (List DocModule) :=
+        Pair.pair ms ms
+}
+
+/// `find_module` answers an `Option DocModule`, and every page reads it
+/// through a `Shared` handle, which is `[Copy B]`-gated. CONCRETE, for the
+/// reason `Copy (List DocModule)` gives.
+pub instance Copy (Option DocModule) {
+    def copy (o : Option DocModule) : Pair (Option DocModule) (Option DocModule) :=
+        match o {
+            some m => match Copy.copy m {
+                Pair.pair a b => Pair.pair (some a) (some b),
+            },
+            none => Pair.pair none none,
+        }
+}
+
 /// One mote's API pages: its modules, in path order.
 pub struct DocMote {
     /// The mote's name as the manifest spells it.

@@ -270,13 +270,6 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             // extraction happens in C, so a non-`Copy` argument can be tested
             // against every element without being duplicated in source.
             else if String.beq target "view_call2v" then Option.some (NativeWrapKind.passthrough "monad_view_call2v")
-            // `View.with` (`init/src/view.mo`): read a `View A` by handing the
-            // payload to a continuation. Same runtime function as `view_scope`
-            // (`view_scope_impl`), so no new symbol -- only the handle differs
-            // (a view is the payload's own word, a `Cell` is the owning one).
-            // `passthrough`, not `raw_io_passthrough`: `View.with` returns the
-            // continuation's plain result, not an `IO` action.
-            else if String.beq target "view_read" then Option.some (NativeWrapKind.passthrough "monad_view_scope")
             // `View.map` (`init/src/view.mo`): apply `f` to the payload and
             // wrap the result in a FRESH cell, returning a `View B`. The
             // payload never escapes the View wrapper as an owner — this is
@@ -285,9 +278,6 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             else if String.beq target "view_map" then Option.some (NativeWrapKind.passthrough "monad_view_map")
             else if String.beq target "view_set" then Option.some (NativeWrapKind.passthrough "monad_view_set")
             else if String.beq target "view_free" then Option.some (NativeWrapKind.passthrough "monad_view_free")
-            // `view_scope` takes a CLOSURE, so it returns `RawIO` and its
-            // `.mo` wrapper adds the one `IO.mk` (`View.scope`).
-            else if String.beq target "view_scope" then Option.some (NativeWrapKind.raw_io_passthrough "monad_view_scope")
             // `init/src/view.mo`'s `Slot Empty/Full`: same one-word handle
             // ABI as `Cell`; `slot_empty` takes no argument. Pure for the
             // same reason -- the mutation is confined to the handle.
@@ -1416,7 +1406,6 @@ pub def runtime_declarations_for_with_ownership (kind : TargetKind) (ownership_o
     let d_view_split := mk_decl "monad_view_split" ["i64"] "i64" in
     let d123 := mk_decl "monad_view_set" ["i64", "i64"] "i64" in
     let d124 := mk_decl "monad_view_free" ["i64"] "i64" in
-    let d_view_scope := mk_decl "monad_view_scope" ["i64", "i64"] "i64" in
     let d_view_map := mk_decl "monad_view_map" ["i64", "i64"] "i64" in
     // `init/src/view.mo`'s `Slot`: the handle is one i64 word, the empty
     // constructor takes none, and `take`/`peek` return a built `Pair`.
@@ -1592,7 +1581,7 @@ pub def runtime_declarations_for_with_ownership (kind : TargetKind) (ownership_o
         d88, d91, d91a, d92, d93, d94, d95, d96, d97, d98, d99, d99a, d99a1, d99b, d100, d101, d102, d103,
         d104, d105, d106, d107, d111, d112, d113, d114, d115, d116,
         d117, d118, d119, d120, d121, d122, d123, d124, d150, d_view_split,
-        d_view_scope, d_view_map, d_view_call1, d_view_call2, d_view_call2v,
+        d_view_map, d_view_call1, d_view_call2, d_view_call2v,
         d160, d161, d162, d163, d164, d165,
         d200, d201, d202, d203, d204, d205, d206, d207, d208,
         d125, d126, d127, d128, d129, d130, d131, d132, d132a, d132b, d132c,

@@ -411,13 +411,6 @@ fn fire_or_accumulate(
       crate::core_native::poll_fiber(&args, globals, natives, cache)
     } else if name.as_str() == "io_bind" {
       crate::core_native::io_bind(&args, globals, natives, cache)
-    } else if name.as_str() == "view_scope" {
-      // `View.scope` applies its continuation, so it needs the evaluator.
-      crate::core_native::view_scope(&args, globals, natives, cache)
-    } else if name.as_str() == "view_read" {
-      // `View.read` applies its continuation too, but returns the bare
-      // result rather than a `RawIO` action (`init/src/view.mo`).
-      crate::core_native::view_read(&args, globals, natives, cache)
     } else if name.as_str() == "view_map" {
       // `View.map` applies its function and wraps the result in a fresh
       // cell, returning a `View B` (`init/src/view.mo`).

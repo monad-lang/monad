@@ -79,8 +79,8 @@ pub instance Copy InputBytes {
 /// The whole of `b` as a binary cursor.
 pub def InputBytes.of_buf (b : Shared (Buf U8)) : InputBytes :=
     // `b` is a `Shared` handle, so the payload is READ (never extracted): the
-    // length is all this needs, and `Shared.read` hands it to `Buf.length`.
-    let n : I64 := Shared.read b (fn buf => Buf.length buf) in
+    // length is all this needs, and `Shared.read_with` hands it to `Buf.length`.
+    let n : I64 := Shared.read_with (fn buf => Buf.length buf) b in
     let s : InputBytes := { b := b, pos := 0, end := n } in s
 
 /// A window `[from, to)` over the same buffer -- how a section's or a string
@@ -232,17 +232,17 @@ def bytes_list_go (b : Buf U8) (i : I64) (to : I64) (acc : List U8) : List U8 :=
 /// The first `n` bytes of the cursor as a `String`.
 pub def InputBytes.text (s : InputBytes) (n : I64) : String :=
     let m : I64 := bytes_clamp s n in
-    Shared.read s.b (fn buf => String.from_list (bytes_list_go buf s.pos (s.pos + m) List.empty))
+    Shared.read_with (fn buf => String.from_list (bytes_list_go buf s.pos (s.pos + m) List.empty)) s.b
 
 pub instance Input InputBytes {
     def input_len (s : InputBytes) : I64 := bytes_remaining s
     def input_offset (s : InputBytes) : I64 := s.pos
     def input_head (s : InputBytes) : Option U8 :=
-        if not (I64.lt s.pos s.end) then Option.none else Option.some (Shared.read s.b (fn buf => Buf.get_u8 buf s.pos))
+        if not (I64.lt s.pos s.end) then Option.none else Option.some (Shared.read_with (fn buf => Buf.get_u8 buf s.pos) s.b)
     def input_byte_at (n : I64) (s : InputBytes) : Option U8 :=
         if I64.lt n 0 then Option.none
         else if not (I64.lt n (bytes_remaining s)) then Option.none
-        else Option.some (Shared.read s.b (fn buf => Buf.get_u8 buf (s.pos + n)))
+        else Option.some (Shared.read_with (fn buf => Buf.get_u8 buf (s.pos + n)) s.b)
     def input_advance (n : I64) (s : InputBytes) : InputBytes :=
         let m : I64 := bytes_clamp s n in
         let r : InputBytes := { b := s.b, pos := s.pos + m, end := s.end } in r
@@ -250,7 +250,7 @@ pub instance Input InputBytes {
         let m : I64 := bytes_clamp s n in
         let r : InputBytes := { b := s.b, pos := s.pos, end := s.pos + m } in r
     def input_scan (pred : U8 -> Bool) (s : InputBytes) : I64 :=
-        Shared.read s.b (fn buf => scan_bytes_go pred buf s.pos (s.pos + bytes_remaining s) 0)
+        Shared.read_with (fn buf => scan_bytes_go pred buf s.pos (s.pos + bytes_remaining s) 0) s.b
     def input_text (n : I64) (s : InputBytes) : String := InputBytes.text s n
     def input_starts_with (lit : String) (s : InputBytes) : Bool :=
         String.beq (InputBytes.text s (String.length lit)) lit

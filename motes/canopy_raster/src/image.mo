@@ -80,10 +80,10 @@ pub def clamp_i (v : I64) (lo : I64) (hi : I64) : I64 :=
 /// The colour of pixel `(x, y)`.
 pub def Image.pixel (i : Image) (x : I64) (y : I64) : ColorBytes :=
     let at : I64 := Image.index i x y in
-    let r : U8 := Shared.read i.pixels (fn pb => Buf.get_u8 pb at) in
-    let g : U8 := Shared.read i.pixels (fn pb => Buf.get_u8 pb (I64.add at 1i64)) in
-    let b : U8 := Shared.read i.pixels (fn pb => Buf.get_u8 pb (I64.add at 2i64)) in
-    let a : U8 := Shared.read i.pixels (fn pb => Buf.get_u8 pb (I64.add at 3i64)) in
+    let r : U8 := Shared.read_with (fn pb => Buf.get_u8 pb at) i.pixels in
+    let g : U8 := Shared.read_with (fn pb => Buf.get_u8 pb (I64.add at 1i64)) i.pixels in
+    let b : U8 := Shared.read_with (fn pb => Buf.get_u8 pb (I64.add at 2i64)) i.pixels in
+    let a : U8 := Shared.read_with (fn pb => Buf.get_u8 pb (I64.add at 3i64)) i.pixels in
     let px : ColorBytes := { r := r, g := g, b := b, a := a } in
     px
 

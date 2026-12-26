@@ -2765,61 +2765,6 @@ fn ref_slot(handle: u64, name: &str) -> Result<usize, CoreEvalError> {
     .map_err(|_| CoreEvalError::NativeArgError(format!("{name}: no such ref {handle}")))
 }
 
-/// `View.scope`: hand the payload to a continuation, returning its result.
-/// The payload is never copied, which is what makes a non-`Copy` one lawful
-/// to observe. Evaluator-backed (it applies `f`), so not in `PURE_NATIVES`.
-pub fn view_scope(
-  args: &[Value],
-  globals: &crate::core_value::GlobalTable,
-  natives: &NativeTable,
-  cache: &mut crate::core_value::GlobalCache,
-) -> Result<Value, CoreEvalError> {
-  if args.len() < 2 {
-    return Err(CoreEvalError::NativeArgError(
-      "view_scope needs 2 args".into(),
-    ));
-  }
-  let handle = extract_handle_id(&args[0])?;
-  let idx = view_slot(handle, "view_scope")?;
-  let payload = views()?
-    .get(idx)
-    .and_then(|slot| slot.as_ref())
-    .cloned()
-    .ok_or_else(|| CoreEvalError::NativeArgError(format!("view_scope: no such Cell {handle}")))?;
-  let f = args[1].clone();
-  let out = crate::core_eval::apply(f, payload, globals, natives, cache)?;
-  raw_io_wrap(natives, out)
-}
-
-/// `View.read (v : View A) (f : A -> B) : B` (`init/src/view.mo`).
-///
-/// `View.scope`'s shape minus the `Cell`: a view holds the payload's own
-/// word (`view_split_impl` returns the same word it was given), so applying
-/// the continuation here is "read the payload, hand it over". Unlike
-/// `view_scope` the result is the BARE `B` -- `View.read` is not an `IO`
-/// operation, so there is no `raw_io_wrap`.
-pub fn view_read(
-  args: &[Value],
-  globals: &crate::core_value::GlobalTable,
-  natives: &NativeTable,
-  cache: &mut crate::core_value::GlobalCache,
-) -> Result<Value, CoreEvalError> {
-  if args.len() < 2 {
-    return Err(CoreEvalError::NativeArgError(
-      "view_read needs 2 args".into(),
-    ));
-  }
-  let handle = extract_handle_id(&args[0])?;
-  let idx = view_slot(handle, "view_read")?;
-  let payload = views()?
-    .get(idx)
-    .and_then(|slot| slot.as_ref())
-    .cloned()
-    .ok_or_else(|| CoreEvalError::NativeArgError(format!("view_read: no such Cell {handle}")))?;
-  let f = args[1].clone();
-  crate::core_eval::apply(f, payload, globals, natives, cache)
-}
-
 /// `View.map (f : A -> B) (v : View A) : View B` (`init/src/view.mo`).
 ///
 /// The sound replacement for `View.read`'s elimination shape: apply `f` to
@@ -3013,7 +2958,7 @@ fn view_apply(
     .cloned()
     .ok_or_else(|| CoreEvalError::NativeArgError(format!("view_call: no such Cell {handle}")))?;
   drop(reg);
-  // The evaluator applies a closure through `view_scope`-style dispatch; the
+  // The evaluator applies a closure through `core_eval::apply`; the
   // compiled backend does the same via `apply_closureN`. The interpreter's
   // application path is `core_eval`, so a `view_call*` there is surfaced as an
   // unimplemented native rather than silently answering a wrong value.
@@ -6213,43 +6158,11 @@ mod tests {
     assert_eq!(extract_handle_id(&written).unwrap(), handle);
   }
 
-  /// `view_read` is `View.scope`'s shape minus the `Cell` and minus the
-  /// `RawIO`: it applies its continuation to the payload and returns the
-  /// continuation's result BARE, where `view_scope` wraps it with
-  /// `raw_io_wrap`. That difference is the whole reason the reader exists —
-  /// a `Shared` over a non-`Copy` payload needs a plain `B` back, not an
-  /// `IO B` — so a silent regression to the wrapping form would change
-  /// every caller's type.
-  #[test]
-  fn test_view_read_returns_the_continuation_result_bare() {
-    let natives = test_natives();
-    let globals = crate::core_value::GlobalTable::new(vec![]);
-    let mut cache = crate::core_value::GlobalCache::new(0);
-
-    let created = view_new(&[int(41)], &natives).unwrap();
-    let handle = extract_handle_id(&created).unwrap();
-
-    // `fn x => 42` over whatever the view names: the body ignores its
-    // binder and answers a literal, so the returned value can only be the
-    // continuation's result. If `view_read` wrapped it as `RawIO.io 42` the
-    // assertion below would see a `Con`, not a `Lit`.
-    let f = Value::Closure {
-      body: std::sync::Arc::new(CoreIr::Lit(IrLit::Num(42, NumSuffix::I64))),
-      env: crate::core_value::Env::nil(),
-    };
-
-    let out = view_read(&[handle_value(handle), f], &globals, &natives, &mut cache).unwrap();
-    assert!(
-      matches!(out, Value::Lit(IrLit::Num(42, _))),
-      "view_read must return the bare continuation result, got {out:?}"
-    );
-  }
-
   /// `view_map` applies its function to the payload and wraps the result in
   /// a FRESH cell, returning the new cell's handle. The original cell is
-  /// untouched. This is the sound replacement for `view_read`'s elimination
-  /// shape -- the result is a `View B`, never a bare `B`. See
-  /// plans/type-system/view-read-map.md.
+  /// untouched. This replaced `view_read`'s elimination shape (which returned
+  /// a bare `B`) and `view_scope`'s `IO B` one: the result is a `View B`,
+  /// never a bare `B`. See plans/type-system/view-read-map.md.
   #[test]
   fn test_view_map_wraps_result_in_fresh_cell() {
     let natives = test_natives();

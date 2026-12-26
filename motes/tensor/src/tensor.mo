@@ -199,7 +199,7 @@ def map_loop (src : Shared (Buf F32)) (dst : Buf F32)
     (f : F32 -> F32) (i : I64) (n : I64) : Buf F32 :=
     if I64.lt i n
     then map_loop src (Buf.set_f32_own dst i
-        (f (Shared.read src (fn b => Buf.get_f32 b i)))) f (i + 1) n
+        (f (Shared.read_with (fn b => Buf.get_f32 b i) src))) f (i + 1) n
     else dst
 
 // ─── zip_with ────────────────────────────────────────────────────────
@@ -227,8 +227,8 @@ def zip_loop (left : Shared (Buf F32)) (right : Shared (Buf F32)) (dst : Buf F32
     (f : F32 -> F32 -> F32) (i : I64) (n : I64) : Buf F32 :=
     if I64.lt i n
     then zip_loop left right
-        (Buf.set_f32_own dst i (f (Shared.read left (fn b => Buf.get_f32 b i))
-            (Shared.read right (fn b => Buf.get_f32 b i))))
+        (Buf.set_f32_own dst i (f (Shared.read_with (fn b => Buf.get_f32 b i) left)
+            (Shared.read_with (fn b => Buf.get_f32 b i) right)))
         f (i + 1) n
     else dst
 
@@ -245,7 +245,7 @@ pub def Tensor.reduce (f : F32 -> F32 -> F32) (init : F32) (t : Tensor) : F32 :=
 def reduce_loop (src : Shared (Buf F32)) (f : F32 -> F32 -> F32)
     (acc : F32) (i : I64) (n : I64) : F32 :=
     if I64.lt i n
-    then reduce_loop src f (f acc (Shared.read src (fn b => Buf.get_f32 b i))) (i + 1) n
+    then reduce_loop src f (f acc (Shared.read_with (fn b => Buf.get_f32 b i) src)) (i + 1) n
     else acc
 
 // ─── matmul ──────────────────────────────────────────────────────────
@@ -284,8 +284,8 @@ def matmul_p (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
         match Buf.get_f32_own c idx {
             Pair.pair c0 c1 =>
                 let v := c0
-                    + Shared.read a (fn ab => Buf.get_f32 ab (i * k + p))
-                    * Shared.read b (fn bb => Buf.get_f32 bb (p * n + j)) in
+                    + Shared.read_with (fn ab => Buf.get_f32 ab (i * k + p)) a
+                    * Shared.read_with (fn bb => Buf.get_f32 bb (p * n + j)) b in
                 matmul_p a b (Buf.set_f32_own c1 idx v) i j (p + 1) k n,
         }
     else c
@@ -327,7 +327,7 @@ pub def Tensor.add_into (src : Shared (Buf F32)) (dst : Buf F32)
     then match Buf.get_f32_own dst i {
         Pair.pair d0 d1 =>
             Tensor.add_into src (Buf.set_f32_own d1 i
-                (d0 + Shared.read src (fn b => Buf.get_f32 b i))) (i + 1) n,
+                (d0 + Shared.read_with (fn b => Buf.get_f32 b i) src)) (i + 1) n,
     }
     else dst
 
@@ -436,7 +436,7 @@ def slice_row (src : Shared (Buf F32)) (dst : Buf F32) (off : I64) (stride : I64
     (r : I64) (c : I64) (cols : I64) : Buf F32 :=
     if I64.lt c cols
     then
-        let v := Shared.read src (fn b => Buf.get_f32 b (r * stride + c + off)) in
+        let v := Shared.read_with (fn b => Buf.get_f32 b (r * stride + c + off)) src in
         slice_row src (Buf.set_f32_own dst (r * cols + c) v) off stride r (c + 1) cols
     else dst
 
@@ -487,7 +487,7 @@ def transpose_row (src : Shared (Buf F32)) (dst : Buf F32)
     then
         // Source is `rows x cols`, destination is `cols x rows`, so
         // `(r, c) -> (c, r)` and the destination index is `c * rows + r`.
-        let v := Shared.read src (fn b => Buf.get_f32 b (r * cols + c)) in
+        let v := Shared.read_with (fn b => Buf.get_f32 b (r * cols + c)) src in
         transpose_row src (Buf.set_f32_own dst (c * rows + r) v) rows cols r (c + 1) cs
     else dst
 
@@ -515,7 +515,7 @@ def row_max_loop (src : Shared (Buf F32)) (dst : Buf F32)
     (rows : I64) (cols : I64) (r : I64) : Buf F32 :=
     if I64.lt r rows
     then
-        let seed := Shared.read src (fn b => Buf.get_f32 b (r * cols)) in
+        let seed := Shared.read_with (fn b => Buf.get_f32 b (r * cols)) src in
         let m := row_max_row src seed r 1 cols in
         row_max_loop src (Buf.set_f32_own dst r m) rows cols (r + 1)
     else dst
@@ -524,7 +524,7 @@ def row_max_loop (src : Shared (Buf F32)) (dst : Buf F32)
 def row_max_row (src : Shared (Buf F32)) (acc : F32) (r : I64) (c : I64) (cols : I64) : F32 :=
     if I64.lt c cols
     then
-        let v := Shared.read src (fn b => Buf.get_f32 b (r * cols + c)) in
+        let v := Shared.read_with (fn b => Buf.get_f32 b (r * cols + c)) src in
         row_max_row src (if F32.gt v acc then v else acc) r (c + 1) cols
     else acc
 
@@ -555,7 +555,7 @@ def row_sum_loop (src : Shared (Buf F32)) (dst : Buf F32)
 def row_sum_row (src : Shared (Buf F32)) (acc : F64) (r : I64) (c : I64) (cols : I64) : F64 :=
     if I64.lt c cols
     then row_sum_row src
-        (acc + F32.to_f64 (Shared.read src (fn b => Buf.get_f32 b (r * cols + c))))
+        (acc + F32.to_f64 (Shared.read_with (fn b => Buf.get_f32 b (r * cols + c)) src))
         r (c + 1) cols
     else acc
 
@@ -575,7 +575,7 @@ pub def Tensor.argmax (t : Tensor) : Result String I64 := match t {
         then Result.err "Tensor.argmax: empty tensor has no maximum"
         else
             let src : Shared (Buf F32) := Shared.of data in
-            let best := argmax_loop src (Shared.read src (fn b => Buf.get_f32 b 0)) 0 1 n in
+            let best := argmax_loop src (Shared.read_with (fn b => Buf.get_f32 b 0) src) 0 1 n in
             Result.ok best,
 }
 
@@ -583,7 +583,7 @@ pub def Tensor.argmax (t : Tensor) : Result String I64 := match t {
 def argmax_loop (src : Shared (Buf F32)) (best : F32) (best_i : I64) (i : I64) (n : I64) : I64 :=
     if I64.lt i n
     then
-        let v := Shared.read src (fn b => Buf.get_f32 b i) in
+        let v := Shared.read_with (fn b => Buf.get_f32 b i) src in
         if F32.gt v best
         then argmax_loop src v i (i + 1) n
         else argmax_loop src best best_i (i + 1) n

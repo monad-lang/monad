@@ -24,6 +24,7 @@
 /// because a program must be able to tell the null handle (0) from a live
 /// one. `ffi.mo` names them, so they are declared here and re-exported.
 
+use init::view {View, View.clone}
 use std::buf {Buf, Buf.length}
 use std::bytebuf {ByteBuf}
 // `Wave` and its host code are the PURE vocabulary in `web_event`, so an
@@ -183,8 +184,7 @@ pub def Audio.noise (c : AudioCtx) (gain : F64) (duration_ms : I64)
 pub def Audio.play_pcm (c : AudioCtx) (frames : Shared (Buf F32)) (sample_rate : I64)
     (gain : F64) : IO AudioNode :=
     do {
-        let id <- Shared.read frames
-            (fn buf => IO.mk (audio_play_pcm_raw c.id buf sample_rate gain));
+        let id <- Shared.with_view frames (fn __view => IO.mk (audio_play_pcm_raw c.id (View.clone __view) sample_rate gain));
         IO.pure { id := id : AudioNode }
     }
 

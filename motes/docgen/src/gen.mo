@@ -60,11 +60,13 @@ def extract_one (mote : String) (rest : List String) (acc : List DocMote)
 /// reference that is styled, not just structured.
 def write_all_ms (out : String) (motes : List DocMote) : IO (Result String I64) := do {
     let cfg : SiteConfig := site_config out;
-    // `motes` is read twice (the pages, then the hub), so it travels as a
-    // `Shared` handle: `Shared` is `Copy` and `Shared.read` reads through it.
-    let shared : Shared (List DocMote) := Shared.of motes;
-    let pages : List Built := List.append (Shared.read shared (fn ms => all_mote_pages cfg ms))
-        [DocRender.hub_page cfg "" (Shared.read shared (fn ms => ms)), DocRender.css_page ""];
+    // `motes` is read twice (the pages, then the hub), so it is bound to a bare
+    // alias: an unannotated alias is exempt from the affine use count
+    // (`view-migration-state.md` rule 3). No `Shared` handle, and no
+    // `Copy (List Built)`, is involved.
+    let ms := motes;
+    let pages : List Built := List.append (all_mote_pages cfg ms)
+        [DocRender.hub_page cfg "" ms, DocRender.css_page ""];
     Site.write_pages out pages
 }
 

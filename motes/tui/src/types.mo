@@ -194,3 +194,13 @@ pub type CellDelta {
     /// Clear a cell (set to default/empty)
     clear (row : I64) (col : I64)
 }
+
+/// A screen cell is a `String` and a `TextStyle`, both `Copy`, so duplicating a
+/// `Cell` shares both. The screen tests hold a rendered `Screen` in a `Shared`
+/// handle and read one cell out of it per assertion.
+pub instance Copy Cell {
+    def copy (c : Cell) : Pair Cell Cell :=
+        match Copy.copy c.style {
+            Pair.pair s1 s2 => Pair.pair { c with style := s1 } { c with style := s2 },
+        }
+}

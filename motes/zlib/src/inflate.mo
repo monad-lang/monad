@@ -20,6 +20,8 @@
 /// Errors travel in the state's `err` flag, not a `Result` match binder, so
 /// the loops stay self-recursive and the checker never sees an affine step
 /// binder read twice.
+use init::shared {Shared, Shared.with_view}
+use init::view {View, View.clone}
 use std::array {Array, Array.from_list, Array.get_or}
 use std::buf {Buf, Buf.get_i64, Buf.get_i64_own, Buf.get_u8, Buf.get_u8_own, Buf.new_i64, Buf.new_u8, Buf.set_i64_own, Buf.set_u8_own}
 use lib::crc {adler32_buf}
@@ -127,7 +129,7 @@ def refill_to (st : ZlibInflState) (need : I64) : ZlibInflState :=
     then st
     else if I64.lt st.pos st.end
     then
-        let byte : U32 := U8.to_u32 (Shared.read st.src (fn b => Buf.get_u8 b st.pos)) in
+        let byte : U32 := U8.to_u32 (Shared.read_with (fn b => Buf.get_u8 b st.pos) st.src) in
         let st_pos : ZlibInflState := { st with pos := I64.add st.pos 1i64 } in
         let st_bits : ZlibInflState := { st_pos with bits :=
             U32.or st_pos.bits (U32.shl byte (I64.to_u32 st_pos.nbits)) } in
@@ -173,7 +175,7 @@ def count_lengths (lengths : Shared (Buf I64)) (start : I64) (n : I64)
     if I64.lt (I64.sub n 1i64) i
     then IO.pure (Pair.pair max counts)
     else do {
-        let len : I64 := Shared.read lengths (fn b => Buf.get_i64 b (I64.add start i));
+        let len : I64 := Shared.read_with (fn b => Buf.get_i64 b (I64.add start i)) lengths;
         if I64.lt len 1i64
         then count_lengths lengths start n counts (I64.add i 1i64) max
         else do {
@@ -194,7 +196,7 @@ def fill_next_code (counts : Shared (Buf I64)) (nc : Buf I64) (len : I64) (code 
     if I64.lt 15i64 len
     then IO.pure nc
     else do {
-        let c : I64 := Shared.read counts (fn b => Buf.get_i64 b (I64.sub len 1i64));
+        let c : I64 := Shared.read_with (fn b => Buf.get_i64 b (I64.sub len 1i64)) counts;
         let code2 : I64 := I64.shl (I64.add code c) 1i64;
         let nc2 := Buf.set_i64_own nc len code2;
         fill_next_code counts nc2 (I64.add len 1i64) code2
@@ -216,7 +218,7 @@ def fill_codes (lengths : Shared (Buf I64)) (start : I64) (n : I64) (nc : Buf I6
     if I64.lt (I64.sub n 1i64) i
     then IO.pure (Pair.pair nc tab)
     else do {
-        let len : I64 := Shared.read lengths (fn b => Buf.get_i64 b (I64.add start i));
+        let len : I64 := Shared.read_with (fn b => Buf.get_i64 b (I64.add start i)) lengths;
         if I64.lt len 1i64
         then fill_codes lengths start n nc tab size (I64.add i 1i64)
         else do {
@@ -268,7 +270,7 @@ def decode_symbol (h : ZlibHuf) (st : ZlibInflState) : ZlibSymStep :=
     else
         let mask : I64 := I64.sub (I64.shl 1i64 h.maxbits) 1i64 in
         let idx : I64 := I64.and (U32.to_i64 st2.bits) mask in
-        let entry : I64 := Shared.read h.table (fn t => Buf.get_i64 t idx) in
+        let entry : I64 := Shared.read_with (fn t => Buf.get_i64 t idx) h.table in
         let len : I64 := I64.and (I64.div entry 65536i64) 0xFFFFi64 in
         if I64.lt len 1i64
         then
@@ -340,7 +342,7 @@ def stored_byte (st : ZlibInflState) : ZlibBitsStep :=
         step
     else if I64.lt st.pos st.end
     then
-        let value : I64 := U8.to_i64 (Shared.read st.src (fn b => Buf.get_u8 b st.pos)) in
+        let value : I64 := U8.to_i64 (Shared.read_with (fn b => Buf.get_u8 b st.pos) st.src) in
         let st2 : ZlibInflState := { st with pos := I64.add st.pos 1i64 } in
         let step : ZlibBitsStep := { state := st2, value := value } in
         step
@@ -578,7 +580,7 @@ def dynamic_block (st : ZlibInflState) (out : Buf U8) : IO (Pair ZlibInflState (
                             then IO.pure (Pair.pair al2 out)
                             else do {
                                 let lens_h : Shared (Buf I64) := Shared.of lens;
-                                if Bool.not (I64.lt 0i64 (Shared.read lens_h (fn b => Buf.get_i64 b 256i64)))
+                                if Bool.not (I64.lt 0i64 (Shared.read_with (fn b => Buf.get_i64 b 256i64) lens_h))
                                 then IO.pure (Pair.pair (bad al2) out)
                                 else do {
                                     let lit <- build_table lens_h 0i64 hlit;
@@ -655,8 +657,8 @@ def check_zlib_header (zdata : Shared (Buf U8)) (zlen : I64) : Result String Uni
     if I64.lt zlen 6i64
     then Result.err "zlib stream is too short"
     else
-        let cmf : I64 := U8.to_i64 (Shared.read zdata (fn b => Buf.get_u8 b 0i64)) in
-        let flg : I64 := U8.to_i64 (Shared.read zdata (fn b => Buf.get_u8 b 1i64)) in
+        let cmf : I64 := U8.to_i64 (Shared.read_with (fn b => Buf.get_u8 b 0i64) zdata) in
+        let flg : I64 := U8.to_i64 (Shared.read_with (fn b => Buf.get_u8 b 1i64) zdata) in
         let cm : I64 := I64.and cmf 0x0Fi64 in
         let cinfo : I64 := I64.div cmf 16i64 in
         let fcheck : I64 := I64.rem (I64.add (I64.mul cmf 256i64) flg) 31i64 in
@@ -672,12 +674,12 @@ def check_zlib_header (zdata : Shared (Buf U8)) (zlen : I64) : Result String Uni
         else Result.ok Unit.unit
 
 def be32_at (b : Shared (Buf U8)) (at : I64) : U32 :=
-    Shared.read b (fn buf =>
+    Shared.read_with (fn buf =>
         U32.or
             (U32.or (U32.shl (U8.to_u32 (Buf.get_u8 buf at)) 24u32)
                 (U32.shl (U8.to_u32 (Buf.get_u8 buf (I64.add at 1i64))) 16u32))
             (U32.or (U32.shl (U8.to_u32 (Buf.get_u8 buf (I64.add at 2i64))) 8u32)
-                (U8.to_u32 (Buf.get_u8 buf (I64.add at 3i64)))))
+                (U8.to_u32 (Buf.get_u8 buf (I64.add at 3i64))))) b
 
 /// After the final block: recover the stream end, check the Adler-32 trailer,
 /// and require the output to be exactly the declared size.
@@ -702,14 +704,17 @@ def finish_inflate (st : ZlibInflState) (out : Buf U8) (zdata : Shared (Buf U8))
 /// the number of bytes produced (`out_size` on success).
 ///
 /// The caller's `Shared` output handle is read once into an owned handle
-/// (`Shared.read` hands the payload to the lambda), which the decode loops
+/// (`Shared.read_with` hands the payload to the lambda), which the decode loops
 /// then thread through `Buf.set_u8_own`; the writes land in the same buffer
 /// the caller's handle views, so the public signature is unchanged.
 pub def inflate_into (zdata : Shared (Buf U8)) (zlen : I64) (out : Shared (Buf U8))
     (out_size : I64) : IO (Result String I64) :=
     match check_zlib_header zdata zlen {
         Result.err e => IO.pure (Result.err e),
-        Result.ok _ => Shared.read out (fn b => inflate_body zdata zlen b out_size),
+        // The body IS an `IO` action, so it is read through the view and the
+        // owned buffer is cloned out of it (`Buf U8` is `Copy`).
+        Result.ok _ => Shared.with_view out (fn v =>
+            inflate_body zdata zlen (View.clone v) out_size),
     }
 
 def inflate_body (zdata : Shared (Buf U8)) (zlen : I64) (out : Buf U8)

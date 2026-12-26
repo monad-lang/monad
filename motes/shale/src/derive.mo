@@ -250,9 +250,9 @@ def params_of (info : TypeInfo) : List String :=
 pub def derive_json_schema_meta (info : TypeInfo) : List MetaDecl :=
     // ONE destructure instead of three projections: `TypeInfo` carries no
     // `Copy` instance (`init/src/meta.mo` leaves it hand-written, with the
-    // reason), and the meta evaluator cannot lower `Shared.read` (`View.read`
-    // reaches a private native), so the fields are bound once here and threaded
-    // into the helper below.
+    // reason), and the meta evaluator cannot lower the `Shared` read path
+    // (`View.clone` reaches a private native), so the fields are bound once
+    // here and threaded into the helper below.
     match info {
         type_info name ctors => derive_json_schema_parts name List.empty ctors,
         type_info_params name params ctors => derive_json_schema_parts name params ctors,

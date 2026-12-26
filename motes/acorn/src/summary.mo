@@ -124,3 +124,14 @@ pub def Summary.chapters (entries : List NavEntry) : List NavChapter :=
 pub instance Copy NavChapter {
     def copy (c : NavChapter) : Pair NavChapter NavChapter := Pair.pair c c
 }
+
+/// A chapter is two `String`s (immutable pointers), so duplicating one shares
+/// both. This is what lets `build_from_summary` hold the chapter list in a
+/// `Shared` handle and read it for the pager and for `with_neighbours`. The
+/// `NavChapter` instance above already exists for that reason; what is added
+/// here is the LIST form, which the migration needed once `chapters` became the
+/// payload of a `Shared`.
+pub instance Copy (List NavChapter) {
+    def copy (cs : List NavChapter) : Pair (List NavChapter) (List NavChapter) :=
+        Pair.pair cs cs
+}

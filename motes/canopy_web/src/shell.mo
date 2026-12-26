@@ -21,6 +21,7 @@
 /// chord table the way the SDL half does: the event IS the operation. The
 /// `canopy` half is unchanged -- routing still answers with the text on
 /// `Routed.clipboard`, and the loop writes it back.
+use init::view {View, View.clone}
 use canopy::types {FontId, Modifiers, MouseButton, Primitive}
 use canopy_layout {Point, Rect, Size}
 use canopy_paint {Color}
@@ -152,7 +153,7 @@ pub def prevent_default (u : Unit) : IO Unit :=
 /// them agree, and a mismatch reports `false` rather than drawing a clipped or
 /// stale frame.
 pub def present (node : Node) (c : Canvas) : IO Bool :=
-    Shared.read (Canvas.buffer c) (fn b => Canvas.put_rgba node b (Canvas.width c) (Canvas.height c))
+    Shared.with_view (Canvas.buffer c) (fn v => Canvas.put_rgba node (View.clone v) (Canvas.width c) (Canvas.height c))
 
 /// Resize the DOM canvas's drawing buffer to its layout size times the device
 /// pixel ratio, and report the new pixel extent.

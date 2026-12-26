@@ -17,6 +17,14 @@
 ///
 /// To obtain an OWNER from one, use `Clone`: that is the explicit,
 /// cost-bearing escape (`Clone.clone` is being retyped to `A -> Pair A A`).
+///
+/// Reading it: `Shared.with_view s (fn v => …)` hands out the `View`, which is
+/// the general read and is sound for any payload. `Shared.read_with [Copy B]`
+/// reads a bare `Copy` value out, and `Shared.map` transforms while keeping the
+/// result wrapped. There is deliberately NO bare-`B` read: the old
+/// `Shared.read (s : Shared A) (f : A -> B) : B` was an elimination, and
+/// `Shared.read s (fn xs => xs)` twice gave two owners of one value. It is
+/// deleted, not deprecated (see `plans/type-system/view-read-map.md` §9).
 use init::copy {Copy}
 use init::view {Cell, View, View.clone, View.map, View.read_with}
 
@@ -68,26 +76,41 @@ pub def Shared.of (a : A) : Shared A :=
 pub def Shared.wrap (v : View A) : Shared A :=
     Shared.of_view v
 
-/// Read a `Shared` payload WITHOUT extracting it: hand `f` the payload and
-/// return `f`'s result.
+/// Reach the payload's VIEW without extracting it: hand `f` the `View A` the
+/// handle carries and return `f`'s result.
 ///
-/// This is the general read, and the one a non-`Copy` payload needs. `Shared`
-/// wraps a `View`, and a `View` is `#[opaque]`, so no arm can name the payload
-/// as an owner; `View.clone` is the other read but it is `[Copy A]`-gated, and
-/// a `List`, a map or a `Markdown.Document` has no `Copy`. `View.read` never
-/// duplicates the payload -- it is passed to `f` and dropped with the frame --
-/// which is what makes reading one lawful however many times it happens.
-pub def Shared.read (s : Shared A) (f : A -> B) : B :=
+/// This replaces the old `Shared.read (s : Shared A) (f : A -> B) : B`, which
+/// returned a bare `B` and was therefore an ELIMINATION. With `B = A` and
+/// `f = fn x => x` it produced an owning alias of the payload, and since
+/// `Shared A` is `Copy` that could be repeated: two owners of one value
+/// (measured: `Shared.read s (fn xs => xs)` twice on a `Shared (List I64)`
+/// type-checks with 0 errors). The re-readable-container rule
+/// (`view_rules.mo`) only rejects a `Shared` over a *linear* payload, so a
+/// `List`, a map or a struct payload reached the hole.
+///
+/// Handing out the `View` instead is sound in every case: a `View` is
+/// `#[opaque]` and its only readers are gated (`View.clone [Copy A]`,
+/// `View.read_with [Copy B]`) or keep the result wrapped (`View.map`,
+/// `View.scope_with`). The payload can never appear as a bare owner, so a
+/// `Shared (List I64)` is as safe as a `Shared (Cell I64)`.
+///
+/// A caller that wants a `Copy` value reads it out with `View.read_with`:
+///
+/// ```monad,ignore
+/// Shared.with_view s (fn v => View.read_with (fn xs => List.length xs) v)
+/// ```
+///
+/// A caller whose result is NOT `Copy` must stay in `View` land
+/// (`View.map`) or restructure — there is deliberately no bare-`B` escape.
+pub def Shared.with_view (s : Shared A) (f : View A -> B) : B :=
     match s {
-        Shared.of_view view => View.read view f,
+        Shared.of_view view => f view,
     }
 
 // ── Shared.map / Shared.read_with: the sound API ────────────────────
 //
-// `Shared.read` above has the same elimination shape as `View.read`: it
-// returns a bare `B`. For `Shared` this is less exploitable because `Shared
-// (Cell I64)` is rejected by the re-readable-container rule -- but the shape
-// is still wrong in principle. The sound API keeps the payload wrapped.
+// `Shared.with_view` above hands out the `View`, which keeps the payload
+// wrapped at every step. The two below are the conveniences built on it.
 //
 // See plans/type-system/view-read-map.md.
 

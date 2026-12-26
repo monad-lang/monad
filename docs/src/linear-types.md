@@ -76,8 +76,8 @@ syntax: there is no `&T` spelling and none is planned. **The type is the
 mode.** It wraps an opaque `View A` and is `Copy` regardless of `A` — the
 handle duplicates, the payload never does. The old `#[shared]` marker and
 the borrowed-view machinery it keyed are deleted: reading a payload goes
-through `Shared.read`'s continuation or `View.clone` (`[Copy A]`), never
-through a match.
+through `Shared.with_view`'s continuation, `Shared.read_with` (`[Copy B]`) or
+`View.clone` (`[Copy A]`), never through a match.
 
 A **function-typed binder** is measured by *moves*, not raw mentions:
 calling a closure (`f x`) reads it and may happen any number of times,

@@ -386,7 +386,7 @@ pub def spine_of (t : Term) : Spine := Spine.mk (spine_head_of t) (spine_args_of
 /// it too.
 #[partial]
 def step_spine (defs : HashMap String Term) (hd : Term) (args : List Term) : Option Term :=
-    match view_read_step hd args {
+    match view_read_with_step hd args {
         Option.some fired => Option.some fired,
         Option.none => step_spine_inner defs hd args,
     }
@@ -409,20 +409,24 @@ def step_spine_inner (defs : HashMap String Term) (hd : Term) (args : List Term)
         _ => reapply_spine (unfold_def defs (term_peel hd)) args,
     }
 
-/// The inlined `View.read`: `view_read_raw v (fn x => body)`, a runtime
-/// closure application (`apply_closure1_impl`) the kernel subset cannot emit.
-/// In the kernel subset the payload word IS `v` -- the same erasure that lets
-/// the emitter collapse `Shared.of` to its payload -- so the read beta-reduces
-/// statically to `body[x := v]` and the load inside it stays first-order.
-/// Both spellings are accepted: the def name and the `#[native]` symbol.
+/// The inlined `View.read_with`: `(f : A -> B) (v : View A)` with `B` a `Copy`
+/// scalar, a runtime closure application (`apply_closure1_impl`) the kernel
+/// subset cannot emit. In the kernel subset the payload word IS `v` -- the same
+/// erasure that lets the emitter collapse `Shared.of` to its payload -- so the
+/// read beta-reduces statically to `body[x := v]` and the load inside it stays
+/// first-order.
+///
+/// Both spellings are accepted: the def name and the `#[native]` symbol. The
+/// def takes `f` FIRST (`View.read_with f v`), which is the argument order the
+/// rest of the tree was migrated onto; the `#[native]` takes the view first.
 #[partial]
-def view_read_step (hd : Term) (args : List Term) : Option Term :=
+def view_read_with_step (hd : Term) (args : List Term) : Option Term :=
     let name : String := head_name hd in
-    if Bool.not (String.beq name "view_read_raw" || String.beq name "view_read")
+    if Bool.not (String.beq name "view_read_with" || String.beq name "view_read_with_raw")
     then Option.none
     else match args {
-        List.cons v rest => match rest {
-            List.cons f more => match term_peel f {
+        List.cons f rest => match rest {
+            List.cons v more => match term_peel f {
                 Term.lam _b _typ body => Option.some (reapply (beta_reduce body v) more),
                 _ => Option.none,
             },
@@ -471,11 +475,11 @@ def iota_elim_or_buf (e : Elim) : Option Term :=
         },
     }
 
-/// The inlined `Shared.read` destructure: `match s { Shared.of_view v => rest }`
+/// The inlined `Shared` destructure: `match s { Shared.of_view v => rest }`
 /// standing over a bare handle. In the kernel subset a `Shared` word IS its
 /// payload -- the emitter erases `Shared.of` to the payload word -- so the
 /// view field binder is the scrutinee itself. What remains is the
-/// `view_read_raw` call, which `view_read_step` beta-reduces next.
+/// `View.read_with` call, which `view_read_with_step` beta-reduces next.
 #[partial]
 def iota_shared_view (e : Elim) : Option Term :=
     match e {

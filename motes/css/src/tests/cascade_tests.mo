@@ -512,10 +512,10 @@ def corpus_sheet_agrees (oak : OakSheet) : Bool :=
     match Css.parse oak.source {
         Result.err _ => Bool.false,
         Result.ok s =>
-            let h := Shared.of s in
+            let h := s in
             let div : CssElement := CssElement.with_attr (CssElement.of "div") "class" "oak-btn" in
             let btn : CssElement := CssElement.with_prev (CssElement.of "button") div in
-            Bool.and (Shared.read h (fn s => paths_agree s div)) (Shared.read h (fn s => paths_agree s btn))
+            Bool.and (paths_agree s div) (paths_agree s btn)
     }
 
 // ═══ At-rules contribute NOTHING to the cascade ═══

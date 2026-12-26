@@ -77,9 +77,12 @@ def docs_base : String := "motes/docs/"
 /// reports the count either way.
 def Website.api_pages (cfg : SiteConfig) : IO (List Built) := do {
     let motes <- extract_motes documented_motes List.empty;
-    let shared := Shared.of motes;
-    return (List.append (Shared.read shared (fn ms => all_mote_pages cfg ms))
-        [Shared.read shared (fn ms => DocRender.hub_page cfg docs_base ms), DocRender.css_page docs_base])
+    // The mote list is read twice (the per-mote pages, then the hub). A bare
+    // alias carries both reads (`view-migration-state.md` rule 3), so no
+    // `Shared` handle and no `Copy Built` is needed.
+    let ms := motes;
+    return (List.append (all_mote_pages cfg ms)
+        [DocRender.hub_page cfg docs_base ms, DocRender.css_page docs_base])
 }
 
 #[terminating]

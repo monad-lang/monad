@@ -763,20 +763,10 @@ static rt_word view_payload_impl(rt_word handle) {
     return c->payload;
 }
 
-/* Scoped observation (`View.scope`): hand the payload to a continuation and
-   return its result. The payload is never copied or stored, which is what
-   makes it the lawful way to read a non-`Copy` one. */
-static rt_word view_scope_impl(rt_word handle, rt_word f) {
-    CellObj* c = cell_of(handle);
-    if (!c) return 0;
-    return (rt_word)(intptr_t)apply_closure1_impl(RT_PTR(f), (int64_t)(intptr_t)c->payload);
-}
-
 /* `View.map`: apply `f` to the payload and wrap the result in a FRESH cell.
    The original cell is untouched. The result is a `View B` — the payload
    never escapes the View wrapper as an owner, which is what makes this
-   sound where `view_scope_impl` (returning a bare `B`) is not. See
-   plans/type-system/view-read-map.md. */
+   sound. See plans/type-system/view-read-map.md. */
 static rt_word view_map_impl(rt_word handle, rt_word f) {
     CellObj* c = cell_of(handle);
     if (!c) return 0;
@@ -2294,7 +2284,6 @@ rt_word monad_view_free(rt_word handle) { return view_free_impl(handle); }
    `view_set` (one layout, one tag), and only the two ATOMIC read-modify-writes
    stay their own natives -- no `view_*` op is atomic, and `Ref` is shared
    across fibers (see `ref_update_impl`). */
-rt_word monad_view_scope(rt_word handle, rt_word f) { return view_scope_impl(handle, f); }
 rt_word monad_view_map(rt_word handle, rt_word f) { return view_map_impl(handle, f); }
 rt_word monad_view_update(rt_word handle, rt_word f) { return ref_update_impl(handle, f); }
 int64_t monad_view_add_i64(rt_word handle, int64_t delta) { return ref_add_i64_impl(handle, delta); }

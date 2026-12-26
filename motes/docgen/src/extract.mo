@@ -226,7 +226,7 @@ pub def DocExtract.doc_comment_of (lines : Shared (List String)) (line : I64) : 
 /// nor an attribute: a blank line, a plain `//`, or another declaration.
 #[partial]
 def doc_lines_before (lines : Shared (List String)) (line : I64) (acc : List String) : Option String :=
-    match Shared.read lines (fn ls => nth_line ls line) {
+    match Shared.read_with (fn ls => nth_line ls line) lines {
         Option.none => finish_doc_lines acc,
         Option.some text =>
             let trimmed : String := String.trim text in
@@ -256,7 +256,7 @@ def module_doc_of (lines : Shared (List String)) : Option String :=
 /// other line ends it.
 #[partial]
 def doc_lines_at (lines : Shared (List String)) (line : I64) (acc : List String) : List String :=
-    match Shared.read lines (fn ls => nth_line ls line) {
+    match Shared.read_with (fn ls => nth_line ls line) lines {
         Option.none => acc,
         Option.some text =>
             let trimmed : String := String.trim text in
@@ -284,11 +284,11 @@ def finish_doc_lines (acc : List String) : Option String :=
     // `acc` is tested for emptiness and then joined, so bind it as a `Shared`
     // and read the pair (the test, then the join) through the one handle.
     let shared : Shared (List String) := Shared.of acc in
-    Shared.read shared (fn ls =>
+    Shared.read_with (fn ls =>
         match ls {
             List.empty => Option.none,
             List.cons _ rest => Option.some (String.trim (join_doc_lines ls "")),
-        })
+        }) shared
 
 #[partial]
 def join_doc_lines (lines : List String) (acc : String) : String :=

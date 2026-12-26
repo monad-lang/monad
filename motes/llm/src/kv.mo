@@ -106,26 +106,28 @@ def kv_head_of (cfg : ModelConfig) (g : I64) : I64 :=
 /// query's INDEX IN ITS BLOCK, and here that index is always 0 while the
 /// position that matters is `pos`. See the module doc.
 #[terminating]
-def scores_go (q_row : Shared (List F32)) (k : Shared (List (List F32))) (scale : F32)
+def scores_go (q_row : List F32) (k : List (List F32)) (scale : F32)
     (pos : I64) (j : I64) (n_keys : I64) (acc : List F32) : List F32 :=
     if I64.lt j n_keys
     then
+        let qs := q_row in
+        let ks := k in
         let s : F32 :=
             if I64.lt pos j
             then mask_value
             else
-                let k_row : List F32 := Shared.read k (fn ks => match List.get j ks {
+                let k_row : List F32 := match List.get j ks {
                     Option.some r => r,
                     Option.none => List.empty,
-                }) in
-                Shared.read q_row (fn q => dot q k_row) * scale
+                } in
+                dot qs k_row * scale
         in
-        scores_go q_row k scale pos (j + 1) n_keys (List.cons s acc)
+        scores_go qs ks scale pos (j + 1) n_keys (List.cons s acc)
     else Nn.softmax (List.reverse acc)
 
 /// The masked-and-softmaxed score row for one query at absolute position `pos`
 /// against `n_keys` cached keys.
-pub def scores (q_row : Shared (List F32)) (k : Shared (List (List F32)))
+pub def scores (q_row : List F32) (k : List (List F32))
     (scale : F32) (pos : I64) (n_keys : I64) : List F32 :=
     scores_go q_row k scale pos 0 n_keys List.empty
 
@@ -154,7 +156,7 @@ pub def append_row (rows : List (List F32)) (row : List F32) : List (List F32) :
 def project_row (w : List (List F32)) (x : List F32) (n_out : I64)
     : List F32 :=
     let xs : List (List F32) := [List.append x List.empty] in
-    first_row (apply_rows (Shared.of w) (Shared.of xs) 1 n_out 0 List.empty)
+    first_row (apply_rows w xs 1 n_out 0 List.empty)
 
 def first_row (rows : List (List F32)) : List F32 := match rows {
     List.empty => List.empty,
@@ -165,12 +167,12 @@ def first_row (rows : List (List F32)) : List F32 := match rows {
 ///
 /// `q_row` is the new query's row for THIS head, already narrowed to the head's
 /// column range; `lc` supplies the cached keys and values for the KV head.
-pub def attend_head (cfg : ModelConfig) (k v : Shared (List (List F32)))
-    (q_row : Shared (List F32)) (pos : I64) : List F32 :=
+pub def attend_head (cfg : ModelConfig) (k : List (List F32)) (v : List (List F32))
+    (q_row : List F32) (pos : I64) : List F32 :=
     let hd : I64 := I64.div cfg.d_model cfg.n_heads in
     let n_keys : I64 := I64.add pos 1 in
     let probs : List F32 := scores q_row k (head_scale cfg) pos n_keys in
-    attend_row_out v (Shared.of probs) n_keys hd 0 List.empty
+    attend_row_out v probs n_keys hd 0 List.empty
 
 // ─── tests ───────────────────────────────────────────────────────────
 
@@ -250,8 +252,8 @@ def test_a_cached_step_masks_the_future : Bool :=
     let k : List (List F32) := [[1.0f32, 0.0f32], [0.0f32, 1.0f32]] in
     let v : List (List F32) := [[10.0f32, 0.0f32], [0.0f32, 99.0f32]] in
     let q : List F32 := [1.0f32, 0.0f32] in
-    let probs : List F32 := scores (Shared.of q) (Shared.of k) 1.0f32 0 2 in
-    let out : List F32 := attend_row_out (Shared.of v) (Shared.of probs) 2 2 0 List.empty in
+    let probs : List F32 := scores q k 1.0f32 0 2 in
+    let out : List F32 := attend_row_out v probs 2 2 0 List.empty in
     // Key 0 has probability 1, key 1 about 0 -- so `out` is v[0] exactly.
     same_floats out [10.0f32, 0.0f32] 0 2
 
@@ -263,8 +265,8 @@ def test_a_cached_step_at_the_end_sees_everything : Bool :=
     let k : List (List F32) := [[1.0f32], [1.0f32]] in
     let v : List (List F32) := [[10.0f32], [20.0f32]] in
     let q : List F32 := [1.0f32] in
-    let probs : List F32 := scores (Shared.of q) (Shared.of k) 1.0f32 1 2 in
-    let out : List F32 := attend_row_out (Shared.of v) (Shared.of probs) 2 1 0 List.empty in
+    let probs : List F32 := scores q k 1.0f32 1 2 in
+    let out : List F32 := attend_row_out v probs 2 1 0 List.empty in
     // Two equal keys softmax to 0.5 each, so the value is the midpoint.
     same_floats out [15.0f32] 0 1
 
@@ -297,10 +299,10 @@ def test_cached_attention_matches_the_uncached_path : Bool :=
     // The oracle: attend the whole 2-key block with all three query rows. Row 1
     // is the one at position 1, so it sees both keys. The handles are bound once
     // because both the oracle and the cached path read the same K/V.
-    let kh : Shared (List (List F32)) := Shared.of k in
-    let vh : Shared (List (List F32)) := Shared.of v in
+    let kh := k in
+    let vh := v in
     let uncached : List (List F32) :=
-        attend_all (Shared.of q_rows) kh vh 1.0f32 3 2 0 List.empty in
+        attend_all q_rows kh vh 1.0f32 3 2 0 List.empty in
     match List.get 1 uncached {
         Option.none => false,
         Option.some expect =>
@@ -309,7 +311,7 @@ def test_cached_attention_matches_the_uncached_path : Bool :=
             let q : List F32 := [0.0f32, 1.0f32] in
             let cached : List F32 :=
                 attend_row_out vh
-                    (Shared.of (scores (Shared.of q) kh 1.0f32 1 2))
+                    (scores q kh 1.0f32 1 2)
                     2 2 0 List.empty in
             same_floats cached expect 0 2,
     }

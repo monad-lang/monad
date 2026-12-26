@@ -17,7 +17,7 @@
 // last answer put there -- read through `EditorState.lsp_session_of`. Nothing
 // here sends, records or requests; `commands.mo` owns every side of that.
 
-use init::shared {Shared}
+use init::shared {Shared, Shared.read_with}
 use lib::model {EditorState}
 use lib::lsp_client {LspSession, LspCompletion}
 use lib::picker {Picker.clamp_selected}
@@ -35,10 +35,12 @@ pub def completion_home : I64 := 0
 
 /// The row the highlight names, clamped into the live list.
 pub def completion_selected (st : EditorState) (selected : I64) : Option LspCompletion :=
-    let shared := Shared.of (live_completions st) in
-    let len : I64 := Shared.read shared (fn rows => List.length rows) in
-    Shared.read shared (fn rows =>
-        completion_nth rows (Picker.clamp_selected selected len))
+    // The row list is read twice: once for its length, once for the row. A BARE
+    // ALIAS carries both reads (`view-migration-state.md` rule 3), so no
+    // `Shared` handle and no `Copy (Option LspCompletion)` is needed.
+    let rows := live_completions st in
+    let len : I64 := List.length rows in
+    completion_nth rows (Picker.clamp_selected selected len)
 
 /// The row at `i`, or `none` past the end.
 #[terminating]

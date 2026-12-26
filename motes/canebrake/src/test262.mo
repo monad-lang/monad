@@ -34,7 +34,7 @@ use std::io {IO.println, IO.read_file, IO.list_dir, IO.is_dir}
 use std::stream {StreamError}
 use std::path {Path, Path.file_name}
 use std::list {}
-use init::shared {Shared}
+use init::shared {Shared, Shared.read_with}
 use lib::error {CbError, CbError.exit_code, CbError.message}
 use lib::pipeline {cb_compile_pure, CbProgram, CbProgram.script}
 use lib::interp {cb_interp_script, CbExit, CbExit.threw, CbExit.out_of_fuel, CbExit.broke, CbExit.store}
@@ -317,14 +317,14 @@ def cb_harness_lookup_one (name : String) (p : Pair String String) (rest : List 
 
 /// Prepend the harness sources for the case's includes, in order. A missing
 /// include skips the case with a reason. The harness list travels behind one
-/// Shared handle because it is read once per include of every case.
+/// bare alias because it is read once per include of every case.
 #[terminating]
-def cb_with_includes (includes : List String) (harness : Shared (List (Pair String String)))
+def cb_with_includes (includes : List String) (harness : List (Pair String String))
     (source : String) : Result CbVerdict String :=
     cb_with_includes_go includes harness source List.empty
 
 #[terminating]
-def cb_with_includes_go (includes : List String) (harness : Shared (List (Pair String String)))
+def cb_with_includes_go (includes : List String) (harness : List (Pair String String))
     (source : String) (acc : List String) : Result CbVerdict String :=
     match includes {
         List.empty => Result.ok (String.concat_list (List.reverse (List.cons source acc))),
@@ -332,12 +332,16 @@ def cb_with_includes_go (includes : List String) (harness : Shared (List (Pair S
     }
 
 #[terminating]
-def cb_with_include (name : String) (rest : List String) (harness : Shared (List (Pair String String)))
+def cb_with_include (name : String) (rest : List String) (harness : List (Pair String String))
     (source : String) (acc : List String) : Result CbVerdict String :=
-    Shared.read harness (fn items => cb_with_include_of name rest harness items source acc)
+    // A bare alias: the affine rule exempts an unannotated alias from the use
+    // count, so two reads of the same list are fine as long as both go through
+    // it (`view-migration-state.md` rule 3).
+    let h := harness in
+    cb_with_include_of name rest h h source acc
 
 #[terminating]
-def cb_with_include_of (name : String) (rest : List String) (harness : Shared (List (Pair String String)))
+def cb_with_include_of (name : String) (rest : List String) (harness : List (Pair String String))
     (items : List (Pair String String)) (source : String) (acc : List String) : Result CbVerdict String :=
     match cb_harness_lookup name items {
         Option.none =>
@@ -351,7 +355,7 @@ def cb_with_include_of (name : String) (rest : List String) (harness : Shared (L
 /// compile, run. The frontmatter is destructured once and the fields travel
 /// as separate parameters so no struct is read twice.
 #[partial]
-def cb_case_verdict (source : String) (harness : Shared (List (Pair String String))) (fuel : I64) : CbVerdict :=
+def cb_case_verdict (source : String) (harness : List (Pair String String)) (fuel : I64) : CbVerdict :=
     match cb_fm_parse (cb_fm_text source) {
         { flags, includes, features, neg_phase, neg_type } =>
             cb_case_flags source flags includes features neg_phase neg_type harness fuel,
@@ -360,7 +364,7 @@ def cb_case_verdict (source : String) (harness : Shared (List (Pair String Strin
 #[partial]
 def cb_case_flags (source : String) (flags : List String) (includes : List String)
     (features : List String) (neg_phase : Option String) (neg_type : Option String)
-    (harness : Shared (List (Pair String String))) (fuel : I64) : CbVerdict :=
+    (harness : List (Pair String String)) (fuel : I64) : CbVerdict :=
     match cb_flag_skip_go flags {
         Option.some reason => cb_skip reason,
         Option.none => cb_case_features source includes features neg_phase neg_type harness fuel,
@@ -369,7 +373,7 @@ def cb_case_flags (source : String) (flags : List String) (includes : List Strin
 #[partial]
 def cb_case_features (source : String) (includes : List String) (features : List String)
     (neg_phase : Option String) (neg_type : Option String)
-    (harness : Shared (List (Pair String String))) (fuel : I64) : CbVerdict :=
+    (harness : List (Pair String String)) (fuel : I64) : CbVerdict :=
     match cb_feature_skip_go features {
         Option.some reason => cb_skip reason,
         Option.none => cb_case_includes source includes neg_phase neg_type harness fuel,
@@ -377,7 +381,7 @@ def cb_case_features (source : String) (includes : List String) (features : List
 
 #[partial]
 def cb_case_includes (source : String) (includes : List String) (neg_phase : Option String)
-    (neg_type : Option String) (harness : Shared (List (Pair String String))) (fuel : I64) : CbVerdict :=
+    (neg_type : Option String) (harness : List (Pair String String)) (fuel : I64) : CbVerdict :=
     match cb_with_includes includes harness source {
         Result.err v => v,
         Result.ok full => cb_run_source full neg_phase neg_type fuel,
@@ -469,7 +473,7 @@ def cb_over_limit (w : CbWalk) (limit : I64) : Bool :=
     Bool.and (I64.gt limit 0i64) (Bool.not (I64.lt w.ran limit))
 
 #[partial]
-def cb_walk_dir (dir : Path) (top : String) (harness : Shared (List (Pair String String)))
+def cb_walk_dir (dir : Path) (top : String) (harness : List (Pair String String))
     (limit : I64) (fuel : I64) (w : CbWalk) : IO CbWalk := do {
     let entries <- IO.list_dir dir;
     let w2 <- cb_walk_entries entries top harness limit fuel w;
@@ -477,7 +481,7 @@ def cb_walk_dir (dir : Path) (top : String) (harness : Shared (List (Pair String
 }
 
 #[partial]
-def cb_walk_entries (entries : List Path) (top : String) (harness : Shared (List (Pair String String)))
+def cb_walk_entries (entries : List Path) (top : String) (harness : List (Pair String String))
     (limit : I64) (fuel : I64) (w : CbWalk) : IO CbWalk :=
     match entries {
         List.empty => IO.pure w,
@@ -485,15 +489,17 @@ def cb_walk_entries (entries : List Path) (top : String) (harness : Shared (List
     }
 
 #[partial]
-def cb_walk_cons (e : Path) (rest : List Path) (top : String) (harness : Shared (List (Pair String String)))
+def cb_walk_cons (e : Path) (rest : List Path) (top : String) (harness : List (Pair String String))
     (limit : I64) (fuel : I64) (w : CbWalk) : IO CbWalk := do {
-    let w1 <- cb_walk_entry e top harness limit fuel w;
-    let w2 <- cb_walk_entries rest top harness limit fuel w1;
+    // One alias for the two walks (an unannotated alias is Copy-exempt).
+    let h := harness;
+    let w1 <- cb_walk_entry e top h limit fuel w;
+    let w2 <- cb_walk_entries rest top h limit fuel w1;
     return w2
 }
 
 #[partial]
-def cb_walk_entry (e : Path) (top : String) (harness : Shared (List (Pair String String)))
+def cb_walk_entry (e : Path) (top : String) (harness : List (Pair String String))
     (limit : I64) (fuel : I64) (w : CbWalk) : IO CbWalk := do {
     let isdir <- IO.is_dir e;
     let w2 <- cb_walk_kind e isdir top harness limit fuel w;
@@ -501,25 +507,25 @@ def cb_walk_entry (e : Path) (top : String) (harness : Shared (List (Pair String
 }
 
 #[partial]
-def cb_walk_kind (e : Path) (isdir : Bool) (top : String) (harness : Shared (List (Pair String String)))
+def cb_walk_kind (e : Path) (isdir : Bool) (top : String) (harness : List (Pair String String))
     (limit : I64) (fuel : I64) (w : CbWalk) : IO CbWalk :=
     if isdir then cb_walk_dir e top harness limit fuel w
     else cb_walk_file e top harness limit fuel w
 
 #[partial]
-def cb_walk_file (e : Path) (top : String) (harness : Shared (List (Pair String String)))
+def cb_walk_file (e : Path) (top : String) (harness : List (Pair String String))
     (limit : I64) (fuel : I64) (w : CbWalk) : IO CbWalk :=
     cb_walk_file_name (Path.file_name e) e top harness limit fuel w
 
 #[partial]
-def cb_walk_file_name (name : String) (e : Path) (top : String) (harness : Shared (List (Pair String String)))
+def cb_walk_file_name (name : String) (e : Path) (top : String) (harness : List (Pair String String))
     (limit : I64) (fuel : I64) (w : CbWalk) : IO CbWalk :=
     if Bool.not (cb_is_case name) then IO.pure w
     else if cb_over_limit w limit then IO.pure w
     else cb_walk_read_file e top name harness fuel w
 
 #[partial]
-def cb_walk_read_file (e : Path) (top : String) (name : String) (harness : Shared (List (Pair String String)))
+def cb_walk_read_file (e : Path) (top : String) (name : String) (harness : List (Pair String String))
     (fuel : I64) (w : CbWalk) : IO CbWalk := do {
     let read <- IO.read_file e;
     let w2 <- cb_walk_read top name read harness fuel w;
@@ -528,7 +534,7 @@ def cb_walk_read_file (e : Path) (top : String) (name : String) (harness : Share
 
 #[partial]
 def cb_walk_read (top : String) (name : String) (read : Result StreamError String)
-    (harness : Shared (List (Pair String String))) (fuel : I64) (w : CbWalk) : IO CbWalk :=
+    (harness : List (Pair String String)) (fuel : I64) (w : CbWalk) : IO CbWalk :=
     match read {
         Result.err _ => cb_walk_verdict top name (cb_fail "unreadable file") w,
         Result.ok source => cb_walk_verdict top name (cb_case_verdict source harness fuel) w,
@@ -614,7 +620,7 @@ def cb_report_line (name : String) (w : CbWalk) : String :=
 
 /// Run one top-level entry and print its RESULT line.
 #[partial]
-def cb_run_top (e : Path) (harness : Shared (List (Pair String String))) (limit : I64)
+def cb_run_top (e : Path) (harness : List (Pair String String)) (limit : I64)
     (fuel : I64) : IO CbWalk := do {
     let isdir <- IO.is_dir e;
     let w <- cb_run_top_kind e isdir harness limit fuel;
@@ -623,13 +629,13 @@ def cb_run_top (e : Path) (harness : Shared (List (Pair String String))) (limit 
 }
 
 #[partial]
-def cb_run_top_kind (e : Path) (isdir : Bool) (harness : Shared (List (Pair String String)))
+def cb_run_top_kind (e : Path) (isdir : Bool) (harness : List (Pair String String))
     (limit : I64) (fuel : I64) : IO CbWalk :=
     if isdir then cb_walk_dir e (Path.file_name e) harness limit fuel cb_walk_zero
     else IO.pure cb_walk_zero
 
 #[partial]
-def cb_run_tops (entries : List Path) (harness : Shared (List (Pair String String)))
+def cb_run_tops (entries : List Path) (harness : List (Pair String String))
     (limit : I64) (fuel : I64) (totals : CbWalk) : IO CbWalk :=
     match entries {
         List.empty => IO.pure totals,
@@ -637,10 +643,12 @@ def cb_run_tops (entries : List Path) (harness : Shared (List (Pair String Strin
     }
 
 #[partial]
-def cb_run_tops_cons (e : Path) (rest : List Path) (harness : Shared (List (Pair String String)))
+def cb_run_tops_cons (e : Path) (rest : List Path) (harness : List (Pair String String))
     (limit : I64) (fuel : I64) (totals : CbWalk) : IO CbWalk := do {
-    let w <- cb_run_top e harness limit fuel;
-    let totals2 <- cb_run_tops rest harness limit fuel (cb_walk_add totals w);
+    // One alias for the two uses (an unannotated alias is Copy-exempt).
+    let h := harness;
+    let w <- cb_run_top e h limit fuel;
+    let totals2 <- cb_run_tops rest h limit fuel (cb_walk_add totals w);
     return totals2
 }
 
@@ -649,9 +657,11 @@ def cb_run_tops_cons (e : Path) (rest : List Path) (harness : Shared (List (Pair
 /// `fuel` bounds each case.
 pub def cb_test262_run (root : Path) (harness_dir : Path) (limit : I64) (fuel : I64) : IO I64 := do {
     let harness <- cb_load_harness harness_dir;
-    let shared := Shared.of harness;
+    // The harness is loaded ONCE and then read by every case, which is what a
+    // bare alias gives: the recursive drivers take it as a parameter, so each
+    // level uses it once (`view-migration-state.md` rules 1 and 3).
     let entries <- IO.list_dir root;
-    let totals <- cb_run_tops entries shared limit fuel cb_walk_zero;
+    let totals <- cb_run_tops entries harness limit fuel cb_walk_zero;
     let _p <- IO.println (cb_report_line "TOTAL" totals);
     return 0i64
 }

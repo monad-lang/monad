@@ -63,13 +63,13 @@ def rejected_with (name : String) (needle : String) (src : String) : IO Bool := 
     let msgs <- diagnostics_for src;
     // `msgs` is read twice (the named lookup, then the full report), so it
     // travels as a `Shared` handle: `Shared A` is Copy, `List String` is not.
-    // Each read is a `Shared.read` on the caller's own frame; `Shared.get` no
+    // Each read is a `Shared.read_with` on the caller's own frame; `Shared.get` no
     // longer exists (memory rules M4/M5).
     let shared : Shared (List String) := Shared.of msgs;
-    match message_named name (Shared.read shared (fn ms => ms)) {
+    match message_named name (Shared.read_with (fn ms => ms) shared) {
         Option.none => do {
             println ("MISSING: expected a diagnostic naming " ++ name ++ "; got:\n  "
-                ++ joined (Shared.read shared (fn ms => ms)));
+                ++ joined (Shared.read_with (fn ms => ms) shared));
             return false
         },
         Option.some m =>

@@ -79,9 +79,12 @@ is gone — the payload is never handed out as an owner, and a `Shared` cannot
 be matched through (its one field is an opaque `View`). `Shared.of x` is a
 def that moves `x` into a fresh `Cell` and wraps a view of it, so the cell
 keeps the payload alive for as long as any handle can reach it. Reading is
-`Shared.read s (fn x => …)`, which hands the payload to a continuation and
-returns the continuation's result; `View.clone` (gated on `[Copy A]`)
-duplicates a `Copy` payload outright.
+`Shared.with_view s (fn v => …)`, which hands a continuation the VIEW and
+returns its result; the two conveniences built on it are `Shared.read_with
+[Copy B]` (reads a bare `Copy` value out) and `Shared.map` (transforms while
+keeping the result wrapped). There is deliberately no bare-`B` read: `View.clone`
+(gated on `[Copy A]`) duplicates a `Copy` payload outright, and nothing else
+extracts one.
 
 A `Shared` handle answers "how do many readers reach one value?" It does not
 answer "how long does the value live?" Today the collector keeps the payload

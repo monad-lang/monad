@@ -323,3 +323,19 @@ def to_html_attrs (attrs : List (Oak.Attr Msg)) : List Html.Attr :=
                 Oak.Attr.on _event _flags _handler => to_html_attrs rest,
             },
     }
+
+/// `Oak.Node Unit` is an immutable markup tree: duplicating a node shares one
+/// pointer and two views of the same read-only structure. `Unit` carries no
+/// message, so no handler can differ between the two owners.
+///
+/// This is what lets a shell's node list be read through a `Shared` handle
+/// (`motes/acorn/src/layout.mo`'s `shell_nodes` and `sidebar`).
+pub instance Copy (Oak.Node Unit) {
+    def copy (n : Oak.Node Unit) : Pair (Oak.Node Unit) (Oak.Node Unit) := Pair.pair n n
+}
+
+/// The node list those helpers build from one shell.
+pub instance Copy (List (Oak.Node Unit)) {
+    def copy (ns : List (Oak.Node Unit))
+        : Pair (List (Oak.Node Unit)) (List (Oak.Node Unit)) := Pair.pair ns ns
+}

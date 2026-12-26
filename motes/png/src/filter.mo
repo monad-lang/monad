@@ -8,6 +8,7 @@
 ///
 /// Encoding always uses filter 0 (`png.mo` writes it), so there is no forward
 /// filter here.
+use init::view {View, View.clone}
 use std::buf {Buf, Buf.get_u8, Buf.set_u8_own}
 
 /// The Paeth predictor of `(a, b, c) = (left, above, upper-left)`.
@@ -38,12 +39,12 @@ def pred_for (ft : I64) (left : I64) (above : I64) (upleft : I64) : I64 :=
 /// `bpp` is the PNG bytes-per-pixel (`max 1 (ceil(bits_per_pixel / 8))`).
 ///
 /// The caller's `Shared` handle is read once into an owned handle
-/// (`Shared.read` hands the payload to the lambda), which the loops thread
+/// (`Shared.read_with` hands the payload to the lambda), which the loops thread
 /// through `Buf.set_u8_own`; the writes land in the same buffer the caller's
 /// handle views, so the public signature is unchanged.
 pub def unfilter_all (buf : Shared (Buf U8)) (height : I64) (row_bytes : I64) (bpp : I64)
     : IO (Result String Unit) := do {
-    let r <- Shared.read buf (fn b => unfilter_rows b height row_bytes bpp 0i64);
+    let r <- Shared.with_view buf (fn v => unfilter_rows (View.clone v) height row_bytes bpp 0i64);
     match r {
         Result.err e => IO.pure (Result.err e),
         Result.ok _ => IO.pure (Result.ok Unit.unit),

@@ -129,19 +129,19 @@ pub def Ctx.upgrade_slot (c : Ctx) : UpgradeSlot := c.upgrade
 /// `Shared` handle is made from the matched view (re-wrapping a view is
 /// explicitly allowed; returning the raw view is not).
 pub def Ctx.session_handle (c : Ctx) : Option (Shared SessionHandle) :=
-    Shared.read c.session (fn slot =>
+    Shared.read_with (fn slot =>
         match slot {
             SessionSlot.absent => Option.none,
             SessionSlot.present h => Option.some (Shared.of h)
-        })
+        }) c.session
 
 /// `SessionSlot.handle` for a slot handle.
 pub def SessionSlot.handle (s : Shared SessionSlot) : Option (Shared SessionHandle) :=
-    Shared.read s (fn slot =>
+    Shared.read_with (fn slot =>
         match slot {
             SessionSlot.absent => Option.none,
             SessionSlot.present h => Option.some (Shared.of h)
-        })
+        }) s
 
 // ── header / param lookup over shared lists ─────────────────────────────
 
@@ -161,10 +161,10 @@ def Ctx.header_pairs (name : String)
 
 /// Case-insensitive header lookup from the context.
 pub def Ctx.header (name : String) (c : Ctx) : Option String :=
-    Shared.read c.headers (fn headers =>
+    Shared.read_with (fn headers =>
         match headers {
             Headers.headers pairs => Ctx.header_pairs name pairs
-        })
+        }) c.headers
 
 #[terminating]
 def Ctx.param_pairs (name : String)
@@ -182,7 +182,7 @@ def Ctx.param_pairs (name : String)
 
 /// Path parameter lookup (the transformer router stores them here).
 pub def Ctx.param (name : String) (c : Ctx) : Option String :=
-    Shared.read c.params (fn pairs => Ctx.param_pairs name pairs)
+    Shared.read_with (fn pairs => Ctx.param_pairs name pairs) c.params
 
 // ── body projection ─────────────────────────────────────────────────────
 
@@ -196,21 +196,52 @@ def Ctx.copy_bytes (xs : List U8) : List U8 :=
 /// The request body as bytes. `bytes`/`text` are copied once; `form` and
 /// `stream` are not projected here (a stream view cannot be moved out).
 pub def Ctx.body_bytes (c : Ctx) : List U8 :=
-    Shared.read c.body (fn body =>
+    Shared.read_with (fn body =>
         match body {
             Body.empty => List.empty,
             Body.text s => String.to_list s,
             Body.bytes data => Ctx.copy_bytes data,
             Body.form _ => List.empty,
             Body.stream _ => List.empty
-        })
+        }) c.body
 
 pub def Ctx.body_text (c : Ctx) : Option String :=
-    Shared.read c.body (fn body =>
+    Shared.read_with (fn body =>
         match body {
             Body.text s => Option.some s,
             Body.empty => Option.none,
             Body.bytes _ => Option.none,
             Body.form _ => Option.none,
             Body.stream _ => Option.none
-        })
+        }) c.body
+
+/// Byte reads (`Ctx.body_bytes`) answer a `List U8`, and `Ctx`'s fields are
+/// handles (the record must be `Copy`, so every field must be), so the read is
+/// `[Copy B]`-gated. A `List U8` is a contiguous immutable byte vector: two
+/// owners of it share one buffer and neither can mutate it.
+///
+/// CONCRETE, because a parametric `[Copy A] Copy (List A)` is unsound on this
+/// checker -- it would resolve for `List (Cell I64)` (see
+/// plans/type-system/parametric-instance-premise-not-discharged.md).
+///
+/// Note what this does NOT license: `Body` itself has a `stream` arm holding a
+/// closure, and `Body` stays without a `Copy` instance for exactly that reason.
+/// Only the byte vector is duplicable.
+pub instance Copy (List U8) {
+    def copy (xs : List U8) : Pair (List U8) (List U8) := Pair.pair xs xs
+}
+
+/// `Ctx.session_handle` and `SessionSlot.handle` answer an
+/// `Option (Shared SessionHandle)`. `Shared A` is `Copy` unconditionally (it
+/// copies the handle, never the payload), so duplicating this option shares
+/// handles and cannot duplicate a payload. CONCRETE, per the note above.
+pub instance Copy (Option (Shared SessionHandle)) {
+    def copy (o : Option (Shared SessionHandle))
+        : Pair (Option (Shared SessionHandle)) (Option (Shared SessionHandle)) :=
+        match o {
+            some h => match Copy.copy h {
+                Pair.pair a b => Pair.pair (some a) (some b),
+            },
+            none => Pair.pair none none,
+        }
+}

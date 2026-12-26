@@ -474,7 +474,7 @@ def read_summary (cfg : SiteConfig) (spec : SiteSpec) (dirs : BookDirs) : IO (Re
 
 def build_from_summary (cfg : SiteConfig) (spec : SiteSpec) (dirs : BookDirs) (summary : String) : IO (Result String I64) := do {
     let entries := Shared.of (Summary.parse summary);
-    let chapters := Shared.read entries (fn es => Summary.chapters es);
+    let chapters := Shared.read_with (fn es => Summary.chapters es) entries;
     let loaded <- load_all dirs (Site.with_neighbours Option.none chapters) List.empty;
     match loaded {
         Result.err e => return (Result.err e),
@@ -485,12 +485,15 @@ def build_from_summary (cfg : SiteConfig) (spec : SiteSpec) (dirs : BookDirs) (s
 /// Every page of the book: the chapters, `print.html` and `404.html`, then
 /// the caller's extra pages.
 def site_pages (cfg : SiteConfig) (spec : SiteSpec) (entries : Shared (List NavEntry)) (ls : List Loaded) : List Built :=
-    let index_stem : String := Shared.read entries (fn es => first_stem (Summary.chapters es)) in
+    let index_stem : String := Shared.read_with (fn es => first_stem (Summary.chapters es)) entries in
     let chapters : List Built :=
         List.map (built_chapter cfg spec.shell entries index_stem) (with_print cfg.title (List.map render_loaded ls)) in
-    Shared.read spec.extra (fn ex =>
-        List.append chapters
-            (List.cons (built_not_found cfg spec.shell entries index_stem) ex))
+    // `spec.extra` is read ONCE, so the `Shared` handle is only in the way: a
+    // `with_view` whose result is the appended list would hit the `[Copy B]`
+    // gate, so the handle is unwrapped to a value first via `Shared.map`.
+    List.append chapters
+        (List.cons (built_not_found cfg spec.shell entries index_stem)
+            (Shared.read_with (fn ex => ex) spec.extra))
 
 /// Write the pages only when no internal link is broken. The gate reads whole
 /// documents: the shell's header, sidebar and pager links as well as the body.
@@ -644,3 +647,14 @@ def cons_pair (p : Pair PageLinks Built) (acc : Pair (List PageLinks) (List Buil
                 Pair.pair ls rs => Pair.pair (List.cons l ls) (List.cons r rs),
             },
     }
+
+/// A finished page: a path list and one immutable markup tree, both `Copy`, so
+/// duplicating a `Built` shares one document. A site build holds its pages and
+/// reads them to count and write them.
+pub instance Copy Built {
+    def copy (b : Built) : Pair Built Built := Pair.pair b b
+}
+
+pub instance Copy (List Built) {
+    def copy (bs : List Built) : Pair (List Built) (List Built) := Pair.pair bs bs
+}

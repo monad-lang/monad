@@ -187,12 +187,12 @@ def cb_alloc_go (s : CbStore) (parent : I64) (n : I64) (acc : List I64)
 
 /// The `i`th id, or `-1`. The list arrives SHARED because a call site reads eleven
 /// of these and `List` has no `Copy` instance: the caller wraps it once with `Shared.of`
-/// and every read goes through `Shared.read` -- "inspect a value you are not consuming"
+/// and every read goes through `Shared.read_with` -- "inspect a value you are not consuming"
 /// (AGENTS.md's affine quick reference). Ids are read only while the realm is built, so
 /// the linear scan inside is not on a hot path.
 #[terminating]
 def cb_nth (ids : Shared (List I64)) (i : I64) : I64 :=
-    Shared.read ids (fn list => cb_nth_go list i)
+    Shared.read_with (fn list => cb_nth_go list i) ids
 
 #[terminating]
 def cb_nth_go (ids : List I64) (i : I64) : I64 :=

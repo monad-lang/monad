@@ -22,7 +22,7 @@
 ///
 /// So each context is read once per NODE rather than once per recursion frame:
 ///
-///   * `Document.nodes` goes behind a `Shared` handle ONCE, and `Shared.read` hands the
+///   * `Document.nodes` goes behind a `Shared` handle ONCE, and `Shared.read_with` hands the
 ///     payload to a lambda that matches on it inside a single `List.get` per node -- a
 ///     `Node` is never stored, only the `String` and freshly built lists that come back
 ///     out of the read;
@@ -45,7 +45,7 @@ use std::array {Array}
 use std::concurrent::fiber {Fiber, FiberError, forkIO}
 use std::concurrent::combine {all}
 use std::derive {derive_beq}
-use init::shared {Shared}
+use init::shared {Shared, Shared.read_with}
 use init::clone {Clone}
 // `Matched` and the matching entry points come from the `css::lib` hub, which is where
 // `motes/css` re-exports them. (The hub is also where `Item` comes from -- there is no second
@@ -276,7 +276,7 @@ def any_custom_in (ranked : List RankedSheet) : Bool :=
 /// testing the flag and then handing the list on is two uses of one binder -- the restructure
 /// `style.mo`'s header records for `Document`. Both the flag and the handle are `Copy`.
 def style_with_flags (ranked : Shared (List RankedSheet)) (doc : Document) : StyledTree :=
-    let customs : Bool := Shared.read ranked (fn sheets => any_custom_in sheets) in
+    let customs : Bool := Shared.read_with (fn sheets => any_custom_in sheets) ranked in
     // `doc` is read ONCE here, into a `Shared` handle: the hand-written spelling that reads
     // `Document.nodes doc` for the count and again for the walk is rejected ("`doc` is used
     // 2 times but is affine"). The handle is `Copy` unconditionally, so the walk may carry
@@ -302,9 +302,9 @@ def style_with_flags (ranked : Shared (List RankedSheet)) (doc : Document) : Sty
     // `arena` is handed on to the walk as WELL as being destructured here: the walk
     // advances a separate cursor, while the handle stays pointed at the whole list
     // because the ancestor and sibling lookups index it absolutely (`style_pass`'s doc
-    // comment records the cycle that spelling caused). `Shared.read` hands the walk its
+    // comment records the cycle that spelling caused). `Shared.read_with` hands the walk its
     // cursor -- the payload -- without extracting an owner from the handle.
-    StyledTree.of (Shared.read arena (fn nodes => style_pass arena nodes parsed customs 0i64))
+    StyledTree.of (Shared.read_with (fn nodes => style_pass arena nodes parsed customs 0i64) arena)
 
 /// One sheet with its selectors parsed once, and the origin its declarations rank at.
 ///
@@ -337,7 +337,7 @@ pub def RankedSheet.parsed (r : RankedSheet) : List ParsedItem := r.parsed
 ///   * `arena`, the WHOLE arena behind a `Shared` handle, is what `style_slot_style` is
 ///     handed. It has to be the whole thing, because `element_of` resolves a node's
 ///     parent and previous sibling by ARENA INDEX (`element_slot` does `List.get i`
-///     inside a `Shared.read` of the handle), not relative to a cursor. Advancing the
+///     inside a `Shared.read_with` of the handle), not relative to a cursor. Advancing the
 ///     handle and still indexing absolutely -- which is what this def did until 2026-12-16 -- resolves the
 ///     wrong slots from slot 1 on, and a wrong `parent` link makes `parent_element`
 ///     follow a cycle, so the walk recursed until the stack died (`driver exited -1`).
@@ -524,10 +524,22 @@ def decls_with_custom (parsed : Shared (List RankedSheet)) (arena : Shared (List
     // Two reasons to run the pass: the chain has a binding to resolve against, or this block has a
     // `var()` of its own -- which may be a pure FALLBACK (`var(--nope, red)` needs no declaration
     // anywhere, and skipping it would leave `var(...)` in the value, which nothing downstream reads).
-    if Bool.or (Shared.read chain (fn bs => has_custom_list bs))
-        (Shared.read own (fn ds => any_var_use ds))
+    if Bool.or (Shared.read_with (fn bs => has_custom_list bs) chain)
+        (Shared.read_with (fn ds => any_var_use ds) own)
     then substitute_shared own chain
-    else Shared.read own (fn ds => ds)
+    else Shared.read_with (fn ds => ds) own
+
+/// `List CssDecl` is `Copy`: a declaration is an immutable record of `String`s, so a
+/// duplicate SHARES one list rather than copying it. This is what lets the no-substitution
+/// branch of `decls_with_custom` leave its payload through `Shared.read_with` without cloning
+/// an affine list -- exactly the shape `motes/clap` uses for `Copy (List Cli.ArgValue)`.
+///
+/// CONCRETE, not `[Copy A] Copy (List A)`: a parametric instance's premise is not discharged by
+/// this checker (it accepts `Copy (Box (Cell I64))`), so that spelling would license duplicating
+/// a list of linear handles. See plans/type-system/parametric-instance-premise-not-discharged.md.
+pub instance Copy (List CssDecl) {
+    def copy (ds : List CssDecl) : Pair (List CssDecl) (List CssDecl) := Pair.pair ds ds
+}
 
 /// Every custom property on `slot`'s ancestor chain followed by its own: OLDEST first.
 ///
@@ -592,13 +604,13 @@ def collect_all (parsed : Shared (List RankedSheet)) (element : CssElement) : Li
 /// Every sheet's matches, concatenated in input order.
 #[partial]
 def gather (parsed : Shared (List RankedSheet)) (element : CssElement) : List Matched :=
-    Shared.read parsed (fn sheets =>
+    Shared.read_with (fn sheets =>
         match sheets {
             List.empty => List.empty,
             List.cons s rest =>
                 append_matched (ranked_matches s element)
                     (gather (Shared.of rest) element),
-        })
+        }) parsed
 
 /// One ranked sheet's matches: its declarations, ranked at ITS origin.
 def ranked_matches (r : RankedSheet) (element : CssElement) : List Matched :=
@@ -682,16 +694,16 @@ pub instance Copy ArenaSlot {
 
 /// Slot `i`, if it is an element.
 ///
-/// `List.get` inside `Shared.read` is a read of the payload, not a store of it: the `Node`
+/// `List.get` inside `Shared.read_with` is a read of the payload, not a store of it: the `Node`
 /// is matched inside `slot_of` and only `Copy` data comes back out. This is the one place
 /// the document is consulted, so a whole style pass costs its node count in `List.get`
 /// calls and nothing more.
 pub def element_slot (arena : Shared (List Node)) (i : I64) : Option ArenaSlot :=
-    Shared.read arena (fn nodes =>
+    Shared.read_with (fn nodes =>
         match List.get i nodes {
             Option.none => Option.none,
             Option.some n => slot_of n i,
-        })
+        }) arena
 
 /// One node's slot facts, or none when the node is not an element.
 def slot_of (n : Node) (i : I64) : Option ArenaSlot :=
@@ -1023,7 +1035,7 @@ def build_parallel_style (sheets : List Sheet) (doc : Document) (workers : I64)
                 { arena := Array.from_list nodes,
                     handle := Shared.of nodes,
                     parsed := ranked,
-                    customs := Shared.read ranked (fn rs => any_custom_in rs) },
+                    customs := Shared.read_with (fn rs => any_custom_in rs) ranked },
         };
     let total : I64 := Array.length plan.arena;
     let batches : List StyleBatch := style_batches_of total workers;
@@ -1056,7 +1068,7 @@ pub def style_reference (node_count : I64) (sheets : List Sheet) : StyledTree :=
 /// The copy is `duplicate_decls`, not `Clone.clone`: a `List CssDecl` is affine and there
 /// is no `Copy (List A)` instance, so one OWNED binding cannot be handed to every node.
 /// A `Shared` HANDLE is `Copy` unconditionally, so the handle is what is reused, and each
-/// node rebuilds an owned list out of a `Shared.read` of it. (`Clone.clone` on the list does not
+/// node rebuilds an owned list out of a `Shared.read_with` of it. (`Clone.clone` on the list does not
 /// resolve here -- the bare class method is selected and a compiled binary then reports
 /// "no instance found" at RUNTIME, which cost a debugging round; a hand-written walk is
 /// both clearer and checkable.)
@@ -1076,7 +1088,7 @@ def repeat_node (node_count : I64) (decls : Shared (List CssDecl)) : List Styled
 /// (and therefore a loop once `#[terminating]` is honoured).
 #[partial]
 def duplicate_decls (ds : Shared (List CssDecl)) (acc : List CssDecl) : List CssDecl :=
-    Shared.read ds (fn decls =>
+    Shared.read_with (fn decls =>
         match decls {
             List.empty => reverse_decls acc List.empty,
             // `CssDecl` is `Copy`, so the element is duplicated by the compiler and only
@@ -1084,7 +1096,7 @@ def duplicate_decls (ds : Shared (List CssDecl)) (acc : List CssDecl) : List Css
             // a list is affine.
             List.cons d rest =>
                 duplicate_decls (Shared.of rest) (List.cons d acc),
-        })
+        }) ds
 
 /// `acc` reversed onto `done`.
 #[terminating]
@@ -1154,3 +1166,48 @@ def appears_later (prop : String) (ds : List CssDecl) : Bool :=
         List.cons d rest =>
             if String.beq prop (CssDecl.prop d) then Bool.true else appears_later prop rest,
     }
+
+/// A cascade's output list, read through a `Shared` handle in
+/// `style_cascade`. `StyledNode` is `Copy` (an immutable record of scalars,
+/// `Copy` declarations and keys), so duplicating the list shares one spine and
+/// cannot duplicate a linear handle.
+///
+/// CONCRETE, because a parametric `[Copy A] Copy (List A)` is unsound on this
+/// checker -- it would resolve for `List (Cell I64)` too (see
+/// plans/type-system/parametric-instance-premise-not-discharged.md). The
+/// `Copy (Option Color)` in `std/src/ansi.mo` is the same precedent.
+pub instance Copy (List StyledNode) {
+    def copy (xs : List StyledNode) : Pair (List StyledNode) (List StyledNode) :=
+        Pair.pair xs xs
+}
+
+/// The per-sheet matched-item lists `gather` builds.
+pub instance Copy (List Matched) {
+    def copy (xs : List Matched) : Pair (List Matched) (List Matched) := Pair.pair xs xs
+}
+
+/// The declaration lists a styled node carries.
+pub instance Copy (List CssDecl) {
+    def copy (xs : List CssDecl) : Pair (List CssDecl) (List CssDecl) := Pair.pair xs xs
+}
+
+/// `element_slot` answers an `Option ArenaSlot`, and it is read through a
+/// `Shared (List Node)` handle, so the `[Copy B]` gate needs this. `ArenaSlot`
+/// is `Copy`, so duplicating the option duplicates only its `Copy` fields.
+pub instance Copy (Option ArenaSlot) {
+    def copy (o : Option ArenaSlot) : Pair (Option ArenaSlot) (Option ArenaSlot) :=
+        match o {
+            some s => match Copy.copy s {
+                Pair.pair a b => Pair.pair (some a) (some b),
+            },
+            none => Pair.pair none none,
+        }
+}
+
+/// A whole cascade result. Its only field is `List StyledNode`, which is `Copy`
+/// (see above), so duplicating a `StyledTree` shares one immutable spine. A
+/// benchmark that times a cascade needs to hold the result and read it for a
+/// node count, which is what requires this.
+pub instance Copy StyledTree {
+    def copy (t : StyledTree) : Pair StyledTree StyledTree := Pair.pair t t
+}

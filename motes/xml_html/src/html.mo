@@ -370,3 +370,14 @@ pub instance BEq Html.Attr {
 pub instance BEq Html.Node {
     def beq (a b : Html.Node) : Bool := html_node_beq a b
 }
+
+/// `Html.Node` is an immutable markup tree: duplicating a node shares one
+/// pointer and two views of the same read-only structure. Nothing linear can
+/// be hidden in it -- the eight constructors all take `String`, `List Attr` or
+/// `List Node`.
+///
+/// This is what lets a finished page be held and read through a `Shared` handle
+/// (`motes/acorn`'s `Built`, and the pages built from one shell).
+pub instance Copy Html.Node {
+    def copy (n : Html.Node) : Pair Html.Node Html.Node := Pair.pair n n
+}

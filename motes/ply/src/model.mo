@@ -1550,10 +1550,11 @@ def buffer_entries_go (docs : List Document) (i : I64) : List BufferEntry :=
         List.empty => List.empty,
         List.cons one rest =>
             // The name and the dirty flag are two reads of one `Document`,
-            // which is not `Copy`. It rides one `Shared` handle.
-            let shared := Shared.of one in
-            let name : String := Shared.read shared (fn d => Document.buffer_name d) in
-            let dirty : Bool := Shared.read shared (fn d => Document.dirty d) in
+            // which is not `Copy`, so a BARE alias carries both
+            // (`view-migration-state.md` rule 3).
+            let d := one in
+            let name : String := Document.buffer_name d in
+            let dirty : Bool := Document.dirty d in
             List.cons (BufferEntry.mk i name dirty)
                 (buffer_entries_go rest (i + 1))
     }
