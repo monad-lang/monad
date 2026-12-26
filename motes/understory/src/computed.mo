@@ -27,18 +27,23 @@
 ///   * `em`   -- relative to the element's OWN computed `font-size`, which is resolved
 ///     top-down by `font_size_at` below.
 ///
-/// **Percentages resolve to `auto`**, and that is a decision rather than an oversight.
-/// A percentage is relative to the CONTAINING BLOCK's width, which only the solver
-/// knows; representing it would mean threading a containing width through every
-/// measure, and that is exactly where P7 (monotone width) gets hard to state. Every
-/// other unit (`rem`, `vh`, `fr`, `pt`, ...) also resolves to `auto`, which is the
-/// honest answer for a v1 that does not implement them: `auto` is CSS's own "the
-/// solver decides", so an unimplemented unit degrades to intrinsic sizing rather than
-/// to a wrong absolute number.
+/// ## Units: `px`, `em`, `rem` and `%`
 ///
-/// The consequence worth knowing: `width: 50%` and `width: 10rem` are indistinguishable
-/// from `width: auto` here. If that ever matters, `CssLength` gains a fourth
-/// constructor and only this module changes.
+/// `px` is exact, `em` is relative to the element's own font size (resolved here, because
+/// `font-size` is known here), and `rem` is relative to the ROOT font size -- which in v1 is
+/// always `default_font_size`, since no declaration can change the root's size (`html`'s
+/// `font-size` would, and a `rem` inside the same block that sets it would then depend on
+/// declaration order; resolving `rem` against the initial value is what every browser does for
+/// the root itself, and it is the only value this layer can know).
+///
+/// `%` is the one that CANNOT be resolved here. A percentage is relative to the containing
+/// block, which only the solver knows, so `CssLength` carries it as a THIRD constructor
+/// (`length_pct`) and `layout.mo` resolves it against the width the parent hands down. That is the
+/// same split `auto` already has: the cascade says WHAT, the solver says HOW MUCH.
+///
+/// Every other unit (`vh`, `vw`, `fr`, `pt`, `ch`, ...) resolves to `auto`, the honest answer for
+/// a v1 that does not implement them: `auto` is CSS's own "the solver decides", so an
+/// unimplemented unit degrades to intrinsic sizing rather than to a wrong absolute number.
 use std::derive {derive_beq}
 use std::parse {Parse.f64}
 use init::string {}
@@ -57,6 +62,12 @@ pub type CssLength {
     length_auto,
     /// Exactly this many CSS pixels.
     length_px (px : F64),
+    /// This FRACTION of the containing block's relevant extent -- 0.5 is `50%`.
+    ///
+    /// A fraction rather than a percentage so the solver multiplies once and no `100.0` appears
+    /// at a call site. It stays unresolved through the cascade because only the solver knows the
+    /// containing block; `layout.mo`'s `resolve_length` is where it becomes pixels.
+    length_pct (fraction : F64),
 }
 
 // `Copy`, because a length is a tag plus a float and a solver reads one three times while
@@ -351,12 +362,20 @@ def unit_length (unit : String) (value : F64) (font_size : F64) : CssLength :=
     if String.is_empty unit then CssLength.length_px value
     else if String.beq unit "px" then CssLength.length_px value
     else if String.beq unit "em" then CssLength.length_px (value * font_size)
+    // `rem`: relative to the ROOT font size, which in v1 is always the initial value (see the
+    // module note above: nothing this layer can see changes it).
+    else if String.beq unit "rem" then CssLength.length_px (value * default_font_size)
+    else if String.beq unit "%" then CssLength.length_pct (value / 100.0)
     else CssLength.length_auto
 
 /// A length as its pixel value, or `fallback` for `auto`.
 pub def CssLength.px_or (l : CssLength) (fallback : F64) : F64 :=
     match l {
         CssLength.length_px px => px,
+        // A percentage is NOT this function's to answer: a caller that reaches it has no containing
+        // block, so `fallback` is the only honest answer, exactly as for `auto`. `resolve_length` in
+        // `layout.mo` is the one that knows a percentage has a value.
+        CssLength.length_pct _ => fallback,
         CssLength.length_auto => fallback,
     }
 
@@ -364,6 +383,7 @@ pub def CssLength.px_or (l : CssLength) (fallback : F64) : F64 :=
 pub def CssLength.is_auto (l : CssLength) : Bool :=
     match l {
         CssLength.length_px _ => Bool.false,
+        CssLength.length_pct _ => Bool.false,
         CssLength.length_auto => Bool.true,
     }
 
@@ -581,6 +601,9 @@ def declared_font_size (decls : List CssDecl) (inherited : F64) : F64 :=
                 // exactly the `inherited` this fold carries.
                 match CssLength.of_component (first_value (CssDecl.value d)) inherited {
                     CssLength.length_px px => declared_font_size rest px,
+                    // A percentage `font-size` is relative to the PARENT's size, which is the
+                    // `inherited` this fold carries -- the same basis `em` uses.
+                    CssLength.length_pct fraction => declared_font_size rest (fraction * inherited),
                     CssLength.length_auto => declared_font_size rest inherited,
                 }
             else declared_font_size rest inherited,
@@ -690,7 +713,11 @@ pub def line_height_css (c : Component) (font_size : F64) : CssLength :=
                 Option.some value =>
                     // Empty unit is the unitless multiplier form. `em` also means "times the font
                     // size", so the two share a branch -- `unit_length` answers the same for `em`.
+                    // A PERCENTAGE is the same rule again (CSS: a percentage `line-height` is
+                    // relative to the element's own font size), which is why it resolves here rather
+                    // than being carried to the solver as a containing-block fraction.
                     if String.is_empty unit then CssLength.length_px (value * font_size)
+                    else if String.beq unit "%" then CssLength.length_px ((value / 100.0) * font_size)
                     else unit_length unit value font_size,
             },
     }
@@ -703,7 +730,12 @@ pub def line_height_css (c : Component) (font_size : F64) : CssLength :=
 /// (`max-width: 860px` on a block that would otherwise fill the viewport).
 def max_width_decl (c : Component) (font_size : F64) (acc : ComputedStyle) : ComputedStyle :=
     match CssLength.of_component c font_size {
+        // `max-width: auto` is the initial value, and a PERCENTAGE cap has no basis here (the
+        // cascade has no containing block), so both leave the width alone. A percentage cap is a
+        // known gap, recorded in the plan: it would need the solver, and `max-width` is already
+        // folded into `width` before the solver sees it.
         CssLength.length_auto => acc,
+        CssLength.length_pct _ => acc,
         CssLength.length_px cap => { acc with width := capped_width acc.width cap },
     }
 
@@ -714,6 +746,10 @@ def capped_width (width : CssLength) (cap : F64) : CssLength :=
         // A cap only ever LOWERS the width, so it applies when it is the smaller of the two.
         // `F64.lt` is private (`init/number.mo`), which is why the comparison goes through `<`.
         CssLength.length_px px => CssLength.length_px (if cap < px then cap else px),
+        // A percentage width under a pixel cap: the cap wins, because it is the only one of the two
+        // that is known here. `width: 100%; max-width: 860px` -- the docgen column -- is exactly this
+        // shape, so it must resolve to 860 and not to the viewport.
+        CssLength.length_pct _ => CssLength.length_px cap,
     }
 
 /// The `border-color` arm of `apply_decl`.

@@ -497,10 +497,16 @@ def element_height (env : LayoutEnv) (node : StyledNode) (available : F64) : F64
         f_max 0.0 (f_sub available (horizontal_edges (ComputedStyle.padding cs) (ComputedStyle.border cs))) in
     // A declared height wins over the content's own; `auto` means "as tall as the
     // content", which is the interesting case.
+    // A percentage height is relative to the containing block's HEIGHT, which is why the basis
+    // differs from the width case above -- and why `resolve_length` takes it as an argument rather
+    // than reading a field.
+    let basis : F64 := f_add content_available (f_add outer_edges (f_add margins.top margins.bottom)) in
     let content : F64 :=
-        if CssLength.is_auto (ComputedStyle.height cs)
-        then children_height env (StyledNode.children node) content_available
-        else CssLength.px_or (ComputedStyle.height cs) 0.0 in
+        match ComputedStyle.height cs {
+            CssLength.length_auto => children_height env (StyledNode.children node) content_available,
+            CssLength.length_px px => px,
+            CssLength.length_pct fraction => fraction * basis,
+        } in
     f_add (f_add content outer_edges) (f_add margins.top margins.bottom)
 
 /// The stacked height of `children` at `available`.
@@ -672,7 +678,9 @@ def inline_width (env : LayoutEnv) (node : StyledNode) (available : F64) : F64 :
         let inner : F64 := f_max 0.0
             (f_sub available (horizontal_edges (ComputedStyle.padding cs) (ComputedStyle.border cs))) in
         f_add (children_width env (StyledNode.children node) inner) 0.0
-    else CssLength.px_or (ComputedStyle.width cs) 0.0
+    // A percentage on an inline element is relative to its containing block's width, which for an
+    // inline box is the line it sits on -- `available` is that, handed down by the caller.
+    else resolve_length (ComputedStyle.width cs) available 0.0
 
 /// The wanted width of `children`: the sum of their inline widths on one line.
 #[terminating]
@@ -859,15 +867,35 @@ def inline_box (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64) (depth 
     let own_placed : Placed := { boxes := own, runs := List.empty } in
     append_placed own_placed kids_placed
 
+/// A length resolved in the solver, where the containing block's extent is known.
+///
+/// The two units the cascade could NOT answer arrive here: `%` is a fraction of `basis` (the
+/// containing block's width for a horizontal extent, its height for a vertical one), and `auto`
+/// answers `auto_fallback` because "the solver decides" is a decision this function is being asked
+/// to make. `CssLength.px_or` is the other half of the same split -- it answers `fallback` for both
+/// of those, which is right for a caller with no basis and wrong for one that has it.
+pub def resolve_length (l : CssLength) (basis : F64) (auto_fallback : F64) : F64 :=
+    match l {
+        CssLength.length_px px => px,
+        CssLength.length_pct fraction => fraction * basis,
+        CssLength.length_auto => auto_fallback,
+    }
+
 /// A block's border-box width: its declared width, or the available width minus its
 /// horizontal margins.
 def block_width (cs : ComputedStyle) (available : F64) : F64 :=
     let declared : CssLength := ComputedStyle.width cs in
-    if CssLength.is_auto declared
-    then
-        let margins : Edges := ComputedStyle.margin cs in
-        f_at_least_zero (f_sub (f_sub available margins.left) margins.right)
-    else CssLength.px_or declared 0.0
+    match declared {
+        // `auto` fills what the margins leave, and that is ALSO the basis a percentage is resolved
+        // against (`width: 50%` on a block with no margins is half the available width).
+        CssLength.length_auto =>
+            let margins : Edges := ComputedStyle.margin cs in
+            f_at_least_zero (f_sub (f_sub available margins.left) margins.right),
+        CssLength.length_px px => px,
+        CssLength.length_pct fraction =>
+            let margins : Edges := ComputedStyle.margin cs in
+            fraction * f_at_least_zero (f_sub (f_sub available margins.left) margins.right),
+    }
 
 /// The boxes for `children`, stacked from `(x, y)` inside `available` width.
 ///
@@ -1174,6 +1202,9 @@ def declared_line_height_here (env : LayoutEnv) (node : StyledNode) (font : F64)
     match ComputedStyle.line_height (ComputedStyle.of_decls_inheriting (StyledNode.decls node) font) {
         CssLength.length_auto => Option.none,
         CssLength.length_px px => Option.some px,
+        // A percentage `line-height` is relative to the element's own FONT SIZE (CSS's rule), which
+        // is the one basis this def already holds.
+        CssLength.length_pct fraction => Option.some (fraction * font),
     }
 
 /// Whether `node` is laid out on an inline line.

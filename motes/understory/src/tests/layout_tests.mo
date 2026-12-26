@@ -41,7 +41,7 @@ use lib::computed {
     ComputedStyle, ComputedStyle.of_decls,
     ComputedStyle.margin, ComputedStyle.padding, ComputedStyle.border, ComputedStyle.font_size,
 }
-use lib::layout {layout_block, words_of, plan_lines, LinePlan, LayoutMetrics}
+use lib::layout {resolve_length, layout_block, words_of, plan_lines, LinePlan, LayoutMetrics}
 use canopy_layout {Edges, Rect}
 use css::lib {CssDecl, CssDecl.plain, Component, Component.ident, Component.number}
 use std::list {}
@@ -222,14 +222,20 @@ def test_em_is_relative_to_the_font_size : Bool :=
     F64.beq (CssLength.px_or (CssLength.of_component (Component.number "1.5em") 16.0) 0.0) 24.0
 
 #[test]
-def test_a_percentage_is_auto_not_a_number : Bool :=
-    // The v1 decision, pinned: an unimplemented unit degrades to `auto` (the solver's
-    // question) rather than to a wrong absolute number.
-    CssLength.is_auto (CssLength.of_component (Component.number "50%") 16.0)
+def test_a_percentage_is_carried_not_collapsed : Bool :=
+    // REVERSED by §12 B5, with the reason at the test rather than in a commit message: this used to
+    // assert that `50%` was `auto`. It is now a `length_pct`, because the solver CAN resolve it
+    // against the containing block -- `auto` would have silently meant "fill", which is what a
+    // percentage means only at 100%.
+    Bool.and
+        (Bool.not (CssLength.is_auto (CssLength.of_component (Component.number "50%") 16.0)))
+        (F64.beq (resolve_length (CssLength.of_component (Component.number "50%") 16.0) 200.0 0.0) 100.0)
 
 #[test]
-def test_an_unknown_unit_is_auto : Bool :=
-    CssLength.is_auto (CssLength.of_component (Component.number "10rem") 16.0)
+def test_rem_resolves_against_the_root_font_size : Bool :=
+    // REVERSED by §12 B5: this used to assert that `10rem` was `auto`. `rem` is the root font size,
+    // which the cascade CAN know (v1 has no way to change it), so 10rem is 160 px.
+    F64.beq (CssLength.px_or (CssLength.of_component (Component.number "10rem") 16.0) 0.0) 160.0
 
 #[test]
 def test_an_ident_is_not_a_length : Bool :=
@@ -513,6 +519,64 @@ def test_max_width_auto_leaves_the_width_alone : Bool :=
 // failure the UA sheet's note refuses. `text-align` needs PAINT to know a run's leftover line
 // width, and `Placed` carries positions, not line boxes. Both are recorded as open rather than
 // half-wired: the field would change the computed style with no pixel to show for it.
+
+// ═══ 3d. Units: `rem` and `%` ═══
+//
+// §12 group B's last item. `rem` is the root font size, which v1 can resolve at the cascade
+// because nothing changes it. `%` CANNOT be resolved there -- it is relative to the containing
+// block -- so `CssLength` carries a third constructor and `layout.mo`'s `resolve_length` answers
+// it. Both halves are pinned: the cascade's parse, and the solver's arithmetic.
+
+#[test]
+def test_rem_is_the_root_font_size : Bool :=
+    // `1.5rem` at the initial 16 px is 24 px. Not relative to the element's own size (that is
+    // `em`), which is why `2rem` on a 32 px element is still 32 px and not 64.
+    F64.beq (CssLength.px_or (CssLength.of_component (Component.number "1.5rem") 32.0) 0.0) 24.0
+
+#[test]
+def test_a_percentage_stays_a_fraction : Bool :=
+    // It must NOT be collapsed to `auto` (which would silently fill the parent) nor to a number
+    // (which would be a wrong absolute). `px_or` answers its fallback for it, which is the honest
+    // answer for a caller with no containing block.
+    let l : CssLength := CssLength.of_component (Component.number "50%") 16.0 in
+    Bool.and (Bool.not (CssLength.is_auto l)) (Bool.and (F64.beq (resolve_length l 200.0 0.0) 100.0) (F64.beq (CssLength.px_or l (-1.0)) (-1.0)))
+
+#[test]
+def test_a_percentage_width_is_half_the_containing_block : Bool :=
+    // The layout half: `width: 50%` inside a 400 px viewport, no margins, is 200 px.
+    let root : List CssDecl := one "width" (List.cons "50%" List.empty) in
+    // `vp` in this file is 200 x 100 (see its def), so half of it is 100.
+    let boxes : List Box := layout_block (tree_with List.empty root) vp in
+    let r : Rect := rect_at boxes 0i64 in
+    F64.beq r.width 100.0
+
+#[test]
+def test_a_percentage_is_resolved_against_what_the_margins_leave : Bool :=
+    // The basis for a block percentage is the available width MINUS the horizontal margins, which
+    // is also what `auto` fills: `width: 50%; margin: 0 20px` in this file's 200 px viewport is half
+    // of 160.
+    let decls : List CssDecl :=
+        List.append (one "width" (List.cons "50%" List.empty))
+            (one "margin" (List.cons "0" (List.cons "20px" List.empty))) in
+    let boxes : List Box := layout_block (tree_with List.empty decls) vp in
+    let r : Rect := rect_at boxes 0i64 in
+    F64.beq r.width 80.0
+
+#[test]
+def test_an_unimplemented_unit_is_auto : Bool :=
+    // `vh`, `fr`, `pt` and friends: `auto` is CSS's own "the solver decides", so an unimplemented
+    // unit degrades to intrinsic sizing rather than to a wrong absolute number.
+    Bool.and (CssLength.is_auto (CssLength.of_component (Component.number "10vh") 16.0))
+        (CssLength.is_auto (CssLength.of_component (Component.number "2fr") 16.0))
+
+#[test]
+def test_a_percentage_line_height_is_relative_to_the_font_size : Bool :=
+    // CSS's rule for a percentage `line-height` is the element's own font size, not the containing
+    // block's height (which is why it is not resolved like a percentage width).
+    let decls : List CssDecl :=
+        List.append (one "font-size" (List.cons "20px" List.empty))
+            (one "line-height" (List.cons "150%" List.empty)) in
+    F64.beq (line_height_of decls) 30.0
 
 // ═══ 4. Block flow: the box a block gets ═══
 
