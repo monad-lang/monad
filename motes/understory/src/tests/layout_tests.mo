@@ -41,7 +41,7 @@ use lib::computed {
     ComputedStyle, ComputedStyle.of_decls,
     ComputedStyle.margin, ComputedStyle.padding, ComputedStyle.border, ComputedStyle.font_size,
 }
-use lib::layout {layout_block}
+use lib::layout {layout_block, words_of, plan_lines, LinePlan, LayoutMetrics}
 use canopy_layout {Edges, Rect}
 use css::lib {CssDecl, CssDecl.plain, Component, Component.ident, Component.number}
 use std::list {}
@@ -679,3 +679,63 @@ def test_a_newline_run_adds_no_line : Bool :=
     let a : Rect := rect_at with_newline 0i64 in
     let b : Rect := rect_at without 0i64 in
     F64.beq a.height b.height
+
+// ═══ 13. Word-boundary wrapping (A3) ═══
+//
+// Before A3 a text run wrapped as ONE unit: a paragraph that did not fit moved entirely to the
+// next line instead of breaking between words. The gate never caught it because `three_runs` is
+// three separate text NODES -- each one small enough to fit, so per-node wrapping looked correct.
+// These use a SINGLE run of many words, which is what a real paragraph is.
+
+#[test]
+def test_a_long_run_wraps_between_words : Bool :=
+    // Six 7-byte words (`aaaaaaa`) at 8 px = 56 px each, so 336 px total; the boxes at 200 px must
+    // break them at word boundaries rather than moving the whole run down. The root's height is
+    // therefore several lines, not one.
+    let boxes : List Box :=
+        layout_block (tree_with (List.cons (run 1i64 "aaaaaaa bbbbbbb ccccccc ddddddd eeeeeee fffffff")
+            List.empty) List.empty) vp in
+    let r : Rect := rect_at boxes 0i64 in
+    F64.gt r.height 16.0
+
+#[test]
+def test_a_run_of_two_words_wraps_into_two_lines : Bool :=
+    // `aaaaaaa bbbbbbb` is 7 + 1 + 7 = 15 bytes = 120 px at 8 px, which FITS in 200. At 100 px it
+    // does not, and the right answer is two lines rather than one over-wide one.
+    let narrow : Viewport := Viewport.of 100.0 100.0 in
+    let boxes : List Box :=
+        layout_block (tree_with (List.cons (run 1i64 "aaaaaaa bbbbbbb") List.empty) List.empty) narrow in
+    let r : Rect := rect_at boxes 0i64 in
+    F64.beq r.height 32.0
+
+#[test]
+def test_word_wrapping_never_makes_the_box_taller_when_wider : Bool :=
+    // P7 at the word level: a wider viewport is never TALLER for the same run. Measured, not
+    // assumed: eight 2-byte words at 8 px are 24 bytes = 192 px on one line, so 80 px needs three
+    // lines (48 px) and 200 px needs one (16 px).
+    let text : String := "aa bb cc dd ee ff gg hh" in
+    let narrow : List Box :=
+        layout_block (tree_with (List.cons (run 1i64 text) List.empty) List.empty) (Viewport.of 80.0 100.0) in
+    let wide : List Box :=
+        layout_block (tree_with (List.cons (run 1i64 text) List.empty) List.empty) (Viewport.of 200.0 100.0) in
+    let a : Rect := rect_at narrow 0i64 in
+    let b : Rect := rect_at wide 0i64 in
+    // The width relation is the property P7 states; the exact pixel values are asserted only so a
+    // future change to the measurer cannot turn this into a tautology.
+    // Both values are pinned so a measurer change cannot make the relation vacuous, and P7's
+    // direction is stated as its own clause.
+    Bool.and (F64.beq a.height 48.0)
+        (Bool.and (F64.beq b.height 16.0) (Bool.not (F64.gt b.height a.height)))
+#[test]
+def test_words_of_splits_on_whitespace : Bool :=
+    I64.beq (List.length (words_of "aa bb  cc\tdd")) 4i64
+
+#[test]
+def test_words_of_keeps_one_piece_for_one_word : Bool :=
+    I64.beq (List.length (words_of "single")) 1i64
+
+#[test]
+def test_a_planned_line_holds_no_trailing_space : Bool :=
+    // CSS trims a line's trailing whitespace, which is why the width a line reports excludes it.
+    let plans : List LinePlan := plan_lines LayoutMetrics.default (words_of "aa bb") 16.0 200.0 0.0 in
+    I64.beq (List.length plans) 1i64

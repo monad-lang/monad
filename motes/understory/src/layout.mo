@@ -173,6 +173,186 @@ pub def LayoutMetrics.width_of (m : LayoutMetrics) (s : String) (px : F64) : F64
 pub def LayoutMetrics.height_at (m : LayoutMetrics) (px : F64) : F64 :=
     m.line_height px
 
+// ═══ Word fragmentation (A3) ═══
+//
+// A text run wraps at WORD boundaries, not as one unit. Before this, a paragraph that did not fit
+// moved ENTIRELY to the next line rather than breaking between words -- the plan's own §6.1
+// `flow` sketch is a per-fragment greedy fold and the solver had dropped it. The reason the gate
+// never caught it is that `three_runs` in `layout_tests.mo` is three separate text NODES.
+//
+// The shape here follows `motes/canopy_text/src/linebreak.mo`'s `words`/`place`, which already
+// solved this properly for the widget tree: split on whitespace runs, append a word to the line
+// in progress when it still fits, otherwise close that line and start a new one. A word wider
+// than the whole line still starts a line, so an over-long token ends up on its own over-wide
+// line rather than being split or dropped.
+//
+// WHAT DIFFERS from `canopy_text` is that these are pure `F64` widths from `LayoutMetrics` rather
+// than `Font` measurements, so the same fragmentation serves any measurer.
+
+/// One breakable piece of a text run: the word's text and the space that follows it, if any.
+///
+/// The trailing space belongs to the PIECE rather than to the next word, because a line that ends
+/// in a space must not carry that space's width -- CSS trims trailing whitespace from a line box.
+pub struct WordPiece {
+    /// The word itself, without surrounding whitespace.
+    text : String,
+    /// How many whitespace bytes followed it in the source (0 for the last word).
+    gap : I64,
+}
+
+pub instance Copy WordPiece {
+    def copy (w : WordPiece) : Pair WordPiece WordPiece := Pair.pair w w
+}
+
+/// The piece's word, without surrounding whitespace.
+pub def WordPiece.text_of (w : WordPiece) : String :=
+    match w { { text, .. } => text }
+
+/// How many whitespace bytes followed the piece.
+pub def WordPiece.gap_of (w : WordPiece) : I64 :=
+    match w { { gap, .. } => gap }
+
+/// `s` split into word pieces, in source order.
+///
+/// A run that is ENTIRELY whitespace has no pieces; `is_blank_run` already keeps such a run out of
+/// the folds entirely, so this only sees drawable text.
+pub def words_of (s : String) : List WordPiece :=
+    words_from s 0i64 (String.length s) List.empty
+
+/// Walk `s` from `at` to `stop`, collecting word pieces.
+#[partial]
+def words_from (s : String) (at : I64) (stop : I64) (acc : List WordPiece) : List WordPiece :=
+    if I64.lt (I64.sub stop 1i64) at
+    then List.reverse acc
+    else
+        match String.get s at {
+            Option.none => List.reverse acc,
+            Option.some b =>
+                if is_word_space b
+                then words_from s (I64.add at 1i64) stop acc
+                else collect_word s at stop acc,
+        }
+
+/// A word starts at `at`: take it, then the whitespace run after it, and continue.
+#[partial]
+def collect_word (s : String) (at : I64) (stop : I64) (acc : List WordPiece) : List WordPiece :=
+    let end_ : I64 := word_stop s at stop in
+    let gap : I64 := gap_stop s end_ stop 0i64 in
+    let text : String := String.slice s at (I64.sub end_ at) in
+    let piece : WordPiece := { text := text, gap := gap } in
+    words_from s (I64.add end_ gap) stop (List.cons piece acc)
+
+/// The first index from `at` that is whitespace or past `stop`.
+#[partial]
+def word_stop (s : String) (at : I64) (stop : I64) : I64 :=
+    if I64.gt at (I64.sub stop 1i64)
+    then at
+    else
+        match String.get s at {
+            Option.none => at,
+            Option.some b => if is_word_space b then at else word_stop s (I64.add at 1i64) stop,
+        }
+
+/// How many whitespace bytes run from `at`, counting into `n`.
+#[partial]
+def gap_stop (s : String) (at : I64) (stop : I64) (n : I64) : I64 :=
+    if I64.gt at (I64.sub stop 1i64)
+    then n
+    else
+        match String.get s at {
+            Option.none => n,
+            Option.some b =>
+                if is_word_space b then gap_stop s (I64.add at 1i64) stop (I64.add n 1i64) else n,
+        }
+
+/// One HTML whitespace byte.
+def is_word_space (b : U8) : Bool :=
+    Bool.or (U8.beq b 32u8) (Bool.or (U8.beq b 9u8) (Bool.or (U8.beq b 10u8) (U8.beq b 13u8)))
+
+/// One planned line of a run: which pieces it holds and how wide it came out.
+pub struct LinePlan {
+    /// The line's text, with each piece followed by one space (except the last piece on it).
+    text : String,
+    /// The line's rendered width, trailing space excluded.
+    width : F64,
+}
+
+pub instance Copy LinePlan {
+    def copy (l : LinePlan) : Pair LinePlan LinePlan := Pair.pair l l
+}
+
+/// The line's text.
+pub def LinePlan.text_of (l : LinePlan) : String :=
+    match l { { text, .. } => text }
+
+/// The line's width.
+pub def LinePlan.width_of (l : LinePlan) : F64 :=
+    match l { { width, .. } => width }
+
+/// Break `pieces` into lines at most `avail` wide, at `px`, starting on a line that already holds
+/// `used` px.
+///
+/// Greedy, one pass, no backtracking -- the property that makes inline layout safe to run on a
+/// fiber. `used` is what makes this usable from layout: an inline formatting context shares an
+/// OPEN line between sibling runs, so a run does not start at the left edge. When the first word
+/// does not fit in the remaining space the open line is closed empty and the word starts line two.
+pub def plan_lines (m : LayoutMetrics) (pieces : List WordPiece) (px : F64) (avail : F64)
+    (used : F64) : List LinePlan :=
+    List.reverse (plan_go m pieces px avail List.empty List.empty used (f_gt used 0.0) 0i64)
+
+/// The fold behind `plan_lines`: `pending` is the current line's pieces, reversed, and `count` is
+/// how many it holds.
+///
+/// `count` is CARRIED rather than computed with `List.length pending`: the affine rule lets
+/// `pending` be named once in this body, and a `List.length` here would spend that one use before
+/// `close_plan` needed it. `fresh` is "the current line accepts a word even if it overflows",
+/// which is true for a line nobody has put anything on -- that is what keeps an over-long token on
+/// its own line rather than looping forever.
+#[partial]
+def plan_go (m : LayoutMetrics) (pieces : List WordPiece) (px : F64) (avail : F64)
+    (done : List LinePlan) (pending : List WordPiece) (used : F64) (fresh : Bool) (count : I64)
+    : List LinePlan :=
+    match pieces {
+        List.empty => close_plan m done pending used count,
+        List.cons w rest =>
+            let ww : F64 := LayoutMetrics.width_of m (WordPiece.text_of w) px in
+            let sep : F64 := if I64.beq count 0i64 then 0.0 else LayoutMetrics.width_of m " " px in
+            let with_word : F64 := f_add used (f_add sep ww) in
+            if Bool.or fresh (Bool.not (f_gt with_word avail))
+            then plan_go m rest px avail done (List.cons w pending) with_word Bool.false
+                (I64.add count 1i64)
+            else
+                let closed : List LinePlan := close_plan m done pending used count in
+                plan_go m rest px avail closed (List.cons w List.empty) ww Bool.false 1i64,
+    }
+
+/// Bank the current line onto `done`, when it holds anything.
+#[partial]
+def close_plan (m : LayoutMetrics) (done : List LinePlan) (pending : List WordPiece) (used : F64)
+    (count : I64) : List LinePlan :=
+    if I64.beq count 0i64
+    then done
+    else
+        let plan : LinePlan := { text := line_text pending, width := used } in
+        List.cons plan done
+
+/// The text of a line's pieces, in order, one space between.
+#[partial]
+def line_text (pending : List WordPiece) : String :=
+    join_pieces (List.reverse pending) ""
+
+/// Join pieces with single spaces, so a source run's messy spacing renders as one space.
+#[partial]
+def join_pieces (pieces : List WordPiece) (acc : String) : String :=
+    match pieces {
+        List.empty => acc,
+        List.cons w rest =>
+            if String.is_empty acc
+            then join_pieces rest (WordPiece.text_of w)
+            else join_pieces rest
+                (String.concat acc (String.concat " " (WordPiece.text_of w))),
+    }
+
 // ═══ The layout environment ═══
 
 /// Everything a subtree's layout reads that is the same for every node.
@@ -386,13 +566,44 @@ def wrap_measured (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (t
     else wrap_nonblank env rest node text available line_used line_tallest
 
 /// Measure a NON-blank run once, then take the wrap decision.
+///
+/// A run wider than the line wraps at WORD boundaries (A3): `plan_lines` breaks it into lines, and
+/// the height is the closed lines' heights plus the last line's. When the whole run fits on one
+/// line the plan holds exactly one line and this reduces to the single-line case.
 #[terminating]
 def wrap_nonblank (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (text : String)
     (available : F64) (line_used : F64) (line_tallest : F64) : F64 :=
     let font : F64 := inherited_font_size_at env node in
     let width : F64 := LayoutMetrics.width_of env.metrics text font in
     let line : F64 := LayoutMetrics.height_at env.metrics font in
-    wrap_height env rest available line_used line_tallest width line
+    // The space available to the run is what remains on the open line.
+    let avail : F64 := f_sub available line_used in
+    if Bool.not (f_gt width avail)
+    then
+        // It fits as one piece: join the open line, exactly as before A3.
+        flow_height env rest available (f_add line_used width) (f_max line_tallest line)
+    else
+        wrap_by_words env rest text font line available line_used line_tallest
+
+/// The multi-line case: plan the run's word breaks and bank each line's height.
+///
+/// Three terms, and leaving any of them out is a measurable bug:
+///
+///   * `line_tallest` is the OPEN line the run could not fit on, which is now closed;
+///   * `n * line` is the run's own planned lines;
+///   * the rest of the flow starts below all of them.
+///
+/// The first planned line CONTINUES the open line rather than starting a new one, which is why the
+/// plan is seeded with `line_used`: a run whose first word does not fit in the remaining space
+/// closes the open line "empty" and starts at the box's left edge.
+#[terminating]
+def wrap_by_words (env : LayoutEnv) (rest : List NodeKey) (text : String) (font : F64)
+    (line : F64) (available : F64) (line_used : F64) (line_tallest : F64) : F64 :=
+    let pieces : List WordPiece := words_of text in
+    let plans : List LinePlan := plan_lines env.metrics pieces font available line_used in
+    let n : I64 := List.length plans in
+    f_add line_tallest
+        (f_add (f_mul (I64.to_f64 n) line) (flow_height env rest available 0.0 0.0))
 
 /// The height a NON-blank run of `width` occupies, joining the open line or wrapping.
 ///
@@ -761,24 +972,67 @@ def arrange_text_run (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode)
         arrange_run_on_line env rest node text x y available depth acc line_used line_tallest
             font width line
 
-/// Place a NON-blank run, on the open line or wrapped.
+/// Place a NON-blank run, on the open line or wrapped at WORD boundaries.
+///
+/// The mirror of `wrap_nonblank`, and it must agree with it line for line: a run that fits joins
+/// the open line at `x + line_used`; a run that does not is broken into `plan_lines`' lines, the
+/// first continuing the open line and the rest starting at the box's left edge on successive
+/// lines. Measure and arrange therefore call the SAME planner, which is the invariant
+/// `layout.mo`'s header states.
 #[terminating]
 def arrange_run_on_line (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (text : String)
     (x : F64) (y : F64) (available : F64) (depth : I64) (acc : Placed) (line_used : F64)
     (line_tallest : F64) (font : F64) (width : F64) (line : F64) : Placed :=
-    if fits env.metrics width available line_used
+    let avail : F64 := f_sub available line_used in
+    if Bool.not (f_gt width avail)
     then
         let run : TextRun := text_run_at (f_add x line_used) (baseline_of y line font) text font node env in
         let here : Placed := { boxes := List.empty, runs := List.cons run List.empty } in
         arrange_flow env rest x y available depth (append_rev_placed here acc)
             (f_add line_used width) (f_max line_tallest line)
     else
-        // Wrapped: the new line starts at `y + line_tallest`, and the run's baseline is on
-        // THAT line.
-        let top : F64 := f_add y line_tallest in
-        let run : TextRun := text_run_at x (baseline_of top line font) text font node env in
-        let here : Placed := { boxes := List.empty, runs := List.cons run List.empty } in
-        arrange_flow env rest x top available depth (append_rev_placed here acc) width line
+        let pieces : List WordPiece := words_of text in
+        let plans : List LinePlan := plan_lines env.metrics pieces font available line_used in
+        let placed : Placed := place_plans env node plans font line x y line_used line_tallest in
+        let lines : F64 := match placed { { runs, .. } => f_mul (I64.to_f64 (List.length runs)) line } in
+        // The run consumed its own lines and closed the open one: the flow continues below them at
+        // the left edge. `line_tallest` is the height of the CLOSED line, so it is added once.
+        arrange_flow env rest x (f_add y (f_add line_tallest lines)) available depth
+            (append_rev_placed placed acc) 0.0 0.0
+
+/// Each planned line as a `TextRun`.
+///
+/// Line 0 either CONTINUES the open line (when `line_used` < the box width and the planner kept a
+/// word there) or starts at the left edge; either way the planner has already decided, so `left`
+/// is `x + line_used` exactly when the plan's first line is not blank. Later lines start at `x`
+/// and step down by one line height from `y + line_tallest`.
+#[terminating]
+def place_plans (env : LayoutEnv) (node : StyledNode) (plans : List LinePlan) (font : F64)
+    (line : F64) (x : F64) (y : F64) (line_used : F64) (line_tallest : F64) : Placed :=
+    place_plans_go env node plans font line x y line_used line_tallest 0i64 List.empty
+
+/// `place_plans` with a running line index and a reversed accumulator.
+///
+/// Line 0 sits on the OPEN line when it kept the run's first word there, otherwise at the left
+/// edge. Later lines start one line height below the open line's top, i.e. at `y + line_tallest`,
+/// which is where the plan's second line begins.
+#[terminating]
+def place_plans_go (env : LayoutEnv) (node : StyledNode) (plans : List LinePlan) (font : F64)
+    (line : F64) (x : F64) (y : F64) (line_used : F64) (line_tallest : F64) (i : I64)
+    (acc : List TextRun) : Placed :=
+    match plans {
+        List.empty => { boxes := List.empty, runs := List.reverse acc },
+        List.cons p rest =>
+            let left : F64 := if I64.beq i 0i64 then f_add x line_used else x in
+            let top : F64 :=
+                if I64.beq i 0i64
+                then y
+                else f_add y (f_add line_tallest (f_mul (I64.to_f64 (I64.sub i 1i64)) line)) in
+            let run : TextRun :=
+                text_run_at left (baseline_of top line font) (LinePlan.text_of p) font node env in
+            place_plans_go env node rest font line x y line_used line_tallest (I64.add i 1i64)
+                (List.cons run acc),
+    }
 
 /// The baseline of a line whose top is `top` and whose height is `line`, for text at `font`.
 ///

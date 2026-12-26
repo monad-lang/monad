@@ -78,6 +78,8 @@ pub use lib::layout {
     Placed, Placed.empty, layout_placed, baseline_of, default_text_color, own_font_size,
     layout_parallel, Run, Run.advance, Run.keys, partitions,
     fan_out, fan_out_own, batches_of, clamp_workers, RunPlan, Arranged,
+    words_of, plan_lines, WordPiece, WordPiece.text_of, WordPiece.gap_of,
+    LinePlan, LinePlan.text_of, LinePlan.width_of,
 }
 
 /// The DOM-op seam and the script stage: what a script may declare, and how it is applied.

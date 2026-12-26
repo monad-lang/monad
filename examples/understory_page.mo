@@ -53,6 +53,12 @@ use understory::markup {Markup.parse, Markup.ParseError}
 /// check for the parser: `<!DOCTYPE>`, nested elements, a void element in the middle of text
 /// (`<br>`), attributes of all three spellings, a comment, an `&amp;`, and a `script` whose body
 /// must NOT be parsed as markup (`if (a < b)` would be a start tag if raw text were mishandled).
+///
+/// It is also PRETTY-PRINTED, with an indented newline between every pair of elements, and that is
+/// a gate rather than a style choice (§12's A2): before whitespace was collapsed, each of those
+/// runs became a text node charged a full line, so this document laid out with a blank line
+/// between every pair of block siblings. A minified fixture cannot fail that way, which is why the
+/// demo used to pass while the engine was wrong.
 def page_html : String :=
     r#"<!DOCTYPE html>
 <html>
@@ -75,6 +81,10 @@ def page_html : String :=
 /// Every property here is one M5 implemented, so a failure in the picture names a stage: `background`
 /// is the fill, `border` is the four edge bands, `color` is the run's colour, `font-size` reaches
 /// the run's type size, and `overflow` is the clip pair.
+///
+/// The trailing `@media print` block is a GATE (§12's A1), not decoration: it hides the note, and a
+/// cascade that applied it would drop the note's green band from the picture. Before A1 the
+/// cascade descended into every at-rule body, so a print-only rule took effect on screen.
 def page_css : String :=
     r#"html { background: #fdfcf7; color: #222; font-size: 16px }
 h1 { color: navy; font-size: 32px; background: #e8eef8; border: 2px solid; }
@@ -82,7 +92,8 @@ h1 span { color: #b00020 }
 p { color: #333; font-size: 16px }
 p.lead { background: #fff6e0; border: 1px solid }
 hr { color: #c00 }
-p.note { overflow: hidden; background: #eef7ee }"#
+p.note { overflow: hidden; background: #eef7ee }
+@media print { p.note { display: none; background: #000 } }"#
 
 /// The logical size the page is laid out at.
 ///
@@ -287,7 +298,7 @@ pub def check_pixels (canvas : Canvas) : IO Bool := do {
         then IO.pure Unit.unit
         else do {
             let _ <- println (String.concat "understory_page: FAIL -- the note's green band "
-                "is missing");
+                "is missing (a print-only rule hid it, or paint dropped it)");
             IO.pure Unit.unit
         };
     IO.pure (Bool.and (Bool.and census.page census.head) (Bool.and census.lead census.note))
