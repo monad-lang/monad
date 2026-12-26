@@ -890,8 +890,12 @@ jobs:
     needs: changes
     if: needs.changes.outputs.compiler == 'true'
     # A store hit plus a corpus sweep is minutes; the guard is for a cold
-    # `.#monad` on a loaded runner, not a deadline.
-    timeout-minutes: 30
+    # `.#monad` on a loaded runner, not a deadline. MEASURED: the cold build
+    # took 12m on 2026-12-13 (run 49107271559, under the old 15m step cap)
+    # and blew that cap on 2026-12-26 (run 51937449742) once the tree had
+    # grown -- main's own warm-store run the same day took 9m39s total, so
+    # the cap is marginal, not wrong. 30m for the step, 60m for the job.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
 
@@ -900,7 +904,7 @@ jobs:
       # this commit's), and the flake's `.#monad` is exactly that -- the
       # pinned nightly compiling this checkout, stamped with its revision.
       - uses: ./.github/actions/tree-compiler
-        timeout-minutes: 15
+        timeout-minutes: 30
 
       # The same whole-corpus check CI's Formatting gate has always run
       # (scripts/check-fmt.sh); only the intentionally unparseable fixtures
