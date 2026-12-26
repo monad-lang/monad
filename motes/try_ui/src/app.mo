@@ -297,3 +297,12 @@ def key_handler (e : WebEvent) : HandlerResult TryMsg :=
 pub def try_app
     : Program TryModel TryMsg TryEffect (Oak.Node TryMsg) (Subscription TryMsg) OakCmd :=
     Program.with_subs try_init try_update try_view try_subscriptions
+
+/// The program the page mounts when the URL carries a `?src=` program: the
+/// same app whose initial model already holds that source. The editor is
+/// uncontrolled, so the FIRST render must carry the text -- no later
+/// message could remount it with a different key.
+pub def try_app_from (source : String)
+    : Program TryModel TryMsg TryEffect (Oak.Node TryMsg) (Subscription TryMsg) OakCmd :=
+    let init : TryModel := { try_init with source := source, editor_text := source } in
+    Program.with_subs init try_update try_view try_subscriptions

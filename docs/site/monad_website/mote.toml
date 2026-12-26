@@ -25,6 +25,10 @@ path = "../../../motes/xml_html"
 [dependencies.fmt]
 path = "../../../motes/fmt"
 
+# `Uri.percent_encode` for the showcase's /try pre-fill link.
+[dependencies.http]
+path = "../../../motes/http"
+
 # The fence-corpus test parses docs/src with the book's own markdown options.
 [dependencies.markdown]
 path = "../../../motes/markdown"

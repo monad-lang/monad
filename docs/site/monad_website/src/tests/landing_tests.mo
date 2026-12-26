@@ -2,7 +2,7 @@
 use xml_html::html {Html.to_string}
 use oak::typed {Oak.to_html}
 use acorn::config {SiteConfig}
-use lib::landing {Landing.page}
+use lib::landing {Landing.page, hello_source, try_href}
 
 def cfg : SiteConfig :=
     { title := "Monad language", base_url := "/", book_src := "docs/src",
@@ -28,3 +28,11 @@ def test_landing_icons_use_the_sprite : Bool :=
 #[test]
 def test_landing_example_is_highlighted : Bool :=
     String.contains html "<span class=\"kw\">def</span> <span class=\"fn\">factorial</span>"
+
+/// The showcase's button carries the example itself: the /try page reads
+/// `?src=` back out of the URL, so the href must embed the percent-encoded
+/// source, not just a bare link to the page.
+#[test]
+def test_landing_showcase_links_the_source_to_try : Bool :=
+    String.contains html (String.concat "href=\"" (String.concat (try_href hello_source) "\""))
+        && String.contains html "Run it in the browser"

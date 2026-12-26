@@ -13,6 +13,7 @@ use oak::elements {
     Html.span, Html.src, Html.style_attr, Html.text, Html.title, Html.width,
 }
 use fmt::highlight {Span, Highlight.css_class, Highlight.spans}
+use http::uri {Uri.percent_encode}
 use acorn::config {SiteConfig}
 
 def description : String :=
@@ -170,9 +171,21 @@ def features_section : Oak.Node Unit :=
         [Html.h2 List.empty [Html.text "Why Monad?"],
             Html.div [Html.class_ ["feature-grid"]] (List.map feature_card features)]
 
-/// The showcase program, highlighted by `fmt` like every book example.
-def hello_source : String :=
-    "// A program is a native binary\nuse std::io {}\nopen IO {println}\n\n#[decreasing n]\ndef factorial (n : Nat) : Nat :=\n    match n {\n    Nat.zero => 1\n    Nat.succ s => n * factorial s\n    }\n\ndef main (args : List String) : IO Unit :=\n    println (I64.to_string (factorial 5))"
+/// The showcase program, highlighted by `fmt` like every book example. It
+/// is also what the button below hands to the /try page, so it obeys that
+/// page's contract: a zero-arg pure `main`, prelude only, no IO.
+def hello_source : String := r#"// Nat is unary (zero | succ n), so the recursion is structural:
+// the checker sees it terminate -- no #[partial] needed.
+def factorial (n : Nat) : Nat :=
+    match n {
+        zero => 1,
+        succ k => Nat.mul n (factorial k),
+    }
+
+// `main` is a pure value, so the /try page runs this source as-is.
+def main : String :=
+    "factorial 5 = " ++ Nat.to_string (factorial 5)
+"#
 
 def span_node (s : Span) : Oak.Node Unit :=
     match s {
@@ -181,10 +194,18 @@ def span_node (s : Span) : Oak.Node Unit :=
             if String.is_empty c then Html.text text else Html.span [Html.class_ [c]] [Html.text text],
     }
 
+/// The /try page pre-filled with `source`: the `?src=` query parameter,
+/// percent-encoded here and percent-decoded by `Window.search_param` on
+/// that page's `oak_mount`.
+def try_href (source : String) : String :=
+    String.concat "try/?src=" (Uri.percent_encode source)
+
 def showcase : Oak.Node Unit :=
     Html.section [Html.class_ ["showcase"]]
         [Html.h2 List.empty [Html.text "Hello, Monad"],
-            Html.div [Html.class_ ["code-block"]] (List.map span_node (Highlight.spans hello_source))]
+            Html.div [Html.class_ ["code-block"]] (List.map span_node (Highlight.spans hello_source)),
+            Html.div [Html.class_ ["cta-group"]]
+                [button "btn-primary" (try_href hello_source) "Run it in the browser"]]
 
 def community_link (link : Pair String String) : Oak.Node Unit :=
     match link {

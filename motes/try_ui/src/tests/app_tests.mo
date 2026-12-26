@@ -1,10 +1,11 @@
 /// Pure tests for the /try page: its state machine and its view.
 
 use lib::app {
-    TryEffect, TryExample, TryModel, TryMsg, try_examples, try_init, try_subscriptions,
-    try_update, try_view,
+    TryEffect, TryExample, TryModel, TryMsg, try_app_from, try_examples, try_init,
+    try_subscriptions, try_update, try_view,
 }
 use trunk::command {Command}
+use trunk::program {Program}
 use oak::command {OakCmd}
 use oak::typed {Oak.to_html}
 use xml_html::html {Html.to_string}
@@ -189,6 +190,17 @@ def test_clear_while_running_cancels_the_worker : Bool :=
     match try_update { try_init with running := true } TryMsg.clear {
         Pair.pair m cmd => Bool.not m.running && cancel_requested cmd,
     }
+
+/// A `?src=` link mounts the same app pre-filled: the initial model already
+/// carries the source in both the model and the uncontrolled editor, so the
+/// first render shows it.
+#[test]
+def test_app_from_pre_fills_the_scratchpad : Bool :=
+    let m : TryModel := Program.init (try_app_from "def main : I64 := 42\n")
+    in
+    String.beq m.source "def main : I64 := 42\n"
+        && String.beq m.editor_text m.source
+        && Bool.not m.running
 
 #[test]
 def test_view_groups_the_examples : Bool :=

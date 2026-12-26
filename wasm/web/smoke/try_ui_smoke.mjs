@@ -54,6 +54,9 @@ function frame() {
 }
 
 installDocument();
+// A `?src=` link pre-fills the scratchpad: oak_mount reads the query
+// parameter through the host's location_search_param before mounting.
+globalThis.location = { search: '?src=' + encodeURIComponent('def main : I64 := 42') };
 const bytes = await readFile(path);
 const { instance } = await WebAssembly.instantiate(bytes, imports);
 host.bind(instance);
@@ -73,6 +76,9 @@ function findAll(node, pred, acc = []) {
 const byTag = (tag) => findAll(body, (n) => n.tagName === tag);
 const textarea = byTag('TEXTAREA')[0];
 if (!textarea) fail('no textarea rendered');
+if (!textarea.textContent.includes('def main : I64 := 42')) {
+  fail(`?src= did not pre-fill the editor: ${JSON.stringify(textarea.textContent)}`);
+}
 const buttons = byTag('BUTTON');
 const runButton = buttons.find((b) => b.textContent === 'Run');
 if (!runButton) fail(`no Run button; buttons are ${buttons.map((b) => b.textContent).join(', ')}`);

@@ -71,8 +71,19 @@ resolves; `use std::…` is rejected with a message.
 The **Examples** row under the scratchpad loads a complete program in one
 click. They use ordinary operators (`+ * / == |> ++`) and the prelude's own
 helpers (`List.map`, `Option.get_or_default`, `Foldable.foldl`,
-`String.to_lowercase`), and cover records, recursion, ad-hoc types and a class
-instance.
+`String.to_lowercase`), and cover records, recursion, ad-hoc types, a class
+instance and the dependent types — a length-indexed `Vec` whose `map`
+preserves its length in the type, an `append` whose result type adds the two
+lengths, and a `Sigma` pair whose second component is a `Prop` proof (an
+`Lt` constructor chain) that its `Nat` is greater than 2.
+
+## Link to a program
+
+A URL of the form `try/?src=<percent-encoded source>` opens the page with
+the scratchpad already holding that program — the landing page's showcase
+button uses exactly this. The source is percent-encoded with RFC 3986
+rules and decoded by the page's `oak_mount` (`Window.search_param`), so any
+program that obeys the rules above can be shared as a link.
 
 ## What is not available (yet)
 
