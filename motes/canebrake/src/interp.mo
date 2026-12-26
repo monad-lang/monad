@@ -2920,17 +2920,26 @@ pub def cb_call_native (r : CbRun) (key : String) (this_ : CbVal) (args : List C
     else if String.beq key "string.indexOf" then cb_native_string_index_of r this_ args
     else if String.beq key "string.toUpperCase" then cb_native_string_upper r this_ args
     else if String.beq key "string.toLowerCase" then cb_native_string_lower r this_ args
+    else if String.beq key "string.includes" then cb_native_string_includes r this_ args
+    else if String.beq key "string.startsWith" then cb_native_string_starts_with r this_ args
+    else if String.beq key "string.endsWith" then cb_native_string_ends_with r this_ args
+    else if String.beq key "string.trim" then cb_native_string_trim r this_
     else if String.beq key "array.toString" then cb_native_array_to_string r this_
     else if String.beq key "array.push" then cb_native_array_push r this_ args
     else if String.beq key "array.pop" then cb_native_array_pop r this_
     else if String.beq key "array.join" then cb_native_array_join r this_ args
     else if String.beq key "array.indexOf" then cb_native_array_index_of r this_ args
+    else if String.beq key "array.slice" then cb_native_array_slice r this_ args
+    else if String.beq key "array.includes" then cb_native_array_includes r this_ args
     else if String.beq key "math.floor" then cb_native_math1 r args (cb_f64_floor unit)
     else if String.beq key "math.ceil" then cb_native_math1 r args (cb_f64_ceil unit)
     else if String.beq key "math.round" then cb_native_math1 r args (cb_f64_round unit)
     else if String.beq key "math.abs" then cb_native_math1 r args (cb_f64_abs unit)
     else if String.beq key "math.sqrt" then cb_native_math1 r args (cb_f64_sqrt unit)
     else if String.beq key "math.trunc" then cb_native_math1 r args (cb_f64_trunc unit)
+    else if String.beq key "math.sign" then cb_native_math1 r args (cb_f64_sign unit)
+    else if String.beq key "math.cbrt" then cb_native_math1 r args (cb_f64_cbrt unit)
+    else if String.beq key "math.hypot" then cb_native_hypot r args
     else if String.beq key "math.max" then cb_native_max r args
     else if String.beq key "math.min" then cb_native_min r args
     else if String.beq key "math.pow" then cb_native_pow r args
@@ -2991,6 +3000,16 @@ def cb_f64_sqrt (u : Unit) : F64 -> F64 :=
 def cb_f64_trunc (u : Unit) : F64 -> F64 :=
     match u {
         _ => fn (x : F64) => F64.trunc x,
+    }
+
+def cb_f64_sign (u : Unit) : F64 -> F64 :=
+    match u {
+        _ => fn (x : F64) => F64.signum x,
+    }
+
+def cb_f64_cbrt (u : Unit) : F64 -> F64 :=
+    match u {
+        _ => fn (x : F64) => F64.cbrt x,
     }
 
 /// One argument, `ToNumber`, then `f`.
@@ -4978,6 +4997,59 @@ def cb_native_string_upper (r : CbRun) (this_ : CbVal) (args : List CbVal) : CbV
     let _a : List CbVal := args in
     CbValue.cb_value (cb_string (cb_case_map this_ true)) r
 
+/// `String.prototype.includes(needle)`: whether the receiver contains the
+/// needle. A non-string receiver answers `false`, the same convention
+/// `cb_native_string_index_of` keeps for its `-1`.
+def cb_native_string_includes (r : CbRun) (this_ : CbVal) (args : List CbVal) : CbValue :=
+    let needle : String := cb_to_string r (cb_arg args 0i64) in
+    match this_ {
+        CbVal.cb_str s =>
+            CbValue.cb_value (cb_bool_of (Bool.not (I64.lt (cb_index_of_units
+                (CbStr.to_units s) (cb_units_of_text needle)) 0i64))) r,
+        _ => CbValue.cb_value (cb_bool_of false) r,
+    }
+
+/// `String.prototype.startsWith(needle)` / `endsWith(needle)`: prefix and
+/// suffix tests over code units.
+def cb_native_string_starts_with (r : CbRun) (this_ : CbVal) (args : List CbVal) : CbValue :=
+    let needle : String := cb_to_string r (cb_arg args 0i64) in
+    match this_ {
+        CbVal.cb_str s =>
+            CbValue.cb_value (cb_bool_of (cb_units_start_with (CbStr.to_units s)
+                (cb_units_of_text needle))) r,
+        _ => CbValue.cb_value (cb_bool_of false) r,
+    }
+
+def cb_native_string_ends_with (r : CbRun) (this_ : CbVal) (args : List CbVal) : CbValue :=
+    let needle : String := cb_to_string r (cb_arg args 0i64) in
+    match this_ {
+        CbVal.cb_str s =>
+            CbValue.cb_value (cb_bool_of (cb_units_start_with (List.reverse (CbStr.to_units s))
+                (List.reverse (cb_units_of_text needle)))) r,
+        _ => CbValue.cb_value (cb_bool_of false) r,
+    }
+
+/// Does `hay` begin with `needle`? An empty needle matches everywhere.
+#[terminating]
+def cb_units_start_with (hay : List I64) (needle : List I64) : Bool :=
+    match needle {
+        List.empty => true,
+        List.cons n nrest =>
+            match hay {
+                List.empty => false,
+                List.cons h hrest =>
+                    if I64.beq h n then cb_units_start_with hrest nrest else false,
+            },
+    }
+
+/// `String.prototype.trim()`: both ends, over the spec's WhiteSpace +
+/// LineTerminator set -- `cb_trim_units` already trims both.
+def cb_native_string_trim (r : CbRun) (this_ : CbVal) : CbValue :=
+    match this_ {
+        CbVal.cb_str s => CbValue.cb_value (cb_string (cb_str_new (cb_trim_units (CbStr.to_units s)))) r,
+        _ => CbValue.cb_value this_ r,
+    }
+
 def cb_native_string_lower (r : CbRun) (this_ : CbVal) (args : List CbVal) : CbValue :=
     let _a : List CbVal := args in
     CbValue.cb_value (cb_string (cb_case_map this_ false)) r
@@ -5120,6 +5192,110 @@ def cb_find_index (s : CbStore) (id : I64) (needle : CbVal) (i : I64) : I64 :=
 def cb_find_step (s : CbStore) (id : I64) (needle : CbVal) (i : I64) (hit : Bool) : I64 :=
     if hit then i else cb_find_index s id needle (i + 1i64)
 
+/// `Array.prototype.includes(needle)`: SameValueZero membership, which
+/// differs from `indexOf`'s `===` exactly on `NaN` (NaN includes NaN).
+def cb_native_array_includes (r : CbRun) (this_ : CbVal) (args : List CbVal) : CbValue :=
+    let needle : CbVal := cb_arg args 0i64 in
+    match this_ {
+        CbVal.cb_obj id shape =>
+            let _sh : I64 := shape in
+            CbValue.cb_value (cb_bool_of (Bool.not (I64.lt
+                (cb_find_index_zero (CbRun.store r) id needle 0i64) 0i64))) r,
+        _ => CbValue.cb_value (cb_bool_of false) r,
+    }
+
+/// The `includes` scan: SameValueZero at each index, `-1` when absent.
+#[terminating]
+def cb_find_index_zero (s : CbStore) (id : I64) (needle : CbVal) (i : I64) : I64 :=
+    if Bool.not (I64.lt i (cb_array_length s id)) then -1i64
+    else cb_find_zero_step s id needle i
+        (cb_same_value_zero (cb_get_prop s id (I64.to_string i)) needle)
+
+#[terminating]
+def cb_find_zero_step (s : CbStore) (id : I64) (needle : CbVal) (i : I64) (hit : Bool) : I64 :=
+    if hit then i else cb_find_index_zero s id needle (i + 1i64)
+
+/// SameValueZero: `===`, except two NaNs are equal.
+def cb_same_value_zero (a : CbVal) (b : CbVal) : Bool :=
+    if cb_strict_equals a b then true
+    else cb_both_nan a b
+
+def cb_both_nan (a : CbVal) (b : CbVal) : Bool :=
+    match a {
+        CbVal.cb_number x =>
+            match b {
+                CbVal.cb_number y => Bool.and (F64.is_nan x) (F64.is_nan y),
+                _ => false,
+            },
+        _ => false,
+    }
+
+/// `Array.prototype.slice(start, end)`: a NEW array of the elements in
+/// `[start, end)`, with negative indices measured from the end and both
+/// clamped into range -- the spec's relative-index rules.
+def cb_native_array_slice (r : CbRun) (this_ : CbVal) (args : List CbVal) : CbValue :=
+    match this_ {
+        CbVal.cb_obj id shape => cb_array_slice_at r id shape args,
+        _ => cb_throw_error r 1i64 "TypeError" "slice on a non-array",
+    }
+
+def cb_array_slice_at (r : CbRun) (id : I64) (shape : I64) (args : List CbVal) : CbValue :=
+    cb_array_slice_bounds r id shape (cb_args_of args)
+
+/// The two bounds arrive as one pair: two `cb_arg` calls would name the
+/// argument list twice on one path, and `List` has no `Copy` instance.
+def cb_array_slice_bounds (r : CbRun) (id : I64) (shape : I64)
+    (bounds : Pair CbVal CbVal) : CbValue :=
+    let _sh : I64 := shape in
+    match bounds {
+        Pair.pair from to =>
+            let len : I64 := cb_array_length (CbRun.store r) id in
+            let start : I64 := cb_slice_index (cb_to_number r from) len in
+            let finish : I64 := cb_slice_end to r len in
+            cb_array_slice_collect r id start finish List.empty,
+    }
+
+/// One relative index for `start`: `ToNumber`, truncate, negative counts
+/// from the end, clamp into `[0, len]`. `NaN` (a missing or non-numeric
+/// argument) is `0`.
+def cb_slice_index (n : F64) (len : I64) : I64 :=
+    if F64.is_nan n then 0i64
+    else cb_slice_clamp (F64.to_i64 (F64.trunc n)) len
+
+/// The `end` index: `undefined` (missing or explicit) means `len`; anything
+/// else goes through the same relative-index rule as `start`.
+def cb_slice_end (v : CbVal) (r : CbRun) (len : I64) : I64 :=
+    match v {
+        CbVal.cb_undefined => len,
+        _ => cb_slice_index (cb_to_number r v) len,
+    }
+
+/// The spec's clamp is ONE add and a max, not a loop: a negative index
+/// counts from the end (`max(len + i, 0)`), and an index past the end is
+/// `len`. A loop here would hang on an empty receiver (`len = 0` never
+/// lifts a negative `i`), which is exactly what `[].slice(-1)` would do.
+def cb_slice_clamp (i : I64) (len : I64) : I64 :=
+    if I64.lt i 0i64 then cb_slice_clamp_neg (i + len)
+    else if I64.lt len i then len
+    else i
+
+def cb_slice_clamp_neg (j : I64) : I64 :=
+    if I64.lt j 0i64 then 0i64 else j
+
+/// Collect `[start, finish)` into a fresh array under `Array.prototype`.
+/// The accumulator builds reversed and is reversed once at the end.
+#[terminating]
+def cb_array_slice_collect (r : CbRun) (id : I64) (i : I64) (finish : I64)
+    (acc : List CbVal) : CbValue :=
+    if Bool.not (I64.lt i finish) then cb_array_slice_make r (List.reverse acc)
+    else cb_array_slice_collect r id (i + 1i64) finish
+        (List.cons (cb_get_prop (CbRun.store r) id (I64.to_string i)) acc)
+
+def cb_array_slice_make (r : CbRun) (items : List CbVal) : CbValue :=
+    match cb_array_from (CbRun.store r) items (CbRealm.arr_proto (CbRun.realm r)) {
+        Pair.pair nid s1 => CbValue.cb_value (cb_object nid 0i64) (CbRun.with_store r s1),
+    }
+
 /// `Math.max` / `Math.min`: no arguments is `-Infinity` / `Infinity`, and any `NaN`
 /// argument makes the answer `NaN`.
 #[partial]
@@ -5151,6 +5327,20 @@ def cb_fold_step (best : F64) (acc : F64) (want_max : Bool) : F64 :=
 
 def cb_fold_pick (best : F64) (acc : F64) (want_max : Bool) : F64 :=
     if want_max then cb_pick_max best acc else cb_pick_min best acc
+
+/// `Math.hypot(...)`: the square root of the sum of squares, over EVERY
+/// argument (zero arguments answer `0`). Delegates to `init::math`'s
+/// `F64.hypot_all` after `ToNumber` on each argument.
+def cb_native_hypot (r : CbRun) (args : List CbVal) : CbValue :=
+    CbValue.cb_value (cb_number (F64.hypot_all (cb_nums_of r args))) r
+
+/// Every argument `ToNumber`ed, in order.
+#[terminating]
+def cb_nums_of (r : CbRun) (args : List CbVal) : List F64 :=
+    match args {
+        List.empty => List.empty,
+        List.cons v rest => List.cons (cb_to_number r v) (cb_nums_of r rest),
+    }
 
 def cb_pick_max (best : F64) (acc : F64) : F64 :=
     if acc > best then acc else best

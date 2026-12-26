@@ -267,7 +267,10 @@ def cb_math_fill (id : I64) (s : CbStore) : CbStore :=
     let s8 : CbStore := cb_heap_put s7 id "min" (cb_builtin "min" "math.min") in
     let s9 : CbStore := cb_heap_put s8 id "pow" (cb_builtin "pow" "math.pow") in
     let s10 : CbStore := cb_heap_put s9 id "sqrt" (cb_builtin "sqrt" "math.sqrt") in
-    cb_heap_put s10 id "trunc" (cb_builtin "trunc" "math.trunc")
+    let s11 : CbStore := cb_heap_put s10 id "trunc" (cb_builtin "trunc" "math.trunc") in
+    let s12 : CbStore := cb_heap_put s11 id "sign" (cb_builtin "sign" "math.sign") in
+    let s13 : CbStore := cb_heap_put s12 id "cbrt" (cb_builtin "cbrt" "math.cbrt") in
+    cb_heap_put s13 id "hypot" (cb_builtin "hypot" "math.hypot")
 
 // ─── the methods on the prototypes ───
 
@@ -299,7 +302,15 @@ def cb_proto_methods (s : CbStore) (obj_id : I64) (ids : CbProtoIds) : CbStore :
         (cb_builtin "toString" "number.toString") in
     let s15 : CbStore := cb_heap_put s14 ids.fnp "toString"
         (cb_builtin "toString" "function.toString") in
-    cb_error_names s15 ids
+    let s16 : CbStore := cb_heap_put s15 ids.arr "slice" (cb_builtin "slice" "array.slice") in
+    let s17 : CbStore := cb_heap_put s16 ids.arr "includes" (cb_builtin "includes" "array.includes") in
+    let s18 : CbStore := cb_heap_put s17 ids.str "includes" (cb_builtin "includes" "string.includes") in
+    let s19 : CbStore := cb_heap_put s18 ids.str "startsWith"
+        (cb_builtin "startsWith" "string.startsWith") in
+    let s20 : CbStore := cb_heap_put s19 ids.str "endsWith"
+        (cb_builtin "endsWith" "string.endsWith") in
+    let s21 : CbStore := cb_heap_put s20 ids.str "trim" (cb_builtin "trim" "string.trim") in
+    cb_error_names s21 ids
 
 /// Each error prototype's `name`, and `message` on the base one. `instanceof`
 /// reads the prototype chain, and a `catch` that prints `e.name` reads this.

@@ -1103,6 +1103,62 @@ def proto_math_pow : Bool := String.beq (val "Math.pow(2, 8)") "256"
 #[test]
 def proto_number_to_fixed : Bool := String.beq (val "(1).toFixed(2)") "1.00"
 
+#[test]
+def proto_math_sign : Bool :=
+    Bool.and (String.beq (val "Math.sign(-3)") "-1")
+        (Bool.and (String.beq (val "Math.sign(2.5)") "1")
+            (String.beq (val "Math.sign(0)") "0"))
+
+/// `F64.cbrt` documents `-8` as exact; `27` is probed against node in the
+/// differential fixture rather than asserted here, because a Newton iteration
+/// is not owed a perfect cube.
+#[test]
+def proto_math_cbrt : Bool :=
+    Bool.and (String.beq (val "Math.cbrt(-8)") "-2")
+        (String.beq (val "Math.cbrt(0)") "0")
+
+#[test]
+def proto_math_hypot : Bool :=
+    Bool.and (String.beq (val "Math.hypot(3, 4)") "5")
+        (String.beq (val "Math.hypot()") "0")
+
+#[test]
+def proto_string_includes : Bool :=
+    Bool.and (String.beq (val "\"abc\".includes(\"b\") ? 1 : 2") "1")
+        (Bool.and (String.beq (val "\"abc\".includes(\"x\") ? 1 : 2") "2")
+            (String.beq (val "\"abc\".includes(\"\") ? 1 : 2") "1"))
+
+#[test]
+def proto_string_starts_ends_with : Bool :=
+    Bool.and (String.beq (val "\"abc\".startsWith(\"ab\") ? 1 : 2") "1")
+        (Bool.and (String.beq (val "\"abc\".startsWith(\"bc\") ? 1 : 2") "2")
+            (Bool.and (String.beq (val "\"abc\".endsWith(\"bc\") ? 1 : 2") "1")
+                (String.beq (val "\"abc\".endsWith(\"ab\") ? 1 : 2") "2")))
+
+/// Whitespace escapes (tab, newline) are exercised in the differential
+/// fixture, where the JS source carries them naturally; a Monad string
+/// literal would smuggle a RAW control character into the JS source.
+#[test]
+def proto_string_trim : Bool :=
+    Bool.and (String.beq (val "\"  hi  \".trim()") "hi")
+        (String.beq (val "\"   \".trim()") "")
+
+#[test]
+def proto_array_slice : Bool :=
+    Bool.and (String.beq (val "[1, 2, 3].slice(1).toString()") "2,3")
+        (Bool.and (String.beq (val "[1, 2, 3].slice(-2).toString()") "2,3")
+            (Bool.and (String.beq (val "[1, 2, 3].slice(0, 2).toString()") "1,2")
+                (String.beq (val "[1, 2, 3].slice(5).toString()") "")))
+
+/// `includes` is SameValueZero, so NaN matches NaN where `indexOf`'s `===`
+/// does not -- the pair of assertions pins the difference.
+#[test]
+def proto_array_includes : Bool :=
+    Bool.and (String.beq (val "[1, 2, 3].includes(2) ? 1 : 2") "1")
+        (Bool.and (String.beq (val "[1, 2, 3].includes(9) ? 1 : 2") "2")
+            (Bool.and (String.beq (val "[NaN].includes(NaN) ? 1 : 2") "1")
+                (String.beq (val "[NaN].indexOf(NaN)") "-1")))
+
 // ─── errors ───
 
 #[test]
