@@ -218,10 +218,10 @@ pub def CbUpdateOp.name (o : CbUpdateOp) : String :=
 /// parameter list, in a `catch` binding, and in a `for..in`/`of` head.
 ///
 /// Distinct from `CbExpr` on purpose: conflating the two would let the parser
-/// accept `var [a.b] = c`, which the spec rejects at parse time. Phase 2b grows
-/// the identifier form into the object and array forms. ASSIGNMENT
-/// destructuring (`[a] = b`, `for ([a] of xs)`) still needs the cover grammar
-/// and stays refused by name at the parser.
+/// accept `var [a.b] = c`, which the spec rejects at parse time. ASSIGNMENT
+/// destructuring is `CbDest` below, not this type: the assignment-expression
+/// form (`[a] = b`) landed with the cover grammar, and the for-head expression
+/// form (`for ([a] of xs)`) still refuses by name at the parser.
 pub type CbPat {
     cb_pat_ident (name : String),
     /// `{ a, b : c, ...rest }` -- props in source order, `rest` the `...name`.
@@ -360,6 +360,105 @@ def render_pat_elem_some (el : CbPatElem) : String :=
         { pat, default, .. } => String.concat (CbPat.render pat) (render_pat_default default),
     }
 
+// ─── assignment targets (destructuring assignment) ───
+
+/// An ASSIGNMENT target: what may stand to the left of a plain `=` when the
+/// target destructures (`[a, b] = c`, `({ x } = o)`).
+///
+/// Distinct from `CbPat` on purpose: a binding position binds NAMES only,
+/// while an assignment target's leaf may also be a member access (`[a.b] = c`
+/// writes the property), which the spec forbids in a binding position. The
+/// parser builds this directly (the cover-grammar lookahead in `parse.mo`)
+/// rather than reinterpreting an expression, so a cover form that is illegal
+/// in value position -- the shorthand default `{ a = 1 }` -- never has to
+/// parse as one.
+pub type CbDest {
+    cb_dest_ident (name : String),
+    /// `obj.key` / `obj[key]`. The object and key are EXPRESSIONS, evaluated
+    /// at write time in source order, exactly as a member assignment evaluates
+    /// them.
+    cb_dest_member (obj : CbExpr) (key : CbExpr) (computed : Bool),
+    /// `{ a, b : c, ...rest }` -- props in source order, `rest` the `...target`.
+    cb_dest_object (props : List CbDestProp) (rest : Option CbDest),
+    /// `[ a, , b = 1, ...rest ]` -- elems in source order, a hole is `none`,
+    /// `rest` the `...target`.
+    cb_dest_array (elems : List (Option CbDestElem)) (rest : Option CbDest),
+}
+
+/// One property of an object assignment target. Shorthand `{ a }` is key `a`
+/// with target `cb_dest_ident a`; `{ a : b }` renames; `= expr` is the default,
+/// which runs only when the property reads `undefined`.
+pub struct CbDestProp {
+    key : String,
+    dest : CbDest,
+    default : Option CbExpr,
+}
+
+/// One element of an array assignment target; `default` is its `= expr`.
+pub struct CbDestElem {
+    dest : CbDest,
+    default : Option CbExpr,
+}
+
+/// An assignment target, for the parse render only.
+pub def CbDest.render (d : CbDest) : String :=
+    match d {
+        CbDest.cb_dest_ident name => name,
+        CbDest.cb_dest_member obj key computed =>
+            String.concat_list ["(member ", CbExpr.render obj, " ", CbExpr.render key, " ",
+                if computed then "computed)" else "dot)"],
+        CbDest.cb_dest_object props rest =>
+            String.concat "{ " (String.concat (render_dest_props props rest) " }"),
+        CbDest.cb_dest_array elems rest =>
+            String.concat "[ " (String.concat (render_dest_elems elems rest) " ]"),
+    }
+
+#[terminating]
+def render_dest_props (props : List CbDestProp) (rest : Option CbDest) : String :=
+    String.concat (render_list render_dest_prop props) (render_dest_rest rest)
+
+#[terminating]
+def render_dest_prop (p : CbDestProp) : String :=
+    match p {
+        { key, dest, default, .. } => render_dest_prop_go key dest default,
+    }
+
+#[terminating]
+def render_dest_prop_go (key : String) (dest : CbDest) (default : Option CbExpr) : String :=
+    match dest {
+        CbDest.cb_dest_ident n => render_dest_prop_ident key n default,
+        _ => String.concat_list [key, " : ", CbDest.render dest, render_pat_default default],
+    }
+
+#[terminating]
+def render_dest_prop_ident (key : String) (n : String) (default : Option CbExpr) : String :=
+    if String.beq n key then String.concat key (render_pat_default default)
+    else String.concat_list [key, " : ", n, render_pat_default default]
+
+#[terminating]
+def render_dest_rest (rest : Option CbDest) : String :=
+    match rest {
+        Option.some d => String.concat ", ..." (CbDest.render d),
+        Option.none => "",
+    }
+
+#[terminating]
+def render_dest_elems (elems : List (Option CbDestElem)) (rest : Option CbDest) : String :=
+    String.concat (render_list render_dest_elem elems) (render_dest_rest rest)
+
+#[terminating]
+def render_dest_elem (e : Option CbDestElem) : String :=
+    match e {
+        Option.none => "",
+        Option.some el => render_dest_elem_some el,
+    }
+
+#[terminating]
+def render_dest_elem_some (el : CbDestElem) : String :=
+    match el {
+        { dest, default, .. } => String.concat (CbDest.render dest) (render_pat_default default),
+    }
+
 // ─── the expression node ───
 
 /// What an expression IS. The span lives on `CbExpr`, not here (see the module
@@ -389,6 +488,12 @@ pub type CbExprNode {
     /// `cond ? then : else`
     ex_cond (cond : CbExpr) (then_ : CbExpr) (else_ : CbExpr),
     ex_assign (op : CbAssignOp) (target : CbExpr) (value : CbExpr),
+    /// `[a, b] = rhs` / `({ x } = rhs)` -- a destructuring assignment. Only
+    /// the plain `=` form exists as this node: the spec makes a compound
+    /// operator with a destructuring target an early SyntaxError, so the
+    /// parser never builds one for those. The value of the expression is the
+    /// right-hand side's value.
+    ex_dest_assign (target : CbDest) (value : CbExpr),
     /// `a, b`, from the comma operator.
     ex_seq (items : List CbExpr),
     /// `obj.key` (`computed` false) or `obj[key]` (`computed` true). `optional`
@@ -597,6 +702,8 @@ pub def CbExpr.render (e : CbExpr) : String :=
         CbExprNode.ex_assign op target value =>
             String.concat_list ["(assign ", CbAssignOp.name op, " ", CbExpr.render target, " ",
                 CbExpr.render value, ")"],
+        CbExprNode.ex_dest_assign target value =>
+            String.concat_list ["(dassign ", CbDest.render target, " ", CbExpr.render value, ")"],
         CbExprNode.ex_seq items => String.concat_list ["(seq ", render_list CbExpr.render items, ")"],
         CbExprNode.ex_member obj key computed optional =>
             String.concat_list ["(", if computed then "idx " else "dot ",
@@ -818,6 +925,13 @@ pub instance Copy CbStmtNode {
 
 pub instance Copy CbPat {
     def copy (p : CbPat) : Pair CbPat CbPat := Pair.pair p p
+}
+
+/// The same region argument as `CbPat` above: a target holds `CbExpr`s and
+/// lists, all handles, so the duplicate is the right duplicate and the render
+/// walks may name one twice.
+pub instance Copy CbDest {
+    def copy (d : CbDest) : Pair CbDest CbDest := Pair.pair d d
 }
 
 pub instance Copy CbBindKind {

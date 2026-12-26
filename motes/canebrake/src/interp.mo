@@ -92,7 +92,7 @@ use lib::realm {
 use lib::ast {
     CbExpr, CbExprNode, CbStmt, CbStmtNode, CbPat, CbBindKind, CbBinOp, CbLogicOp,
     CbUnOp, CbUpdateOp, CbAssignOp, CbProp, CbParam, CbCase, CbForHead, CbDeclarator,
-    CbClassElt, CbPatProp, CbPatElem,
+    CbClassElt, CbPatProp, CbPatElem, CbDest, CbDestProp, CbDestElem,
     CbScript, cb_ex, cb_stmt, CbExpr.span, CbExpr.node, CbStmt.span, CbStmt.node, CbPat.names,
     CbBindKind.name,
 }
@@ -506,6 +506,7 @@ def cb_eval_node (r : CbRun) (env : I64) (n : CbExprNode) (span : CbSpan) : CbVa
         CbExprNode.ex_logical op lhs rhs => cb_eval_logical r env op lhs rhs,
         CbExprNode.ex_cond c t f => cb_eval_cond r env c t f,
         CbExprNode.ex_assign op target value => cb_eval_assign r env op target value span,
+        CbExprNode.ex_dest_assign target value => cb_eval_dest_assign r env target value span,
         CbExprNode.ex_seq items => cb_eval_seq r env items,
         CbExprNode.ex_member obj key computed optional =>
             cb_chain_value (cb_eval_member_chain r env obj key computed optional span),
@@ -3763,6 +3764,305 @@ def cb_pat_drop (xs : List CbVal) (n : I64) : List CbVal :=
             List.empty => List.empty,
             List.cons _ more => cb_pat_drop more (n - 1i64),
         }
+
+// ─── destructuring assignment: write a whole target from one value ───
+
+/// Evaluate the right-hand side, write every leaf the target carries from it,
+/// and answer the right-hand side's value -- a destructuring assignment's
+/// value is its RHS, exactly as `x = v` answers `v`.
+///
+/// The READS mirror `cb_bind_pat` (cb_pat_read, and the index-property
+/// DEVIATION for array forms that Phase 7's iterator protocol owns); the
+/// WRITES go where an ordinary assignment puts them: a name through
+/// `cb_assign_name_write` (existing binding, else the global object), a member
+/// through `cb_set_member` after evaluating its object and key in source
+/// order. `answer` is threaded so every success arm can return the RHS value.
+#[partial]
+def cb_eval_dest_assign (r : CbRun) (env : I64) (target : CbDest) (value : CbExpr)
+    (span : CbSpan) : CbValue :=
+    let _s : CbSpan := span in
+    match cb_eval_expr r env value {
+        CbValue.cb_value v r1 => cb_dest_write r1 env v target v,
+        CbValue.cb_throw e r1 => CbValue.cb_throw e r1,
+        CbValue.cb_halt r1 => CbValue.cb_halt r1,
+        CbValue.cb_broken err r1 => CbValue.cb_broken err r1,
+    }
+
+#[partial]
+def cb_dest_write (r : CbRun) (env : I64) (answer : CbVal) (target : CbDest) (v : CbVal) : CbValue :=
+    match target {
+        CbDest.cb_dest_ident name => cb_dest_write_name r env answer name v,
+        CbDest.cb_dest_member obj key computed =>
+            cb_dest_write_member r env answer obj key computed v,
+        CbDest.cb_dest_object props rest => cb_dest_write_object r env answer props rest v,
+        CbDest.cb_dest_array elems rest => cb_dest_write_array r env answer elems rest v 0i64,
+    }
+
+/// A name leaf writes the way `x = v` does; the answer is the RHS value, not
+/// the written one (they differ when a default ran).
+def cb_dest_write_name (r : CbRun) (env : I64) (answer : CbVal) (name : String) (v : CbVal) : CbValue :=
+    match cb_assign_name_write r env name v {
+        CbValue.cb_value _ r1 => CbValue.cb_value answer r1,
+        CbValue.cb_throw e r1 => CbValue.cb_throw e r1,
+        CbValue.cb_halt r1 => CbValue.cb_halt r1,
+        CbValue.cb_broken err r1 => CbValue.cb_broken err r1,
+    }
+
+/// A member leaf evaluates its object, then its key, then writes -- the same
+/// order and the same primitives `cb_assign_member` uses.
+#[partial]
+def cb_dest_write_member (r : CbRun) (env : I64) (answer : CbVal) (obj : CbExpr) (key : CbExpr)
+    (computed : Bool) (v : CbVal) : CbValue :=
+    match cb_eval_member_parts r env obj key computed (CbExpr.span obj) {
+        CbValue.cb_value ov r1 => cb_dest_write_member_key r1 env answer ov key computed v,
+        CbValue.cb_throw e r1 => CbValue.cb_throw e r1,
+        CbValue.cb_halt r1 => CbValue.cb_halt r1,
+        CbValue.cb_broken err r1 => CbValue.cb_broken err r1,
+    }
+
+#[partial]
+def cb_dest_write_member_key (r : CbRun) (env : I64) (answer : CbVal) (ov : CbVal) (key : CbExpr)
+    (computed : Bool) (v : CbVal) : CbValue :=
+    if computed then cb_dest_write_member_computed r env answer ov key v
+    else cb_dest_write_member_static r env answer ov key v
+
+#[partial]
+def cb_dest_write_member_static (r : CbRun) (env : I64) (answer : CbVal) (ov : CbVal) (key : CbExpr)
+    (v : CbVal) : CbValue :=
+    match CbExpr.node key {
+        CbExprNode.ex_ident name => cb_dest_write_member_named r answer ov name v,
+        _ => cb_dest_write_member_computed r env answer ov key v,
+    }
+
+#[partial]
+def cb_dest_write_member_computed (r : CbRun) (env : I64) (answer : CbVal) (ov : CbVal)
+    (key : CbExpr) (v : CbVal) : CbValue :=
+    match cb_eval_expr r env key {
+        CbValue.cb_value kv r1 => cb_dest_write_member_named r1 answer ov (cb_to_key r1 kv) v,
+        CbValue.cb_throw e r1 => CbValue.cb_throw e r1,
+        CbValue.cb_halt r1 => CbValue.cb_halt r1,
+        CbValue.cb_broken err r1 => CbValue.cb_broken err r1,
+    }
+
+#[partial]
+def cb_dest_write_member_named (r : CbRun) (answer : CbVal) (ov : CbVal) (name : String)
+    (v : CbVal) : CbValue :=
+    match cb_set_member r ov name v {
+        CbValue.cb_value _ r1 => CbValue.cb_value answer r1,
+        CbValue.cb_throw e r1 => CbValue.cb_throw e r1,
+        CbValue.cb_halt r1 => CbValue.cb_halt r1,
+        CbValue.cb_broken err r1 => CbValue.cb_broken err r1,
+    }
+
+/// A TypeError as a thrown VALUE, for the walks that answer CbValue.
+def cb_dest_throw (r : CbRun) (message : String) : CbValue :=
+    cb_throw_error r 1i64 "TypeError" message
+
+// ─── the object form ───
+
+/// The nullish check the spec makes before any property read, then the
+/// property walk. `excluded` accumulates the keys the pattern listed, which
+/// the `...rest` object must not copy.
+#[partial]
+def cb_dest_write_object (r : CbRun) (env : I64) (answer : CbVal) (props : List CbDestProp)
+    (rest : Option CbDest) (src : CbVal) : CbValue :=
+    if CbVal.is_nullish src then cb_dest_throw r "cannot destructure a null or undefined value"
+    else cb_dest_write_object_go r env answer props rest src List.empty
+
+#[partial]
+def cb_dest_write_object_go (r : CbRun) (env : I64) (answer : CbVal) (props : List CbDestProp)
+    (rest : Option CbDest) (src : CbVal) (excluded : List String) : CbValue :=
+    match props {
+        List.empty => cb_dest_write_obj_rest r env answer rest src excluded,
+        List.cons p more => cb_dest_write_prop r env answer p more rest src excluded,
+    }
+
+#[partial]
+def cb_dest_write_prop (r : CbRun) (env : I64) (answer : CbVal) (p : CbDestProp)
+    (more : List CbDestProp) (rest : Option CbDest) (src : CbVal) (excluded : List String) : CbValue :=
+    match p {
+        { key, dest, default, .. } =>
+            cb_dest_write_prop_go r env answer key dest default more rest src excluded,
+    }
+
+#[partial]
+def cb_dest_write_prop_go (r : CbRun) (env : I64) (answer : CbVal) (key : String) (dest : CbDest)
+    (default : Option CbExpr) (more : List CbDestProp) (rest : Option CbDest) (src : CbVal)
+    (excluded : List String) : CbValue :=
+    match cb_pat_read r src key {
+        CbValue.cb_value got r1 =>
+            cb_dest_write_prop_value r1 env answer key dest default more rest src excluded got,
+        CbValue.cb_throw e r1 => CbValue.cb_throw e r1,
+        CbValue.cb_halt r1 => CbValue.cb_halt r1,
+        CbValue.cb_broken err r1 => CbValue.cb_broken err r1,
+    }
+
+#[partial]
+def cb_dest_write_prop_value (r : CbRun) (env : I64) (answer : CbVal) (key : String) (dest : CbDest)
+    (default : Option CbExpr) (more : List CbDestProp) (rest : Option CbDest) (src : CbVal)
+    (excluded : List String) (got : CbVal) : CbValue :=
+    match cb_pat_defaulted r env got default {
+        CbValue.cb_value v r1 =>
+            cb_dest_write_prop_bound r1 env answer dest more rest src (List.cons key excluded) v,
+        CbValue.cb_throw e r1 => CbValue.cb_throw e r1,
+        CbValue.cb_halt r1 => CbValue.cb_halt r1,
+        CbValue.cb_broken err r1 => CbValue.cb_broken err r1,
+    }
+
+#[partial]
+def cb_dest_write_prop_bound (r : CbRun) (env : I64) (answer : CbVal) (dest : CbDest)
+    (more : List CbDestProp) (rest : Option CbDest) (src : CbVal) (excluded : List String)
+    (v : CbVal) : CbValue :=
+    match cb_dest_write r env answer dest v {
+        CbValue.cb_value _ r1 => cb_dest_write_object_go r1 env answer more rest src excluded,
+        CbValue.cb_throw e r1 => CbValue.cb_throw e r1,
+        CbValue.cb_halt r1 => CbValue.cb_halt r1,
+        CbValue.cb_broken err r1 => CbValue.cb_broken err r1,
+    }
+
+/// The `...rest` of an object target: a fresh object carrying the source's own
+/// keys except the ones the target listed, written to the rest target. The same
+/// own-keys DEVIATION `cb_bind_pat_obj_rest` records applies (no enumerability
+/// yet).
+#[partial]
+def cb_dest_write_obj_rest (r : CbRun) (env : I64) (answer : CbVal) (rest : Option CbDest)
+    (src : CbVal) (excluded : List String) : CbValue :=
+    match rest {
+        Option.none => CbValue.cb_value answer r,
+        Option.some d => cb_dest_write_obj_rest_build r env answer d src excluded,
+    }
+
+#[partial]
+def cb_dest_write_obj_rest_build (r : CbRun) (env : I64) (answer : CbVal) (d : CbDest)
+    (src : CbVal) (excluded : List String) : CbValue :=
+    match src {
+        CbVal.cb_obj id _ => cb_dest_write_obj_rest_obj r env answer d id excluded,
+        _ => cb_dest_write_obj_rest_empty r env answer d,
+    }
+
+/// A primitive source has no own keys to copy, so the rest object is empty.
+#[partial]
+def cb_dest_write_obj_rest_empty (r : CbRun) (env : I64) (answer : CbVal) (d : CbDest) : CbValue :=
+    let made : Pair I64 CbStore := cb_heap_object (CbRun.store r) (CbRealm.obj_proto r.realm) in
+    match made {
+        Pair.pair rid s1 => cb_dest_write (CbRun.with_store r s1) env answer d (cb_object rid 0i64),
+    }
+
+#[partial]
+def cb_dest_write_obj_rest_obj (r : CbRun) (env : I64) (answer : CbVal) (d : CbDest)
+    (sid : I64) (excluded : List String) : CbValue :=
+    let keys : List String := cb_store_keys (CbRun.store r) sid in
+    let made : Pair I64 CbStore := cb_heap_object (CbRun.store r) (CbRealm.obj_proto r.realm) in
+    match made {
+        Pair.pair rid s1 =>
+            let copied : Pair I64 CbRun := cb_pat_rest_object (CbRun.with_store r s1) sid keys excluded rid in
+            match copied {
+                Pair.pair rid2 r2 => cb_dest_write r2 env answer d (cb_object rid2 0i64),
+            },
+    }
+
+// ─── the array form ───
+
+#[partial]
+def cb_dest_write_array (r : CbRun) (env : I64) (answer : CbVal) (elems : List (Option CbDestElem))
+    (rest : Option CbDest) (src : CbVal) (i : I64) : CbValue :=
+    if CbVal.is_nullish src then cb_dest_throw r "cannot destructure a null or undefined value"
+    else cb_dest_write_array_go r env answer elems rest src i
+
+#[partial]
+def cb_dest_write_array_go (r : CbRun) (env : I64) (answer : CbVal) (elems : List (Option CbDestElem))
+    (rest : Option CbDest) (src : CbVal) (i : I64) : CbValue :=
+    match elems {
+        List.empty => cb_dest_write_arr_rest r env answer rest src i,
+        List.cons e more => cb_dest_write_arr_elem r env answer e more rest src i,
+    }
+
+#[partial]
+def cb_dest_write_arr_elem (r : CbRun) (env : I64) (answer : CbVal) (e : Option CbDestElem)
+    (more : List (Option CbDestElem)) (rest : Option CbDest) (src : CbVal) (i : I64) : CbValue :=
+    match e {
+        Option.none => cb_dest_write_array_go r env answer more rest src (i + 1i64),
+        Option.some el => cb_dest_write_arr_elem_go r env answer el more rest src i,
+    }
+
+#[partial]
+def cb_dest_write_arr_elem_go (r : CbRun) (env : I64) (answer : CbVal) (el : CbDestElem)
+    (more : List (Option CbDestElem)) (rest : Option CbDest) (src : CbVal) (i : I64) : CbValue :=
+    match el {
+        { dest, default, .. } => cb_dest_write_arr_read r env answer dest default more rest src i,
+    }
+
+#[partial]
+def cb_dest_write_arr_read (r : CbRun) (env : I64) (answer : CbVal) (dest : CbDest)
+    (default : Option CbExpr) (more : List (Option CbDestElem)) (rest : Option CbDest) (src : CbVal)
+    (i : I64) : CbValue :=
+    let key : String := I64.to_string i in
+    match cb_pat_read r src key {
+        CbValue.cb_value got r1 =>
+            cb_dest_write_arr_value r1 env answer dest default more rest src i got,
+        CbValue.cb_throw e r1 => CbValue.cb_throw e r1,
+        CbValue.cb_halt r1 => CbValue.cb_halt r1,
+        CbValue.cb_broken err r1 => CbValue.cb_broken err r1,
+    }
+
+#[partial]
+def cb_dest_write_arr_value (r : CbRun) (env : I64) (answer : CbVal) (dest : CbDest)
+    (default : Option CbExpr) (more : List (Option CbDestElem)) (rest : Option CbDest) (src : CbVal)
+    (i : I64) (got : CbVal) : CbValue :=
+    match cb_pat_defaulted r env got default {
+        CbValue.cb_value v r1 => cb_dest_write_arr_bound r1 env answer dest more rest src i v,
+        CbValue.cb_throw e r1 => CbValue.cb_throw e r1,
+        CbValue.cb_halt r1 => CbValue.cb_halt r1,
+        CbValue.cb_broken err r1 => CbValue.cb_broken err r1,
+    }
+
+#[partial]
+def cb_dest_write_arr_bound (r : CbRun) (env : I64) (answer : CbVal) (dest : CbDest)
+    (more : List (Option CbDestElem)) (rest : Option CbDest) (src : CbVal) (i : I64)
+    (v : CbVal) : CbValue :=
+    match cb_dest_write r env answer dest v {
+        CbValue.cb_value _ r1 => cb_dest_write_array_go r1 env answer more rest src (i + 1i64),
+        CbValue.cb_throw e r1 => CbValue.cb_throw e r1,
+        CbValue.cb_halt r1 => CbValue.cb_halt r1,
+        CbValue.cb_broken err r1 => CbValue.cb_broken err r1,
+    }
+
+/// The `...rest` of an array target: a fresh array of the source's elements
+/// from the current index on, written to the rest target. The same
+/// index-property DEVIATION `cb_bind_pat_arr_rest` records applies.
+#[partial]
+def cb_dest_write_arr_rest (r : CbRun) (env : I64) (answer : CbVal) (rest : Option CbDest)
+    (src : CbVal) (i : I64) : CbValue :=
+    match rest {
+        Option.none => CbValue.cb_value answer r,
+        Option.some d => cb_dest_write_arr_rest_build r env answer d src i,
+    }
+
+#[partial]
+def cb_dest_write_arr_rest_build (r : CbRun) (env : I64) (answer : CbVal) (d : CbDest)
+    (src : CbVal) (i : I64) : CbValue :=
+    match src {
+        CbVal.cb_obj id _ => cb_dest_write_arr_rest_obj r env answer d id i,
+        _ => cb_dest_write_arr_rest_empty r env answer d,
+    }
+
+#[partial]
+def cb_dest_write_arr_rest_obj (r : CbRun) (env : I64) (answer : CbVal) (d : CbDest)
+    (id : I64) (i : I64) : CbValue :=
+    let items : List CbVal := cb_array_items (CbRun.store r) id in
+    let tail : List CbVal := cb_pat_drop items i in
+    let made : Pair I64 CbStore := cb_array_from (CbRun.store r) tail (CbRealm.arr_proto r.realm) in
+    match made {
+        Pair.pair aid s1 => cb_dest_write (CbRun.with_store r s1) env answer d (cb_object aid 0i64),
+    }
+
+/// A primitive source yields an empty rest (its indices are not enumerable here).
+#[partial]
+def cb_dest_write_arr_rest_empty (r : CbRun) (env : I64) (answer : CbVal) (d : CbDest) : CbValue :=
+    let made : Pair I64 CbStore := cb_array_from (CbRun.store r) List.empty (CbRealm.arr_proto r.realm) in
+    match made {
+        Pair.pair aid s1 => cb_dest_write (CbRun.with_store r s1) env answer d (cb_object aid 0i64),
+    }
 
 /// A function DECLARATION: a binding in `env` whose closure captures `env`.
 def cb_exec_func (r : CbRun) (env : I64) (name : String) (params : List CbParam)

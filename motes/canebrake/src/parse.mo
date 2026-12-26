@@ -74,7 +74,8 @@ use lib::token {CbTok, CbTokKind, cb_tok, CbTok.kind, CbTok.span, CbTok.newline_
     CbTok.is_eof}
 use lib::string {CbStr, CbStr.to_units, cb_text_of_units}
 use lib::ast {
-    CbBindKind, CbPat, CbPatProp, CbPatElem, CbAssignOp, CbBinOp, CbLogicOp, CbUnOp, CbUpdateOp, CbExprNode,
+    CbBindKind, CbPat, CbPatProp, CbPatElem, CbDest, CbDestProp, CbDestElem,
+    CbAssignOp, CbBinOp, CbLogicOp, CbUnOp, CbUpdateOp, CbExprNode,
     CbExpr, CbStmtNode, CbStmt, CbProp, CbParam, CbCase, CbForHead, CbDeclarator,
     CbClassElt,
     CbScript, cb_ex, cb_stmt, CbExpr.span, CbExpr.node, CbStmt.span, CbStmt.node,
@@ -210,6 +211,12 @@ pub type StmtStep {
 pub type PatStep {
     pat_ok (v : CbPat) (p : CbP),
     pat_err (e : CbError),
+}
+
+/// A step that yields an assignment target (destructuring assignment).
+pub type DestStep {
+    dest_ok (v : CbDest) (p : CbP),
+    dest_err (e : CbError),
 }
 
 /// A step that yields a name.
@@ -924,12 +931,18 @@ def cb_target_of (n : CbExprNode) (span : CbSpan) (op : String) : Option CbError
     match n {
         CbExprNode.ex_paren inner => cb_target_op inner op,
         CbExprNode.ex_ident _ => Option.none,
-        // An array or object literal on the left of `=` is assignment
-        // DESTRUCTURING -- legal JavaScript the engine has not grown yet (it
-        // needs the cover grammar), so it is refused BY NAME as unsupported
-        // rather than misreported as "your program is wrong".
-        CbExprNode.ex_array _ => Option.some (cb_deferred_at span "assignment destructuring"),
-        CbExprNode.ex_object _ => Option.some (cb_deferred_at span "assignment destructuring"),
+        // An array or object literal on the left of an operator reaches this
+        // check only parenthesised (`([a]) = b`) or under a COMPOUND operator
+        // (`[a] += b`): the cover-grammar lookahead diverts the plain-`=` form
+        // to the destructuring parser before an expression is ever built. Both
+        // remainders are the spec's early SyntaxError, so they are reported as
+        // one rather than as a missing feature.
+        CbExprNode.ex_array _ => Option.some (cb_parse_error span
+            (String.concat "invalid destructuring assignment target for `"
+                (String.concat op "`"))),
+        CbExprNode.ex_object _ => Option.some (cb_parse_error span
+            (String.concat "invalid destructuring assignment target for `"
+                (String.concat op "`"))),
         // An optional chain is never an assignment target: the spec makes
         // `a?.b = 1` an early SyntaxError, so the parser rejects it rather
         // than the interpreter guessing what a short-circuited write means.
@@ -1774,9 +1787,27 @@ def cb_fn_expr_body_of (at : CbSpan) (name : Option String) (params : List CbPar
 #[terminating]
 def cb_primary_punct (p : CbP) : ExStep :=
     if cb_is_punct p "(" then cb_primary_paren p
-    else if cb_is_punct p "[" then cb_primary_array p
-    else if cb_is_punct p "{" then cb_primary_object p
+    else if cb_is_punct p "[" then cb_primary_array_or_dest p
+    else if cb_is_punct p "{" then cb_primary_object_or_dest p
     else cb_expect_ex p "an expression"
+
+/// `[` at a primary position: a destructuring assignment target when the
+/// group's matching `]` is followed by a plain `=` (the cover grammar), an
+/// array literal otherwise. The lookahead is what keeps the target grammar
+/// and the expression grammar from sharing a parse: a cover form that is
+/// illegal in value position never has to parse as one.
+#[terminating]
+def cb_primary_array_or_dest (p : CbP) : ExStep :=
+    if cb_group_is_dest_target p then cb_dest_assign_open p
+    else cb_primary_array p
+
+/// `{` at a primary position: the same cover-grammar question as `[`. A `{` at
+/// STATEMENT position never reaches here -- the statement dispatch reads it as
+/// a block -- so `({ a } = o)` is the form this exists for.
+#[terminating]
+def cb_primary_object_or_dest (p : CbP) : ExStep :=
+    if cb_group_is_dest_target p then cb_dest_assign_open p
+    else cb_primary_object p
 
 /// `( … )`: a parenthesised expression, or an arrow's parameter list.
 ///
@@ -1918,6 +1949,35 @@ def cb_scan_group_next (p : CbP) (depth : I64) : Bool :=
 def cb_tok_opens (t : CbTok) : Bool :=
     Bool.or (cb_tok_is_punct t "(")
         (Bool.or (cb_tok_is_punct t "[") (cb_tok_is_punct t "{"))
+
+/// Whether the bracket group at the cursor is a destructuring assignment
+/// target: the token after its matching close is a plain `=`.
+///
+/// The scan counts BRACKET depth exactly as the arrow-parameter lookahead
+/// (`cb_scan_group`) does -- strings, templates and regexes are single tokens,
+/// so their brackets cannot unbalance the count -- and it starts one token
+/// PAST the opener, so a closer at depth 0 is the group's own close.
+///
+/// Only the plain `=` diverts to the target grammar: `==` compares, `=>`
+/// belongs to an arrow, and a compound operator (`[a] += b`) falls through to
+/// the ordinary expression rule, where the target check reports the spec's
+/// early SyntaxError rather than a missing feature.
+#[terminating]
+def cb_group_is_dest_target (p : CbP) : Bool :=
+    cb_scan_dest (cb_peek (cb_advance p)) (cb_advance p) 0i64
+
+#[terminating]
+def cb_scan_dest (t : CbTok) (p : CbP) (depth : I64) : Bool :=
+    if CbTok.is_eof t then false
+    else if cb_tok_opens t then cb_scan_dest_next p (depth + 1i64)
+    else if cb_tok_closes t then
+        if I64.beq depth 0i64 then cb_tok_is_punct (cb_peek (cb_advance p)) "="
+        else cb_scan_dest_next p (depth - 1i64)
+    else cb_scan_dest_next p depth
+
+#[terminating]
+def cb_scan_dest_next (p : CbP) (depth : I64) : Bool :=
+    cb_scan_dest (cb_peek (cb_advance p)) (cb_advance p) depth
 
 /// Whether the token closes one.
 #[terminating]
@@ -2545,6 +2605,326 @@ def cb_pat_rest_elem_done (name : String) (p : CbP) (acc : List (Option CbPatEle
     else if cb_is_punct p "]" then cb_pat_elems p acc (Option.some name)
     else
         PatStep.pat_err (cb_parse_error (cb_peek_span p) (cb_expect_message p "`,` or `]` after a rest element"))
+
+// ─── assignment targets: the cover grammar ───
+//
+// A destructuring assignment (`[a, b] = c`, `({ x } = o)`) is parsed by a
+// DEDICATED grammar rather than by reinterpreting an expression, because the
+// two grammars differ in forms that cannot share a parse: the shorthand
+// default `{ a = 1 }` is legal only as a target, and a member access (`[a.b]
+// = c`) is legal only as a target leaf. The entry point is the bracket-depth
+// lookahead (`cb_group_is_dest_target`) at a primary `[`/`{`; everything below
+// is the target grammar itself, mirroring the binding-pattern grammar above
+// with member leaves and dest-valued rests instead of name-only ones.
+
+/// The cover-grammar entry: the group at the cursor was looked ahead as a
+/// target, so parse the target, then `= rhs` at the assignment level.
+#[terminating]
+def cb_dest_assign_open (p : CbP) : ExStep :=
+    let at : CbSpan := cb_peek_span p in
+    match cb_parse_dest p {
+        DestStep.dest_err e => ExStep.ex_err e,
+        DestStep.dest_ok d q => cb_dest_assign_eq at d q,
+    }
+
+#[terminating]
+def cb_dest_assign_eq (at : CbSpan) (d : CbDest) (p : CbP) : ExStep :=
+    match cb_eat_punct p "=" {
+        StStep.st_err e => ExStep.ex_err e,
+        StStep.st_ok q => cb_dest_assign_rhs at d q,
+    }
+
+#[terminating]
+def cb_dest_assign_rhs (at : CbSpan) (d : CbDest) (p : CbP) : ExStep :=
+    match cb_parse_assign p true {
+        ExStep.ex_err e => ExStep.ex_err e,
+        ExStep.ex_ok v q => cb_dest_assign_build at d v q,
+    }
+
+#[terminating]
+def cb_dest_assign_build (at : CbSpan) (d : CbDest) (v : CbExpr) (p : CbP) : ExStep :=
+    let span := cb_span_from at (CbExpr.span v) in
+    ExStep.ex_ok (cb_ex (CbExprNode.ex_dest_assign d v) span) (cb_unnest p)
+
+/// An assignment target: an array form, an object form, or a leaf. A bare name
+/// or member access never needs this grammar at the TOP level (it parses as an
+/// ordinary expression and passes the target check), so the entry points above
+/// always arrive at a bracket; the leaf form is for NESTED positions.
+#[terminating]
+def cb_parse_dest (p : CbP) : DestStep :=
+    if cb_is_punct p "[" then cb_dest_array_open p
+    else if cb_is_punct p "{" then cb_dest_object_open p
+    else cb_parse_dest_leaf p
+
+/// A leaf target: a name, `this`, or a member chain over one. The base is read
+/// here and the suffixes in `cb_dest_leaf_loop`; a call result (`[f().x] = y`)
+/// is refused by the loop's fall-through, which answers a positioned error
+/// rather than evaluating a call inside a target walk.
+#[terminating]
+def cb_parse_dest_leaf (p : CbP) : DestStep :=
+    match cb_ident_of (cb_peek p) {
+        Option.some name =>
+            cb_dest_leaf_loop (cb_ex (CbExprNode.ex_ident name) (cb_peek_span p)) (cb_advance p),
+        Option.none =>
+            if cb_is_kw p "this" then
+                cb_dest_leaf_loop (cb_ex CbExprNode.ex_this (cb_peek_span p)) (cb_advance p)
+            else
+                DestStep.dest_err (cb_parse_error (cb_peek_span p)
+                    (cb_expect_message p "an assignment target")),
+    }
+
+/// The member suffix loop over a leaf base: `.name` and `[key]`, exactly the
+/// forms `cb_postfix_loop` reads, minus calls, updates and optional chains --
+/// none of which is an assignment target.
+#[terminating]
+def cb_dest_leaf_loop (e : CbExpr) (p : CbP) : DestStep :=
+    if cb_is_punct p "." then cb_dest_member_dot e p
+    else if cb_is_punct p "[" then cb_dest_member_index e p
+    else cb_dest_leaf_done e p
+
+/// No suffix follows: the accumulated expression converts to the target. An
+/// identifier stays a name target, a member chain a member target; anything
+/// else (`this` alone, a parenthesised group) is the spec's early SyntaxError.
+#[terminating]
+def cb_dest_leaf_done (e : CbExpr) (p : CbP) : DestStep :=
+    match CbExpr.node e {
+        CbExprNode.ex_ident name => DestStep.dest_ok (CbDest.cb_dest_ident name) p,
+        CbExprNode.ex_member obj key computed _ =>
+            DestStep.dest_ok (CbDest.cb_dest_member obj key computed) p,
+        _ => DestStep.dest_err (cb_parse_error (CbExpr.span e)
+            "an assignment target is a name or a member access"),
+    }
+
+/// `e.name` in a target. A keyword after the dot is a legal property name,
+/// exactly as in `cb_member_dot`.
+#[terminating]
+def cb_dest_member_dot (e : CbExpr) (p : CbP) : DestStep :=
+    match cb_prop_name (cb_peek2 p) {
+        Option.some name => cb_dest_member_dot_build e name p,
+        Option.none =>
+            DestStep.dest_err (cb_parse_error (cb_peek_span p) (cb_expect_message p "a property name")),
+    }
+
+#[terminating]
+def cb_dest_member_dot_build (e : CbExpr) (name : String) (p : CbP) : DestStep :=
+    let key := cb_ex (CbExprNode.ex_ident name) (CbTok.span (cb_peek2 p)) in
+    let after := cb_advance (cb_advance p) in
+    let span := cb_span_from (CbExpr.span e) (CbTok.span (cb_peek2 p)) in
+    cb_dest_leaf_loop (cb_ex (CbExprNode.ex_member e key false false) span) after
+
+/// `e[key]` in a target.
+#[terminating]
+def cb_dest_member_index (e : CbExpr) (p : CbP) : DestStep :=
+    match cb_parse_expr (cb_advance p) true {
+        ExStep.ex_err err => DestStep.dest_err err,
+        ExStep.ex_ok key q => cb_dest_member_index_close e key q,
+    }
+
+#[terminating]
+def cb_dest_member_index_close (e : CbExpr) (key : CbExpr) (p : CbP) : DestStep :=
+    match cb_eat_punct p "]" {
+        StStep.st_err err => DestStep.dest_err err,
+        StStep.st_ok q => cb_dest_member_index_build e key q,
+    }
+
+#[terminating]
+def cb_dest_member_index_build (e : CbExpr) (key : CbExpr) (p : CbP) : DestStep :=
+    let span := cb_span_from (CbExpr.span e) (cb_end_here p) in
+    cb_dest_leaf_loop (cb_ex (CbExprNode.ex_member e key true false) span) p
+
+// ─── the object form: `{ a, b : c, d = 1, ...rest }` ───
+
+#[terminating]
+def cb_dest_object_open (p : CbP) : DestStep :=
+    match cb_eat_punct p "{" {
+        StStep.st_err e => DestStep.dest_err e,
+        StStep.st_ok q => cb_dest_props q List.empty Option.none,
+    }
+
+/// The property loop. `rest` carries a seen `...target`: anything but `}`
+/// after it is the positioned error the spec makes ("rest must be last").
+#[terminating]
+def cb_dest_props (p : CbP) (acc : List CbDestProp) (rest : Option CbDest) : DestStep :=
+    if cb_is_punct p "}" then
+        DestStep.dest_ok (CbDest.cb_dest_object (List.reverse acc) rest) (cb_advance p)
+    else cb_dest_props_open p acc rest
+
+#[terminating]
+def cb_dest_props_open (p : CbP) (acc : List CbDestProp) (rest : Option CbDest) : DestStep :=
+    match rest {
+        Option.some _ =>
+            DestStep.dest_err (cb_parse_error (cb_peek_span p)
+                "a rest property must be last in an object pattern"),
+        Option.none => cb_dest_props_next p acc,
+    }
+
+#[terminating]
+def cb_dest_props_next (p : CbP) (acc : List CbDestProp) : DestStep :=
+    if cb_is_punct p "..." then cb_dest_rest_prop p acc
+    else if cb_is_punct p "[" then
+        DestStep.dest_err (cb_deferred_at (cb_peek_span p)
+            "a computed property name in an assignment pattern")
+    else cb_dest_prop p acc
+
+/// One property: `key`, `key : target`, either with an optional `= default`.
+/// `cb_prop_name` reads the key, so keywords name properties here exactly as
+/// they do in an object literal.
+#[terminating]
+def cb_dest_prop (p : CbP) (acc : List CbDestProp) : DestStep :=
+    match cb_prop_name (cb_peek p) {
+        Option.some key => cb_dest_prop_key key (cb_peek_span p) (cb_advance p) acc,
+        Option.none =>
+            DestStep.dest_err (cb_parse_error (cb_peek_span p) (cb_expect_message p "a property name")),
+    }
+
+#[terminating]
+def cb_dest_prop_key (key : String) (at : CbSpan) (p : CbP) (acc : List CbDestProp) : DestStep :=
+    if cb_is_punct p ":" then cb_dest_prop_rename key at (cb_advance p) acc
+    else if cb_is_punct p "=" then
+        cb_dest_prop_default key at (CbDest.cb_dest_ident key) (cb_advance p) acc
+    else cb_dest_prop_finish key at (CbDest.cb_dest_ident key) Option.none p acc
+
+#[terminating]
+def cb_dest_prop_rename (key : String) (at : CbSpan) (p : CbP) (acc : List CbDestProp) : DestStep :=
+    match cb_parse_dest p {
+        DestStep.dest_err e => DestStep.dest_err e,
+        DestStep.dest_ok d q => cb_dest_prop_renamed key at d q acc,
+    }
+
+#[terminating]
+def cb_dest_prop_renamed (key : String) (at : CbSpan) (d : CbDest) (p : CbP)
+    (acc : List CbDestProp) : DestStep :=
+    if cb_is_punct p "=" then cb_dest_prop_default key at d (cb_advance p) acc
+    else cb_dest_prop_finish key at d Option.none p acc
+
+/// `= expr` -- the default is an ASSIGNMENT expression, so it stops at the
+/// separating comma, exactly like a parameter default.
+#[terminating]
+def cb_dest_prop_default (key : String) (at : CbSpan) (d : CbDest) (p : CbP)
+    (acc : List CbDestProp) : DestStep :=
+    match cb_parse_assign p true {
+        ExStep.ex_err e => DestStep.dest_err e,
+        ExStep.ex_ok df q => cb_dest_prop_finish key at d (Option.some df) q acc,
+    }
+
+#[terminating]
+def cb_dest_prop_finish (key : String) (at : CbSpan) (d : CbDest) (default : Option CbExpr)
+    (p : CbP) (acc : List CbDestProp) : DestStep :=
+    let prop : CbDestProp := { key := key, dest := d, default := default } in
+    cb_dest_prop_done prop p acc
+
+/// After one property: `,` continues the loop, `}` re-enters it (the loop's
+/// own `}` check answers), anything else is a positioned error.
+#[terminating]
+def cb_dest_prop_done (prop : CbDestProp) (p : CbP) (acc : List CbDestProp) : DestStep :=
+    if cb_is_punct p "," then cb_dest_props (cb_advance p) (List.cons prop acc) Option.none
+    else if cb_is_punct p "}" then cb_dest_props p (List.cons prop acc) Option.none
+    else
+        DestStep.dest_err (cb_parse_error (cb_peek_span p)
+            (cb_expect_message p "`,` or `}` in an object pattern"))
+
+/// `...target` -- the rest property. Unlike a binding pattern's rest, the
+/// target may be a member access (`({ a, ...o.rest } = x)`), as the spec's
+/// AssignmentRestProperty allows; a default after it is refused by the loop's
+/// `,`/`}` check, as the spec requires.
+#[terminating]
+def cb_dest_rest_prop (p : CbP) (acc : List CbDestProp) : DestStep :=
+    match cb_parse_dest (cb_advance p) {
+        DestStep.dest_err e => DestStep.dest_err e,
+        DestStep.dest_ok d q => cb_dest_rest_prop_done d q acc,
+    }
+
+#[terminating]
+def cb_dest_rest_prop_done (d : CbDest) (p : CbP) (acc : List CbDestProp) : DestStep :=
+    if cb_is_punct p "," then cb_dest_props (cb_advance p) acc (Option.some d)
+    else if cb_is_punct p "}" then cb_dest_props p acc (Option.some d)
+    else
+        DestStep.dest_err (cb_parse_error (cb_peek_span p)
+            (cb_expect_message p "`,` or `}` after a rest property"))
+
+// ─── the array form: `[ a, , b = 1, ...rest ]` ───
+
+#[terminating]
+def cb_dest_array_open (p : CbP) : DestStep :=
+    match cb_eat_punct p "[" {
+        StStep.st_err e => DestStep.dest_err e,
+        StStep.st_ok q => cb_dest_elems q List.empty Option.none,
+    }
+
+/// The element loop. A hole is `none` in the element list.
+#[terminating]
+def cb_dest_elems (p : CbP) (acc : List (Option CbDestElem)) (rest : Option CbDest) : DestStep :=
+    if cb_is_punct p "]" then
+        DestStep.dest_ok (CbDest.cb_dest_array (List.reverse acc) rest) (cb_advance p)
+    else cb_dest_elems_open p acc rest
+
+#[terminating]
+def cb_dest_elems_open (p : CbP) (acc : List (Option CbDestElem)) (rest : Option CbDest) : DestStep :=
+    match rest {
+        Option.some _ =>
+            DestStep.dest_err (cb_parse_error (cb_peek_span p)
+                "a rest element must be last in an array pattern"),
+        Option.none => cb_dest_elems_next p acc,
+    }
+
+#[terminating]
+def cb_dest_elems_next (p : CbP) (acc : List (Option CbDestElem)) : DestStep :=
+    if cb_is_punct p "," then cb_dest_elems (cb_advance p) (List.cons Option.none acc) Option.none
+    else if cb_is_punct p "..." then cb_dest_rest_elem p acc
+    else cb_dest_elem p acc
+
+#[terminating]
+def cb_dest_elem (p : CbP) (acc : List (Option CbDestElem)) : DestStep :=
+    match cb_parse_dest p {
+        DestStep.dest_err e => DestStep.dest_err e,
+        DestStep.dest_ok d q => cb_dest_elem_default d q acc,
+    }
+
+#[terminating]
+def cb_dest_elem_default (d : CbDest) (p : CbP) (acc : List (Option CbDestElem)) : DestStep :=
+    if cb_is_punct p "=" then cb_dest_elem_default_parse d (cb_advance p) acc
+    else cb_dest_elem_finish d Option.none p acc
+
+#[terminating]
+def cb_dest_elem_default_parse (d : CbDest) (p : CbP) (acc : List (Option CbDestElem)) : DestStep :=
+    match cb_parse_assign p true {
+        ExStep.ex_err e => DestStep.dest_err e,
+        ExStep.ex_ok df q => cb_dest_elem_finish d (Option.some df) q acc,
+    }
+
+#[terminating]
+def cb_dest_elem_finish (d : CbDest) (default : Option CbExpr) (p : CbP)
+    (acc : List (Option CbDestElem)) : DestStep :=
+    let el : CbDestElem := { dest := d, default := default } in
+    cb_dest_elem_done el p acc
+
+/// After one element: `,` continues, `]` re-enters the loop (whose own `]`
+/// check answers). A trailing comma is NOT a hole -- the hole is only the
+/// comma the loop itself meets at an element position.
+#[terminating]
+def cb_dest_elem_done (el : CbDestElem) (p : CbP) (acc : List (Option CbDestElem)) : DestStep :=
+    if cb_is_punct p "," then cb_dest_elems (cb_advance p) (List.cons (Option.some el) acc) Option.none
+    else if cb_is_punct p "]" then cb_dest_elems p (List.cons (Option.some el) acc) Option.none
+    else
+        DestStep.dest_err (cb_parse_error (cb_peek_span p)
+            (cb_expect_message p "`,` or `]` in an array pattern"))
+
+/// `...target` -- the rest element, which may be a member access, must be
+/// last and may not carry a default.
+#[terminating]
+def cb_dest_rest_elem (p : CbP) (acc : List (Option CbDestElem)) : DestStep :=
+    match cb_parse_dest (cb_advance p) {
+        DestStep.dest_err e => DestStep.dest_err e,
+        DestStep.dest_ok d q => cb_dest_rest_elem_done d q acc,
+    }
+
+#[terminating]
+def cb_dest_rest_elem_done (d : CbDest) (p : CbP) (acc : List (Option CbDestElem)) : DestStep :=
+    if cb_is_punct p "," then cb_dest_elems (cb_advance p) acc (Option.some d)
+    else if cb_is_punct p "]" then cb_dest_elems p acc (Option.some d)
+    else
+        DestStep.dest_err (cb_parse_error (cb_peek_span p)
+            (cb_expect_message p "`,` or `]` after a rest element"))
 
 // ─── declarations ───
 

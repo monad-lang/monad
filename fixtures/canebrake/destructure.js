@@ -85,3 +85,61 @@ console.log(hoisted());
 // Destructuring null or undefined throws a TypeError.
 try { var { z } = null; } catch (e) { console.log(e.name); }
 try { var [w] = undefined; } catch (e) { console.log(e.name); }
+
+// ─── assignment targets (the cover grammar) ───
+
+// A bracket group followed by a plain `=` is a TARGET, not a literal: the
+// cover-grammar lookahead diverts it before an expression is built.
+var da = 0, db = 0;
+[da, db] = [1, 2];
+console.log(da + db);
+
+// The expression's value is the right-hand side, as `x = v` answers `v`.
+var dx = ([da] = [5]);
+console.log(dx[0]);
+
+// The object form, parenthesised at statement position, writes existing
+// variables.
+var dp = 0, dq = 0;
+({ dp, dq } = { dp: 7, dq: 8 });
+console.log(dp + dq);
+
+// A member access is a legal leaf -- a binding position forbids it.
+var box = { v: 0 };
+[box.v] = [9];
+console.log(box.v);
+
+// A computed member leaf evaluates its key.
+var dk = "v";
+[box[dk]] = [10];
+console.log(box.v);
+
+// Defaults, holes, rests and nesting walk the same reads as binding patterns.
+var dc = 0, dd = 0;
+[dc, , dd = 4] = [1, 2];
+console.log(dc + dd);
+
+var de = 0, drest = 0;
+[de, ...drest] = [1, 2, 3];
+console.log(de);
+console.log(drest.length);
+
+var df = 0, dg = 0;
+[[df], { dg }] = [[6], { dg: 7 }];
+console.log(df + dg);
+
+// A rest target may be a member access, which a binding rest may not.
+var dbox = { r: 0 };
+[dh, ...dbox.r] = [1, 2, 3];
+console.log(dbox.r.length);
+
+// An undeclared name takes the same write route as plain `x = v` (the
+// engine's sloppy global write is not readable back -- a pre-existing gap
+// so this case declares first and asserts the write landed.
+var dglobalish = 0;
+[dglobalish] = [3];
+console.log(dglobalish);
+
+// A nullish source throws before any write happens.
+try { [di] = null; } catch (derr) { console.log(derr.name); }
+try { ({ dj } = undefined); } catch (derr) { console.log(derr.name); }

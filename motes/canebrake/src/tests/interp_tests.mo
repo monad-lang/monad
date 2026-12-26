@@ -866,6 +866,89 @@ def destruct_var_hoists_to_function_scope : Bool :=
 def destruct_null_source_throws : Bool :=
     String.beq (val "var { a } = null;") "threw: TypeError"
 
+// ─── destructuring assignment (the cover grammar) ───
+
+#[test]
+def dassign_array_basic : Bool :=
+    String.beq (val "var a = 0; var b = 0; [a, b] = [1, 2]; a + b") "3"
+
+#[test]
+def dassign_object_shorthand : Bool :=
+    String.beq (val "var a = 0; var o = { a: 7 }; ({ a } = o); a") "7"
+
+#[test]
+def dassign_expression_value_is_the_rhs : Bool :=
+    String.beq (val "var a = 0; var x = ([a] = [5]); x[0]") "5"
+
+#[test]
+def dassign_member_leaf : Bool :=
+    String.beq (val "var o = { x: 0 }; [o.x] = [9]; o.x") "9"
+
+#[test]
+def dassign_member_leaf_computed : Bool :=
+    String.beq (val "var o = { x: 0 }; var k = \"x\"; [o[k]] = [9]; o.x") "9"
+
+#[test]
+def dassign_object_rename_to_member : Bool :=
+    String.beq (val "var o = { x: 0 }; ({ a : o.x } = { a: 4 }); o.x") "4"
+
+#[test]
+def dassign_array_hole : Bool :=
+    String.beq (val "var a = 0; var b = 0; [a, , b] = [1, 2, 3]; a + b") "4"
+
+#[test]
+def dassign_array_default : Bool :=
+    String.beq (val "var a = 0; [a = 9] = []; a") "9"
+
+#[test]
+def dassign_array_default_skips_present : Bool :=
+    String.beq (val "var a = 0; [a = 9] = [1]; a") "1"
+
+#[test]
+def dassign_object_default : Bool :=
+    String.beq (val "var a = 0; ({ a = 5 } = {}); a") "5"
+
+#[test]
+def dassign_array_rest : Bool :=
+    String.beq (val "var a = 0; var rest = 0; [a, ...rest] = [1, 2, 3]; rest.length") "2"
+
+#[test]
+def dassign_object_rest : Bool :=
+    String.beq (val "var a = 0; var rest = 0; ({ a, ...rest } = { a: 1, b: 2, c: 3 }); rest.b + rest.c") "5"
+
+#[test]
+def dassign_nested : Bool :=
+    String.beq (val "var a = 0; var b = 0; [[a], { b }] = [[7], { b: 8 }]; a + b") "15"
+
+#[test]
+def dassign_existing_binding_not_global : Bool :=
+    String.beq (val "function f() { var a = 1; [a] = [2]; return a; } f()") "2"
+
+/// An undeclared name takes exactly the route plain assignment takes --
+/// cb_assign_name_write, sloppy global included. The engine's sloppy global
+/// WRITE is not readable back (a pre-existing gap that `gg = 3; gg` shows
+/// equally, recorded in the plan), so this pins PARITY with the plain form
+/// rather than Node's answer.
+#[test]
+def dassign_undeclared_name_matches_plain_assignment : Bool :=
+    String.beq (val "[gg] = [3]; gg") (val "gg = 3; gg")
+
+#[test]
+def dassign_null_source_throws : Bool :=
+    String.beq (val "var a = 0; [a] = null;") "threw: TypeError"
+
+#[test]
+def dassign_undefined_source_throws : Bool :=
+    String.beq (val "var a = 0; ({ a } = undefined);") "threw: TypeError"
+
+#[test]
+def dassign_member_on_null_throws : Bool :=
+    String.beq (val "var o = null; [o.x] = [1];") "threw: TypeError"
+
+#[test]
+def dassign_rest_member_leaf : Bool :=
+    String.beq (val "var o = { r: 0 }; [a, ...o.r] = [1, 2, 3]; o.r.length") "2"
+
 // ─── class ───
 
 #[test]

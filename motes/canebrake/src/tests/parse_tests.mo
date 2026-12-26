@@ -466,15 +466,41 @@ def test_a_generator_is_refused : Bool :=
     is_unsupported "function* g() { }"
 
 /// Binding destructuring landed with Phase 2b: every binding position takes a
-/// pattern. What still needs later grammar is refused BY NAME -- a pattern as a
-/// rest-parameter target (the spec allows only an identifier there) and
-/// assignment-position destructuring (the cover grammar).
+/// pattern. A pattern as a rest-parameter target is still refused BY NAME
+/// (the spec allows only an identifier there).
 #[test]
-def test_a_destructuring_pattern_is_refused : Bool :=
+def test_a_destructuring_rest_parameter_is_refused : Bool :=
     Bool.and (is_unsupported "function f(...[a]) { }")
-        (Bool.and (is_unsupported "function f(...{ a }) { }")
-            (Bool.and (is_unsupported "([a] = b);")
-                (is_unsupported "({ a } = b);")))
+        (is_unsupported "function f(...{ a }) { }")
+
+/// Assignment-position destructuring (the cover grammar) landed: a bracket
+/// group whose matching close is followed by a plain `=` parses as a TARGET,
+/// in both forms, with member leaves, defaults, holes, rests and nesting.
+#[test]
+def test_a_destructuring_assignment_parses : Bool :=
+    parses "([a] = b);" &&
+    parses "([a, , b = 2, ...rest] = xs);" &&
+    parses "({ a } = o);" &&
+    parses "({ a : b, c = 1, ...rest } = o);" &&
+    parses "({ a = 1 } = o);" &&
+    parses "([a.b] = c);" &&
+    parses "([a[0]] = c);" &&
+    parses "({ x : o.y } = p);" &&
+    parses "([[a], { b }] = q);" &&
+    parses "([a] = b = c);" &&
+    parses "var x = ([a] = b);"
+
+/// The cover grammar's early errors, each the spec's SyntaxError rather than a
+/// refusal: a compound operator with a literal target, a parenthesised
+/// pattern, a rest that is not last, and a rest carrying a default.
+#[test]
+def test_a_destructuring_assignment_early_errors : Bool :=
+    is_parse_error "[a] += b;" &&
+    is_parse_error "([a]) = b;" &&
+    is_parse_error "([a, ...r, b] = xs);" &&
+    is_parse_error "({ a, ...r, b } = o);" &&
+    is_parse_error "([...r = 1] = xs);" &&
+    is_parse_error "({ ...r = 1 } = o);"
 
 /// The binding positions that now parse.
 #[test]
