@@ -638,3 +638,44 @@ def padded_tree (pad : String) : StyledTree :=
         { index := 0i64, decls := shorthand "padding" (List.cons pad List.empty),
             children := List.cons (NodeKey.of 0i64 1i64) List.empty, parent := Option.none } in
     StyledTree.of (List.cons root (List.cons child (List.cons grandchild List.empty)))
+
+// ═══ 12. Blank text runs cost no line (A2) ═══
+//
+// The layout half of the whitespace bug. `markup.mo` drops the inter-element runs it can see, but
+// a run that survives -- a `pre`'s indentation, or spaces between two inline elements -- must not
+// cost a line either, or a pretty-printed document still gains height. These pin that, and the
+// pair of them is the property that matters: a blank run changes NOTHING.
+
+#[test]
+def test_a_blank_run_adds_no_height : Bool :=
+    // A root with one blank child and a root with no children are the same height.
+    let with_blank : List Box :=
+        layout_block (tree_with (List.cons (run 1i64 "   ") List.empty) List.empty) vp in
+    let without : List Box := layout_block (tree_with List.empty List.empty) vp in
+    let a : Rect := rect_at with_blank 0i64 in
+    let b : Rect := rect_at without 0i64 in
+    F64.beq a.height b.height
+
+#[test]
+def test_a_blank_run_between_two_runs_adds_no_line : Bool :=
+    // `a`, blank, `b` lays out as tall as `a`, `b`: the blank run neither opens a line nor
+    // advances the open one.
+    let spaced : List Box :=
+        layout_block (tree_with (List.cons (run 1i64 "aaaa") (List.cons (run 2i64 "    ")
+            (List.cons (run 3i64 "bbbb") List.empty))) List.empty) vp in
+    let plain : List Box :=
+        layout_block (tree_with (List.cons (run 1i64 "aaaa") (List.cons (run 2i64 "bbbb")
+            List.empty)) List.empty) vp in
+    let a : Rect := rect_at spaced 0i64 in
+    let b : Rect := rect_at plain 0i64 in
+    F64.beq a.height b.height
+
+#[test]
+def test_a_newline_run_adds_no_line : Bool :=
+    // The exact bytes a pretty-printed document has between two block siblings.
+    let with_newline : List Box :=
+        layout_block (tree_with (List.cons (run 1i64 "\n  ") List.empty) List.empty) vp in
+    let without : List Box := layout_block (tree_with List.empty List.empty) vp in
+    let a : Rect := rect_at with_newline 0i64 in
+    let b : Rect := rect_at without 0i64 in
+    F64.beq a.height b.height

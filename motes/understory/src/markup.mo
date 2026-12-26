@@ -183,21 +183,28 @@ def last_line_start_go (s : String) (i : I64) (last : I64) : I64 :=
 /// `Option NodeKey` is affine, and threading one through both uses is the affine error
 /// `convert_element` used to report.
 pub struct Link {
-    at : I64
+    at : I64,
+    /// The parent element's tag, lowercased, or `""` for the root.
+    ///
+    /// Carried because whether an all-whitespace text node is PRESERVED depends on it:
+    /// `pre`/`textarea` keep their whitespace, every other element collapses it away
+    /// (`preserves_whitespace`). Reading the tag back out of the arena would mean a `List.get`
+    /// per text node over a list that is still being built, so it travels with the link.
+    tag : String
 }
 
 pub instance Copy Link {
     def copy (l : Link) : Pair Link Link := Pair.pair l l
 }
 
-/// The root link: no parent.
-pub def Link.root : Link := { at := I64.neg 1i64 }
+/// The root link: no parent, and no parent tag.
+pub def Link.root : Link := { at := I64.neg 1i64, tag := "" }
 
-/// A link to slot `index`.
-pub def Link.of (index : I64) : Link := { at := index }
+/// A link to slot `index`, whose element's tag is `tag`.
+pub def Link.of (index : I64) (tag : String) : Link := { at := index, tag := tag }
 
-/// The link under `key`.
-pub def Link.under (key : NodeKey) : Link := { at := key.index }
+/// The link under `key`, whose element is `tag`.
+pub def Link.under (key : NodeKey) (tag : String) : Link := { at := key.index, tag := tag }
 
 /// `l` as the node field wants it.
 pub def Link.parent (l : Link) : Option NodeKey :=
@@ -312,7 +319,7 @@ def convert_one (n : Html.Node) (link : Link) (built : Build)
         Html.Node.node_element tag attrs kids => convert_element tag attrs kids link built,
         Html.Node.node_void tag attrs => convert_void tag attrs link built,
         Html.Node.node_text content =>
-            convert_leaf (Node.node_is_text content (Link.parent link)) built,
+            convert_text content link built,
         // A `script`/`style` body: the ELEMENT is kept, its content is not (module note).
         Html.Node.node_raw_text tag attrs _body => convert_void tag attrs link built,
         // A nested fragment is spliced in place: same parent, no slot of its own.
@@ -322,6 +329,61 @@ def convert_one (n : Html.Node) (link : Link) (built : Build)
         Html.Node.node_doctype _ => Option.none,
         Html.Node.node_raw_html _ => Option.none,
     }
+
+/// A text node, converted -- or dropped when it is pure inter-element whitespace.
+///
+/// ## Why an all-whitespace text node is not a node
+///
+/// HTML's own rule is that whitespace COLLAPSES: `<div>\n  <p>a</p>\n</div>` has no visible
+/// whitespace between the div's edges and the paragraph. A pretty-printed document is full of
+/// such runs, and giving each one an arena slot is not merely wasteful -- layout charges every
+/// text run a full line (`layout.mo`'s `box_height_of`), so a real page acquired a blank line
+/// between every pair of block siblings.
+///
+/// The collapse happens HERE, at the conversion, rather than in layout, for one reason: a text
+/// node that survives to the arena is a node some later stage must reason about, and "whitespace
+/// that is not drawn" has no business being one. What this does NOT do is collapse INTERIOR runs
+/// (`a   b` keeps its three spaces); that is a measurement concern and belongs with the
+/// measurer, not with the tree.
+///
+/// `pre` and `textarea` PRESERVE their whitespace, so a whitespace-only run inside one is a real
+/// node and is kept (`preserves_whitespace`). v1 has no `white-space` property, so the parent's
+/// TAG is the whole of the rule -- which is why `Link` carries it.
+///
+/// A whitespace-only run at the ROOT is kept: it has no parent tag to consult, and dropping a
+/// top-level run would change `root_count` for a document that is nothing but spaces.
+def convert_text (content : String) (link : Link) (built : Build)
+    : Option (Pair (List NodeKey) Build) :=
+    if Bool.and (is_blank content) (Bool.not (preserves_whitespace link.tag))
+    then Option.none
+    else convert_leaf (Node.node_is_text content (Link.parent link)) built
+
+/// Whether `s` is empty or entirely HTML whitespace (space, tab, LF, CR).
+///
+/// HTML's four whitespace bytes and no others: a form feed or a vertical tab is not one, and
+/// treating it as one would silently drop a character the author wrote.
+#[partial]
+def is_blank (s : String) : Bool :=
+    is_blank_at s 0i64
+
+#[partial]
+def is_blank_at (s : String) (i : I64) : Bool :=
+    match String.get s i {
+        Option.none => Bool.true,
+        Option.some b =>
+            if is_html_space b then is_blank_at s (I64.add i 1i64) else Bool.false,
+    }
+
+/// One HTML whitespace byte.
+def is_html_space (b : U8) : Bool :=
+    Bool.or (U8.beq b 32u8) (Bool.or (U8.beq b 9u8) (Bool.or (U8.beq b 10u8) (U8.beq b 13u8)))
+
+/// Whether an element with this tag keeps its whitespace.
+///
+/// `pre` and `textarea` are HTML's two whitespace-preserving elements. `script` and `style` are
+/// not here because their BODIES never become text nodes at all (`node_raw_text`).
+def preserves_whitespace (tag : String) : Bool :=
+    Bool.or (String.beq tag "pre") (String.beq tag "textarea")
 
 /// A childless element (a void element, or a raw-text element whose body is dropped).
 def convert_void (tag : String) (attrs : List Html.Attr) (link : Link) (built : Build)
@@ -350,7 +412,7 @@ def convert_element (tag : String) (attrs : List Html.Attr) (kids : List Html.No
     let reserved : Node := Node.node_is_element tag List.empty List.empty (Link.parent link) in
     let keys : List NodeKey := List.cons key List.empty in
     let grown : Build := Build.push built reserved in
-    match convert_children kids (Link.under key) grown {
+    match convert_children kids (Link.under key tag) grown {
         Option.none =>
             // Unreachable: `convert_children` answers `some` for any list of children. Kept total
             // anyway, and it degrades to "the element with no children" rather than losing a slot.

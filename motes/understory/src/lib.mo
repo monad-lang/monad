@@ -43,7 +43,7 @@ pub use lib::stage {
 
 pub use lib::style {
     StyledNode, StyledNode.decls, StyledNode.index, StyledNode.children, StyledNode.parent,
-    StyledNode.text, styled_from_node,
+    StyledNode.text, StyledNode.is_blank_run, styled_from_node,
     StyledTree, StyledTree.of, StyledTree.nodes, StyledTree.node_count, StyledTree.roots,
     roots_of,
     style_reference, style_cascade,

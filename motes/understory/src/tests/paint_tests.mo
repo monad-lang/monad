@@ -540,3 +540,88 @@ def test_a_styled_page_produces_a_balanced_display_list : Bool :=
             "div { overflow: hidden; background: #eee } p { color: #333; background: #fff }"
             vp)
         0i64
+
+// ═══ §12 group A: the three fidelity bugs, through the WHOLE pipeline ═══
+//
+// The unit gates live with their stages (`cascade_tests.mo` for A1, `layout_tests.mo` for A2,
+// `markup_tests.mo` for the tree half). What is only visible from here -- where a real document
+// goes through parse, style, layout and paint -- is that the three compose: a pretty-printed page
+// with a `print`-only rule has to come out looking like the minified page with no such rule.
+
+#[test]
+def test_a_pretty_printed_page_lays_out_like_the_minified_one : Bool :=
+    // A2 end to end. The two documents differ only in the whitespace an author would indent with,
+    // so they must produce the SAME box count and the SAME command count. This is the assertion
+    // the old pipeline could not pass: each inter-element run was a text node charged a full line.
+    let pretty : EngineFrame :=
+        render "<html>\n  <body>\n    <h1>Hi</h1>\n    <p>There</p>\n  </body>\n</html>" ""
+            (Viewport.of 400.0 300.0) in
+    let minified : EngineFrame :=
+        render "<html><body><h1>Hi</h1><p>There</p></body></html>" "" (Viewport.of 400.0 300.0) in
+    // Two `EngineFrame`s are affine, so each count is read through one `Shared.read` and only the
+    // `I64` leaves.
+    let pair : Shared (Pair EngineFrame EngineFrame) := Shared.of (Pair.pair pretty minified) in
+    Shared.read pair (fn ps =>
+        match ps {
+            Pair.pair a b => same_shape a b,
+        })
+
+/// Whether two frames agree on both counts.
+///
+/// `Shape` is `Copy`, so each side is read twice (once per count) with no ownership question --
+/// which is why the counts go through `Shape` rather than through the frames themselves.
+def same_shape (f : EngineFrame) (g : EngineFrame) : Bool :=
+    let sf : Shape := shape_of f in
+    let sg : Shape := shape_of g in
+    Bool.and (I64.beq (shape_boxes sf) (shape_boxes sg))
+        (I64.beq (shape_commands sf) (shape_commands sg))
+
+/// A shape's box count.
+def shape_boxes (s : Shape) : I64 :=
+    match s { { boxes, .. } => boxes }
+
+/// A shape's command count.
+def shape_commands (s : Shape) : I64 :=
+    match s { { commands, .. } => commands }
+
+/// What a frame is compared by: two counts.
+///
+/// `Copy`, because the comparison reads each side twice (once against the other side's box
+/// count, once against its command count), and a pair of `I64`s has no ownership to duplicate.
+struct Shape {
+    boxes : I64,
+    commands : I64
+}
+
+pub instance Copy Shape {
+    def copy (s : Shape) : Pair Shape Shape := Pair.pair s s
+}
+
+/// A frame's shape, taken in ONE record pattern.
+///
+/// `EngineFrame` is affine, so `EngineFrame.layout f` followed by `EngineFrame.command_count f`
+/// is two uses of one binder and is rejected. Destructuring yields both fields from one use.
+def shape_of (f : EngineFrame) : Shape :=
+    match f {
+        { layout, display_list } =>
+            let b : I64 := List.length layout in
+            let c : I64 := List.length display_list in
+            { boxes := b, commands := c }
+    }
+
+#[test]
+def test_a_print_only_rule_does_not_hide_the_page : Bool :=
+    // A1 end to end. acorn.css's shape: the header is a block, and a `print`-only rule hides it.
+    // On screen the rule must contribute nothing, so the page still paints the header's fill.
+    let source : String := "<html><body><div class=\"site-header\">t</div></body></html>" in
+    let css : String := ".site-header { background: #ff0000; }\n@media print { .site-header { display: none; } }\n" in
+    let shown : EngineFrame := render source css (Viewport.of 400.0 300.0) in
+    let hidden_would_be : EngineFrame :=
+        render source ".site-header { display: none; }" (Viewport.of 400.0 300.0) in
+    // If the at-rule had been applied, the frame would match the `display: none` one: no box for
+    // the header at all. It must not.
+    let pair : Shared (Pair EngineFrame EngineFrame) := Shared.of (Pair.pair shown hidden_would_be) in
+    Shared.read pair (fn ps =>
+        match ps {
+            Pair.pair a b => Bool.not (I64.beq (shape_boxes (shape_of a)) (shape_boxes (shape_of b))),
+        })

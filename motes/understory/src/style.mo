@@ -352,6 +352,30 @@ pub def StyledNode.parent (n : StyledNode) : Option NodeKey := n.parent
 /// A text run's content, or `none` for an element.
 pub def StyledNode.text (n : StyledNode) : Option String := n.text
 
+/// Whether `s` is empty or entirely HTML whitespace, so that drawing it would put no ink on the
+/// page.
+///
+/// The companion of `layout.mo`'s zero-height rule for blank runs and of `markup.mo`'s
+/// `is_blank`: markup drops the inter-element runs it can see, this catches the ones that
+/// survive (a `pre`'s indentation, or a run that is spaces between two inline elements), and
+/// layout must charge neither a line. HTML's four whitespace bytes and no others -- a form feed
+/// is not one, and treating it as one would silently drop a character the author wrote.
+#[partial]
+def StyledNode.is_blank_run (s : String) : Bool :=
+    blank_at s 0i64
+
+#[partial]
+def blank_at (s : String) (i : I64) : Bool :=
+    match String.get s i {
+        Option.none => Bool.true,
+        Option.some b =>
+            if html_space b then blank_at s (I64.add i 1i64) else Bool.false,
+    }
+
+/// One HTML whitespace byte: space, tab, LF, CR.
+def html_space (b : U8) : Bool :=
+    Bool.or (U8.beq b 32u8) (Bool.or (U8.beq b 9u8) (Bool.or (U8.beq b 10u8) (U8.beq b 13u8)))
+
 /// Every declaration selecting the node described by `info`, cascaded across `sheets` in
 /// order.
 ///

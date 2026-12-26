@@ -228,9 +228,33 @@ def test_text_only_document_is_one_root : Bool :=
         (String.beq (text_at "hello" 0i64) "hello")
 
 #[test]
-def test_whitespace_between_roots_is_a_text_root : Bool :=
-    // HTML preserves it, so it becomes a root of its own rather than vanishing.
-    I64.beq (root_count "<a></a> <b></b>") 3i64
+def test_whitespace_between_roots_is_dropped : Bool :=
+    // REVERSED 2026-12-26 (A2). This used to assert three roots, on the reasoning that HTML
+    // preserves the space in `<a></a> <b></b>`. It does not: whitespace COLLAPSES, and a
+    // whitespace-only run at the root is not drawn. Keeping it as a node cost every real page a
+    // blank line per inter-element run, because layout charges each text run a full line.
+    //
+    // The space is still in the SOURCE and still round-trips through `Html.to_string`; what
+    // changed is that the arena does not carry it.
+    I64.beq (root_count "<a></a> <b></b>") 2i64
+
+#[test]
+def test_whitespace_inside_an_element_leaves_one_child : Bool :=
+    // The shape every pretty-printed document has, and the one the bug was about: `div`, `p`
+    // and the text `a` are three nodes, and the two whitespace runs between them are not.
+    I64.beq (node_count "<div>\n  <p>a</p>\n</div>") 3i64
+
+#[test]
+def test_pre_preserves_its_whitespace : Bool :=
+    // `pre` is HTML's whitespace-preserving element, so the same run IS a node inside one.
+    I64.beq (node_count "<pre>  </pre>") 2i64
+
+#[test]
+def test_a_blank_run_with_interior_text_is_kept : Bool :=
+    // Collapsing is about a run that is ENTIRELY whitespace. A run with any non-whitespace byte
+    // survives, spaces and all: how much width those spaces take is the measurer's question, not
+    // the tree's.
+    I64.beq (node_count "<div>  a  </div>") 2i64
 
 // ─── Attributes ───
 

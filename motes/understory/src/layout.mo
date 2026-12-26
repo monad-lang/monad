@@ -292,9 +292,18 @@ def box_height_of (env : LayoutEnv) (node : StyledNode) (available : F64) : F64 
     then 0.0
     else
         match StyledNode.text node {
-            // A text run's height is one line of its inherited font size.
-            Option.some _ =>
-                LayoutMetrics.height_at env.metrics (inherited_font_size_at env node),
+            // A text run's height is one line of its inherited font size -- but ONLY when the run
+            // is drawable. A run that is empty or entirely whitespace draws nothing, so it must
+            // cost no line: `markup.mo` already drops the inter-element runs it can see, and this
+            // is the second half of the same rule for the ones that survive (a `pre`'s indentation
+            // still costs its newlines, but a stray blank does not).
+            //
+            // Without this, a pretty-printed document gained a full line between every pair of
+            // block siblings -- the layout half of the whitespace bug A2 records.
+            Option.some text =>
+                if StyledNode.is_blank_run text
+                then 0.0
+                else LayoutMetrics.height_at env.metrics (inherited_font_size_at env node),
             Option.none => element_height env node available,
         }
 
@@ -358,6 +367,52 @@ def item_height (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (ava
     then flow_height env rest available line_used line_tallest
     else item_height_of env rest node available line_used line_tallest
 
+/// The height a text run occupies: nothing at all when it is blank, else the wrap decision.
+///
+/// A separate def, rather than a `let` chain inside the match arm, for two reasons that point the
+/// same way: the affine rule rejects naming `text` in both a predicate and an argument (a binder
+/// is moved by its first use), and the two halves -- is it drawable, then where does it go -- are
+/// the same split `arrange_text_run` makes on the arrange side.
+///
+/// A BLANK run (empty or all whitespace) is skipped entirely: it puts no ink on the page, so
+/// charging it a line would add a blank line per inter-element run in a pretty-printed document.
+/// `StyledNode.is_blank_run` is the shared statement of that rule, and `box_height_of` applies
+/// the same one to a run measured on its own.
+#[terminating]
+def wrap_measured (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (text : String)
+    (available : F64) (line_used : F64) (line_tallest : F64) : F64 :=
+    if StyledNode.is_blank_run text
+    then flow_height env rest available line_used line_tallest
+    else wrap_nonblank env rest node text available line_used line_tallest
+
+/// Measure a NON-blank run once, then take the wrap decision.
+#[terminating]
+def wrap_nonblank (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (text : String)
+    (available : F64) (line_used : F64) (line_tallest : F64) : F64 :=
+    let font : F64 := inherited_font_size_at env node in
+    let width : F64 := LayoutMetrics.width_of env.metrics text font in
+    let line : F64 := LayoutMetrics.height_at env.metrics font in
+    wrap_height env rest available line_used line_tallest width line
+
+/// The height a NON-blank run of `width` occupies, joining the open line or wrapping.
+///
+/// Split out of `item_height_of` for the affine rule: the run's `text` is measured once there,
+/// and the two branches below need only its WIDTH. That is the same shape `arrange_run_on_line`
+/// takes on the arrange side, which is what keeps measure and arrange one machine.
+#[terminating]
+def wrap_height (env : LayoutEnv) (rest : List NodeKey) (available : F64) (line_used : F64)
+    (line_tallest : F64) (width : F64) (line : F64) : F64 :=
+    if fits env.metrics width available line_used
+    then flow_height env rest available (f_add line_used width) (f_max line_tallest line)
+    else
+        // Every remaining item sits BELOW the line just closed, so its height is banked here. A
+        // run wider than the box still gets its own line rather than vanishing, so the two
+        // branches differ only in what the open line holds.
+        f_add line_tallest
+            (if fits env.metrics width available 0.0
+                then flow_height env rest available width line
+                else f_add line (flow_height env rest available 0.0 0.0))
+
 /// The text/element split of the measure fold.
 #[terminating]
 def item_height_of (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (available : F64)
@@ -365,20 +420,12 @@ def item_height_of (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (
     match StyledNode.text node {
         // A text run joins the current line: it wraps when it does not fit, and a wrap banks
         // the line it leaves.
-        Option.some text =>
-            let font : F64 := inherited_font_size_at env node in
-            let width : F64 := LayoutMetrics.width_of env.metrics text font in
-            let line : F64 := LayoutMetrics.height_at env.metrics font in
-            if fits env.metrics width available line_used
-            then flow_height env rest available (f_add line_used width) (f_max line_tallest line)
-            else
-                // Every remaining item sits BELOW the line just closed, so its height is
-                // banked here. A run wider than the box still gets its own line rather than
-                // vanishing, so the two branches differ only in what the open line holds.
-                f_add line_tallest
-                    (if fits env.metrics width available 0.0
-                        then flow_height env rest available width line
-                        else f_add line (flow_height env rest available 0.0 0.0)),
+        //
+        // A BLANK run (empty or all whitespace) is skipped entirely: it puts no ink on the page,
+        // so charging it a line would add a blank line per inter-element run in a pretty-printed
+        // document. `StyledNode.is_blank_run` is the shared statement of that rule, and
+        // `box_height_of` applies the same one to a run measured on its own.
+        Option.some text => wrap_measured env rest node text available line_used line_tallest,
         Option.none =>
             if is_inline env node
             then
@@ -697,13 +744,28 @@ def arrange_item_of (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) 
 /// the affine checker started asking about `text`. The position is decided HERE and nowhere
 /// else: `x` is the accumulated advance, `y` is the line's top, and `baseline_of` turns the
 /// latter into a baseline.
+///
+/// A BLANK run emits nothing and advances nothing -- the same rule `item_height_of` applies, and
+/// the reason measure and arrange still agree after A2: a run that measure charges no line must
+/// not be placed either, or a pretty-printed document would measure short and arrange tall.
 #[terminating]
 def arrange_text_run (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (text : String)
     (x : F64) (y : F64) (available : F64) (depth : I64) (acc : Placed) (line_used : F64)
     (line_tallest : F64) : Placed :=
-    let font : F64 := inherited_font_size_at env node in
-    let width : F64 := LayoutMetrics.width_of env.metrics text font in
-    let line : F64 := LayoutMetrics.height_at env.metrics font in
+    if StyledNode.is_blank_run text
+    then arrange_flow env rest x y available depth acc line_used line_tallest
+    else
+        let font : F64 := inherited_font_size_at env node in
+        let width : F64 := LayoutMetrics.width_of env.metrics text font in
+        let line : F64 := LayoutMetrics.height_at env.metrics font in
+        arrange_run_on_line env rest node text x y available depth acc line_used line_tallest
+            font width line
+
+/// Place a NON-blank run, on the open line or wrapped.
+#[terminating]
+def arrange_run_on_line (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (text : String)
+    (x : F64) (y : F64) (available : F64) (depth : I64) (acc : Placed) (line_used : F64)
+    (line_tallest : F64) (font : F64) (width : F64) (line : F64) : Placed :=
     if fits env.metrics width available line_used
     then
         let run : TextRun := text_run_at (f_add x line_used) (baseline_of y line font) text font node env in
@@ -1086,15 +1148,23 @@ def run_item_of (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (y :
             else run_block env rest node y line_tallest open_count pending acc,
     }
 
-/// A text run joins the open run.
+/// A text child joins the open inline run.
+///
+/// A BLANK run is skipped: it contributes no ink, so it must not advance the line or open a run.
+/// That is the same rule `wrap_measured` and `arrange_text_run` apply on the sequential path, and
+/// it has to hold here too or the PARALLEL path would place runs at different `y` than the
+/// sequential one -- which is precisely what P6 compares.
 #[partial]
 def run_text (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (text : String) (y : F64)
     (line_tallest : F64) (open_count : I64) (pending : List NodeKey) (acc : List Run)
     : List Run :=
-    let font : F64 := inherited_font_size_at env node in
-    let line : F64 := LayoutMetrics.height_at env.metrics font in
-    run_fold env rest y (f_max line_tallest line) (I64.add open_count 1i64)
-        (List.cons (node_key_of env node) pending) acc
+    if StyledNode.is_blank_run text
+    then run_fold env rest y line_tallest open_count pending acc
+    else
+        let font : F64 := inherited_font_size_at env node in
+        let line : F64 := LayoutMetrics.height_at env.metrics font in
+        run_fold env rest y (f_max line_tallest line) (I64.add open_count 1i64)
+            (List.cons (node_key_of env node) pending) acc
 
 /// A BLOCK child closes the open inline run (if any) and then forms a run of its own.
 ///

@@ -223,79 +223,113 @@ def blue_at (canvas : Canvas) (x : I64) (y : I64) : I64 :=
 ///
 /// Each names a claim in `page_css` that a reader can check by looking at the sheet:
 ///
-///   1. `body { background: #fdfcf7 }` -- near-white with a warm cast: all three channels high,
+///   1. `html { background: #fdfcf7 }` -- near-white with a warm cast: all three channels high,
 ///      and red highest.
 ///   2. `h1 { background: #e8eef8 }` -- the heading's band is BLUER than the page (blue highest),
 ///      which is only true if paint emitted that fill and it won the ordering.
-///   3. `h1 { color: navy }` + `h1 span { color: #b00020 }` -- the heading's text band is darker
-///      than the page, so SOMETHING was drawn there; the exact glyph pixels depend on the face, so
-///      this asserts "ink exists", not "this pixel is navy".
+///   3. `p.lead { background: #fff6e0 }` -- the lead paragraph's band is CREAM (red highest).
 ///   4. `p.note { background: #eef7ee }` -- the last paragraph's band is GREENER than the page.
 ///
-/// Deliberately about channels rather than exact values: a rasteriser's antialiasing and the
-/// text face are not this engine's contract, while "the heading band is blue" is.
+/// ## Why the probes are a COLOUR CENSUS rather than four coordinates
+///
+/// They used to be four hardcoded `(x, y)` points read off a display list, and A2 (collapsing
+/// inter-element whitespace) moved every band: the document lost a line per blank run, so all
+/// four points landed on the wrong element and the gate "failed" while the engine was more
+/// correct than before. A probe pinned to a coordinate is a probe pinned to the current
+/// document's exact line heights, which is not this engine's contract.
+///
+/// So instead this samples a bare column of the page (the far left, where no text is drawn from
+/// x=0 only as far as the glyphs reach, so `x = 2` is background) and counts what COLOURS appear
+/// in it. The four bands above are four distinct relations between the RGB channels, so the
+/// census is a set membership test that no whitespace fix can invalidate:
+///
+///   * some pixel is the cream page,
+///   * some pixel is the blue heading band,
+///   * some pixel is the cream lead band (red-dominant but NOT near-white, which is what
+///     separates it from the page),
+///   * some pixel is the green note band.
+///
+/// A band that paint dropped, or one it painted in the wrong order, removes its colour from the
+/// census and the assertion fails.
 pub def check_pixels (canvas : Canvas) : IO Bool := do {
-    // Behind a `Shared` handle: this def reads a dozen pixels out of one canvas, and a handle is
-    // `Copy` unconditionally while a `Canvas` is affine. The handle is the documented way to read
-    // one owner more than once, and `Shared.read` hands the payload to a lambda that reads it.
+    // Behind a `Shared` handle: this def reads a column of pixels out of one canvas, and a handle
+    // is `Copy` unconditionally while a `Canvas` is affine. The handle is the documented way to
+    // read one owner more than once, and `Shared.read` hands the payload to a lambda.
     let view : Shared Canvas := Shared.of canvas;
     let _ <- println "understory_page: checking pixels";
-    // Sampled at coordinates the display list shows: the page is clear at the top, the `h1`'s
-    // band runs from y=128 to y=196, and the note's from y=278. Each is read from a corner of
-    // its band, away from glyphs (text is drawn from x=0, so the right-hand side is bare).
-    //
-    // Each predicate goes inside `Shared.read` rather than taking the canvas itself: the
-    // channel tests read their canvas three or four times, and a `Canvas` is affine, so the
-    // payload has to be handed to a lambda that may read it as often as it likes. This is the
-    // post-`Shared.get` shape (`init/src/shared.mo`).
-    let ok_page : Bool := Shared.read view (fn c => page_like c 4i64 118i64);
-    let ok_head : Bool := Shared.read view (fn c => blue_dominates c 4i64 135i64);
-    let ok_lead : Bool := Shared.read view (fn c => red_dominates c 4i64 220i64);
-    let ok_note : Bool := Shared.read view (fn c => green_dominates c 300i64 285i64);
+    let census : Census := Shared.read view (fn c => survey_column c 2i64 0i64 empty_census);
     let _ <-
-        if Bool.and ok_page ok_head
+        if census.page
         then IO.pure Unit.unit
         else do {
-            let _ <- println (String.concat "understory_page: FAIL -- the page or heading "
-                "background is not where the stylesheet puts it");
+            let _ <- println (String.concat "understory_page: FAIL -- no pixel in the sampled "
+                "column is the cream page background");
             IO.pure Unit.unit
         };
     let _ <-
-        if Bool.and ok_lead ok_note
+        if census.head
+        then IO.pure Unit.unit
+        else do {
+            let _ <- println (String.concat "understory_page: FAIL -- the heading's blue band "
+                "is not where the stylesheet puts it");
+            IO.pure Unit.unit
+        };
+    let _ <-
+        if census.lead
         then IO.pure Unit.unit
         else do {
             let _ <- println (String.concat "understory_page: FAIL -- the lead paragraph's cream "
-                "band or the note's green band is missing");
+                "band is missing");
             IO.pure Unit.unit
         };
-    IO.pure (Bool.and (Bool.and ok_page ok_head) (Bool.and ok_lead ok_note))
+    let _ <-
+        if census.note
+        then IO.pure Unit.unit
+        else do {
+            let _ <- println (String.concat "understory_page: FAIL -- the note's green band "
+                "is missing");
+            IO.pure Unit.unit
+        };
+    IO.pure (Bool.and (Bool.and census.page census.head) (Bool.and census.lead census.note))
 }
 
-/// The pixel at `x`,`y` is the cream page (`#fdfcf7`): all three channels high, red highest.
-def page_like (canvas : Canvas) (x : I64) (y : I64) : Bool :=
+/// Which of the stylesheet's four claimed bands a sampled column contains.
+struct Census {
+    page : Bool,
+    head : Bool,
+    lead : Bool,
+    note : Bool
+}
+
+pub def empty_census : Census :=
+    { page := Bool.false, head := Bool.false, lead := Bool.false, note := Bool.false }
+
+/// `census` updated by the pixel at `(x, y)`.
+///
+/// The four classifiers are mutually exclusive by construction, which is the point: the page is
+/// near-white with red highest, the heading band is blue-dominant, the lead band is red-dominant
+/// but NOT near-white, and the note band is green-dominant.
+def classify (census : Census) (canvas : Canvas) (x : I64) (y : I64) : Census :=
     let r : I64 := red_at canvas x y in
     let g : I64 := green_at canvas x y in
     let b : I64 := blue_at canvas x y in
-    Bool.and (Bool.and (I64.gt r 230i64) (I64.gt g 230i64)) (I64.gt r b)
+    let is_page : Bool := Bool.and (Bool.and (I64.gt r 230i64) (I64.gt g 230i64)) (I64.gt r b) in
+    let is_blue : Bool := Bool.and (I64.gt b r) (I64.gt b g) in
+    let is_red : Bool := Bool.and (I64.gt r g) (I64.gt r b) in
+    let is_green : Bool := Bool.and (I64.gt g r) (I64.gt g b) in
+    { page := Bool.or census.page is_page,
+        head := Bool.or census.head is_blue,
+        // Cream is red-dominant and NOT near-white; the page's own background is also
+        // red-dominant, so the `not is_page` clause is what keeps the two apart.
+        lead := Bool.or census.lead (Bool.and is_red (Bool.not is_page)),
+        note := Bool.or census.note is_green }
 
-/// Blue is strictly the highest channel: the heading's `#e8eef8` band.
-def blue_dominates (canvas : Canvas) (x : I64) (y : I64) : Bool :=
-    Bool.and (I64.gt (blue_at canvas x y) (red_at canvas x y))
-        (I64.gt (blue_at canvas x y) (green_at canvas x y))
-
-/// Red is strictly the highest channel: the lead paragraph's cream `#fff6e0` band.
-///
-/// Distinct from `channel_dominates` because cream is not near-white in the blue channel, so the
-/// weaker "all three high" test would pass for the page's own background too -- the assertion has
-/// to be about the RELATION, not the magnitude.
-def red_dominates (canvas : Canvas) (x : I64) (y : I64) : Bool :=
-    Bool.and (I64.gt (red_at canvas x y) (green_at canvas x y))
-        (I64.gt (red_at canvas x y) (blue_at canvas x y))
-
-/// Green is strictly the highest channel: the note's `#eef7ee` band.
-def green_dominates (canvas : Canvas) (x : I64) (y : I64) : Bool :=
-    Bool.and (I64.gt (green_at canvas x y) (red_at canvas x y))
-        (I64.gt (green_at canvas x y) (blue_at canvas x y))
+/// Sample the column at `x` from row `y` down to the bottom of the canvas.
+#[partial]
+def survey_column (canvas : Canvas) (x : I64) (y : I64) (census : Census) : Census :=
+    if I64.gt y (I64.sub page_height 1i64)
+    then census
+    else survey_column canvas x (I64.add y 1i64) (classify census canvas x y)
 
 /// Strictly darker than the page background: ink was drawn here.
 def darker_than_page (here : I64) (page : I64) : Bool :=
