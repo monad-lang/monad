@@ -60,6 +60,20 @@ gate, so it never becomes an acorn `Built`. `Website.build` writes it with
 `IO.write_file` once the page build has created the output directory, and
 adds it to the file count the binary reports.
 
+It is linked from the footer of every page this mote owns — the landing page
+and every book page — by `docs/site/monad_website/src/footer.mo`
+(`Footer.nav`), so a human who wants to point a model at the site can find it.
+Those hrefs are **root-relative** (`llms.txt`, not `/llms.txt`): the landing
+page is served from the output root and a chapter from `<book_dir>/`, and
+acorn's `Passes.prefix_root` turns the one list into `llms.txt`, `../llms.txt`
+or `https://monad-lang.org/llms.txt` (on the 404 page, whose `root` is the
+absolute base URL) as each page needs. `src/tests/footer_tests.mo` pins the
+two depths.
+
+The generated API pages under `/motes/docs/` do not carry it: those are
+docgen's chrome, not this mote's, and threading a site-supplied footer through
+the generic generator would widen it for one consumer.
+
 ## Keeping the examples correct
 
 A site build only renders markdown — it does not compile the Monad inside it.

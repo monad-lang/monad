@@ -248,6 +248,20 @@ footer {
 footer a { color: var(--text-muted); }
 footer a:hover { color: var(--text); }
 
+/* The navigation line the site's pages share (src/footer.mo): the book, the
+   API, /try and /llms.txt. Inline and centred, muted like the prose below it,
+   so it reads as a footer index rather than a second call to action. */
+.footer-nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 20px;
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+.footer-nav a { font-weight: 500; }
+
 /* ---- Alpha notice ---- */
 .alpha-notice {
   max-width: var(--max-width);
