@@ -93,8 +93,7 @@ def test_next_token_takes_the_argmax : Bool :=
         1.0f32, 1.0f32] {
         Result.err _ => false,
         Result.ok m =>
-            let view : Shared Model := Shared.of m in
-            match next_token view [0i64] {
+            match next_token m [0i64] {
                 Result.err _ => false,
                 Result.ok tok => I64.beq tok 3,
             },
@@ -116,15 +115,32 @@ def test_the_last_position_decides : Bool :=
         0.0f32, 0.0f32] {
         Result.err _ => false,
         Result.ok m =>
-            let view : Shared Model := Shared.of m in
-            match next_token view [0i64, 1i64] {
+            // `next_token` takes its model BARE now (the `Shared` wrapper was
+            // only ever there to make one `Model` reusable), and a `Model` is
+            // not `Copy`, so decoding twice from one binding is an affine
+            // violation. Build the fixture twice instead: it is cheap, and an
+            // unannotated alias would not help -- `m` is a `match` binding, so
+            // it is not the alias form the rule exempts.
+            match model_with [0.0f32, 0.0f32,
+                1.0f32, 0.0f32,
+                0.0f32, 1.0f32,
+                0.0f32, 0.0f32] {
                 Result.err _ => false,
-                Result.ok after_one =>
-                    match next_token view [1i64, 0i64] {
-                        Result.err _ => false,
-                        Result.ok after_zero =>
-                            I64.beq after_one 2 && I64.beq after_zero 1,
-                    },
+                Result.ok m_one => match next_token m_one [0i64, 1i64] {
+                    Result.err _ => false,
+                    Result.ok after_one =>
+                        match model_with [0.0f32, 0.0f32,
+                            1.0f32, 0.0f32,
+                            0.0f32, 1.0f32,
+                            0.0f32, 0.0f32] {
+                            Result.err _ => false,
+                            Result.ok m_zero => match next_token m_zero [1i64, 0i64] {
+                                Result.err _ => false,
+                                Result.ok after_zero =>
+                                    I64.beq after_one 2 && I64.beq after_zero 1,
+                            },
+                        },
+                },
             },
     }
 
@@ -138,8 +154,7 @@ def test_a_tie_goes_to_the_lowest_index : Bool :=
         0.0f32, 0.0f32] {
         Result.err _ => false,
         Result.ok m =>
-            let view : Shared Model := Shared.of m in
-            match next_token view [0i64] {
+            match next_token m [0i64] {
                 Result.err _ => false,
                 Result.ok tok => I64.beq tok 0,
             },
@@ -155,8 +170,7 @@ def test_an_empty_prompt_is_refused : Bool :=
         0.0f32, 0.0f32] {
         Result.err _ => false,
         Result.ok m =>
-            let view : Shared Model := Shared.of m in
-            match next_token view (List.empty : List I64) {
+            match next_token m (List.empty : List I64) {
                 Result.err _ => true,
                 Result.ok _ => false,
             },
