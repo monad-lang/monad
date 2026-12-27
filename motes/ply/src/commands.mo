@@ -293,8 +293,260 @@ def cmd_of (name : String) (doc : String) (run : EditorState -> Pair EditorState
 ///   * `matched` runs the named command and CLEARS `pending`;
 ///   * `prefix` keeps `pending` (waiting for the rest of the chord);
 ///   * `unbound` clears `pending` and says so in the status line.
+///
+/// THIS IS ALSO THE ONE PLACE THE SCREEN'S CHANGE STAMP IS WRITTEN, and the
+/// reason the stamp is a wrapper rather than a field each command remembers is
+/// the same reason `ply_sync_pair` is a wrapper: forty commands can move
+/// something visible, one of them will forget, and the failure is silent (a
+/// frame that never paints). `mark_visible` compares the state BEFORE and AFTER
+/// the fold, so an arm that did nothing -- `lsp_idle` with no bytes waiting,
+/// the common idle tick -- stamps nothing and the loop skips the frame.
 pub def update (st : EditorState) (msg : EditorMsg) : Pair EditorState (Cmd EditorMsg) :=
-    ply_sync_pair (update_step st msg)
+    match ply_sync_pair (update_step st msg) {
+        Pair.pair after cmd => Pair.pair (mark_visible st after) cmd
+    }
+
+/// Stamp `after` with the current frame if it differs from `before` in anything
+/// the screen shows, else leave it alone.
+///
+/// ONE FIELD COMPARISON, NOT A FRAME DIFF. `EditorState` is not `BEq`, and giving
+/// it one would compare every open buffer's rope on every tick -- a worse cost
+/// than the frame it is trying to avoid. The fields compared here are the ones
+/// the view reads: the buffers (by identity: `Document` has no `BEq`, and an edit
+/// produces a new rope, so the comparison is on the whole record's tag and the
+/// version the transaction bumped), the caret list, the mode, the status line, the
+/// window, the focus, the pending chord, the option set and the announcement set.
+///
+/// THE FIELDS LEFT OUT ARE THE ONES THE SCREEN DOES NOT READ: `frame` and
+/// `pending_frame` (this file stamps them; comparing them would make every tick
+/// visible, which is exactly the bug being fixed), `visible_frame` itself, the
+/// registers, the picker listing, the search query and direction, `transport`, `lsp`,
+/// `pending_jump`, `drag_anchor`, `last_click`, `completion_start` and
+/// `lsp_command`. A stale one of those cannot change a painted cell, so leaving it
+/// out of the comparison costs nothing and a false "unchanged" is impossible.
+def mark_visible (before : EditorState) (after : EditorState) : EditorState :=
+    if ply_visible_same before after
+    then after
+    else EditorState.with_visible_frame after (EditorState.frame_of after)
+
+/// Whether the two states would paint the same bytes.
+///
+/// THE BUFFER COMPARISON IS `ply_docs_same`, which compares buffer COUNT and each
+/// buffer's identity-and-version rather than its text: `Document` is not `BEq` and
+/// a rope walk per tick is the cost this whole mechanism exists to avoid.
+def ply_visible_same (a : EditorState) (b : EditorState) : Bool :=
+    Bool.and (ply_docs_same (EditorState.docs_of a) (EditorState.docs_of b))
+        (ply_visible_rest_same a b)
+
+/// The non-buffer half of the comparison, in one place so the field list is
+/// readable as a list.
+def ply_visible_rest_same (a : EditorState) (b : EditorState) : Bool :=
+    Bool.and
+        (Bool.and
+            (Bool.and (I64.beq (EditorState.active_of a) (EditorState.active_of b))
+                (ply_mode_same (EditorState.mode_of a) (EditorState.mode_of b)))
+            (Bool.and (String.beq (EditorState.status_of a) (EditorState.status_of b))
+                (ply_sels_same (EditorState.selections_of a) (EditorState.selections_of b))))
+        (Bool.and
+            (Bool.and
+                (Bool.and (I64.beq (EditorState.scroll_of a) (EditorState.scroll_of b))
+                    (I64.beq (EditorState.hscroll_of a) (EditorState.hscroll_of b)))
+                (Bool.and (I64.beq (EditorState.rows_of a) (EditorState.rows_of b))
+                    (I64.beq (EditorState.cols_of a) (EditorState.cols_of b))))
+            (Bool.and
+                (Bool.and (I64.beq (EditorState.focus_of a) (EditorState.focus_of b))
+                    (ply_keys_same (EditorState.pending_of a) (EditorState.pending_of b)))
+                (Bool.and (ply_options_same (EditorState.options_of a) (EditorState.options_of b))
+                    (ply_strs_same (EditorState.announced_of a) (EditorState.announced_of b)))))
+
+/// Two `Bool`s agree. Spelled out because the prelude has `Bool.not`/`and`/`or`
+/// and no equality (there is no `Bool.beq` in `init/src/prelude.mo`).
+def ply_bool_same (a : Bool) (b : Bool) : Bool := if a then b else Bool.not b
+
+/// Two lists of buffers paint the same: same length, and each pair the same
+/// record -- its version (bumped once per edit), its diagnostic count, its dirty
+/// flag and its path.
+///
+/// THE VERSION IS THE EDIT WITNESS. `transaction.mo` bumps it exactly once per
+/// applied transaction and undo/redo move the history rather than the version, so
+/// a different version means a different rope; an unchanged version means the same
+/// one. Two edits that cancel out (type `x`, delete it) leave the SAME version
+/// different, which over-paints once -- the safe direction.
+///
+/// THE DIAGNOSTIC COUNT IS THE SERVER'S WITNESS, by the same argument one number
+/// at a time: a republished batch replaces the list, and `view.mo` paints the list.
+/// A batch that changes a MESSAGE but keeps the count would be missed; that is
+/// recorded as a limitation rather than papered over, and the next frame that
+/// moves anything visible paints it.
+#[terminating]
+def ply_docs_same (a : List Document) (b : List Document) : Bool :=
+    match a {
+        List.empty =>
+            match b { List.empty => true, List.cons _ _ => false },
+        List.cons one rest =>
+            match b {
+                List.empty => false,
+                List.cons two more =>
+                    Bool.and (ply_doc_pair_same one two) (ply_docs_same rest more)
+            }
+    }
+
+/// One pair of buffers. The two records ride BARE ALIASES rather than
+/// `Shared.of`: a `Shared` allocates a `Cell` (`init/src/shared.mo`), and this
+/// runs once per open buffer per tick, so a cell apiece would be the very
+/// allocation this phase exists to remove. A `let` alias is the shape
+/// `view.mo`'s `ply_row_widget` already uses to read one `Document` twice.
+def ply_doc_pair_same (a : Document) (b : Document) : Bool :=
+    let sa := a in
+    let sb := b in
+    let va : I64 := Document.version_of sa in
+    let vb : I64 := Document.version_of sb in
+    if Bool.not (I64.beq va vb)
+    then false
+    else
+        let na : I64 := List.length (Document.diagnostics_of sa) in
+        let nb : I64 := List.length (Document.diagnostics_of sb) in
+        if Bool.not (I64.beq na nb)
+        then false
+        else
+            // A SAVE MOVES `history.saved` WITHOUT TOUCHING THE VERSION, and the
+            // status line prints `[+]` -- so the dirty flag has to be compared
+            // too, or `Space w` would not repaint the marker away.
+            let da : Bool := Document.dirty sa in
+            let db : Bool := Document.dirty sb in
+            if Bool.not (ply_bool_same da db)
+            then false
+            else ply_opt_str_same (Document.path_of sa) (Document.path_of sb)
+
+/// Two `Option String`s agree.
+def ply_opt_str_same (a : Option String) (b : Option String) : Bool :=
+    match a {
+        Option.none => match b { Option.none => true, Option.some _ => false },
+        Option.some x => match b { Option.none => false, Option.some y => String.beq x y }
+    }
+
+/// Two modes are the same shape with the same payload -- `Mode` has no `BEq`
+/// instance (a derive-bearing file may not hold function bodies, `types.mo`'s
+/// rule), so the comparison is spelled here.
+def ply_mode_same (a : Mode) (b : Mode) : Bool :=
+    match a {
+        Mode.normal =>
+            match b { Mode.normal => true, _ => false },
+        Mode.insert =>
+            match b { Mode.insert => true, _ => false },
+        Mode.select =>
+            match b { Mode.select => true, _ => false },
+        Mode.command la =>
+            match b { Mode.command lb => String.beq la lb, _ => false },
+        Mode.search qa =>
+            match b { Mode.search qb => String.beq qa qb, _ => false },
+        Mode.picker qa sa =>
+            match b { Mode.picker qb sb => Bool.and (String.beq qa qb) (I64.beq sa sb), _ => false },
+        Mode.hover ta sa =>
+            match b { Mode.hover tb sb => Bool.and (String.beq ta tb) (I64.beq sa sb), _ => false },
+        Mode.confirm ka sa =>
+            match b {
+                Mode.confirm kb sb => Bool.and (ply_confirm_kind_same ka kb) (I64.beq sa sb),
+                _ => false
+            },
+        Mode.help fa sa _x =>
+            match b {
+                Mode.help fb sb _y => Bool.and (String.beq fa fb) (I64.beq sa sb),
+                _ => false
+            },
+        Mode.browser qa sa =>
+            match b { Mode.browser qb sb => Bool.and (String.beq qa qb) (I64.beq sa sb), _ => false },
+        Mode.complete pa sa =>
+            match b { Mode.complete pb sb => Bool.and (I64.beq pa pb) (I64.beq sa sb), _ => false }
+    }
+
+/// Two confirm dialogs are the same question. `ConfirmKind` carries a `#[derive
+/// BEq]` (`types.mo`), so this is the derived comparison rather than a
+/// hand-spelled match -- and one constructor today means it cannot drift.
+def ply_confirm_kind_same (a : ConfirmKind) (b : ConfirmKind) : Bool := BEq.beq a b
+
+/// Two caret sets paint the same: the same primary index and the same ranges.
+def ply_sels_same (a : Selections) (b : Selections) : Bool :=
+    let pa : Pair I64 (List Selection) := ply_sel_fields a in
+    let pb : Pair I64 (List Selection) := ply_sel_fields b in
+    ply_sel_pair_same pa pb
+
+/// One `Selections`' two painted facts, read in ONE pattern match. A
+/// `Selections` is not `Copy` (its range list is a `List`), so reading
+/// `primary` and `ranges` through two separate matches on the same binder is
+/// two uses of an affine value -- the rule `history.mo`'s header states.
+def ply_sel_fields (s : Selections) : Pair I64 (List Selection) :=
+    match s {
+        { primary, ranges } => Pair.pair primary ranges
+    }
+
+/// Compare the two field pairs.
+def ply_sel_pair_same (a : Pair I64 (List Selection)) (b : Pair I64 (List Selection)) : Bool :=
+    match a {
+        Pair.pair prima ra =>
+            match b {
+                Pair.pair primb rb =>
+                    if Bool.not (I64.beq prima primb)
+                    then false
+                    else ply_ranges_same ra rb
+            }
+    }
+
+/// Two range lists agree, pairwise.
+#[terminating]
+def ply_ranges_same (a : List Selection) (b : List Selection) : Bool :=
+    match a {
+        List.empty =>
+            match b { List.empty => true, List.cons _ _ => false },
+        List.cons one rest =>
+            match b {
+                List.empty => false,
+                List.cons two more =>
+                    Bool.and
+                        (Bool.and (I64.beq (Selection.start one) (Selection.start two))
+                            (I64.beq (Selection.stop one) (Selection.stop two)))
+                        (ply_ranges_same rest more)
+            }
+    }
+
+/// Two key lists agree -- the pending chord the status line prints.
+#[terminating]
+def ply_keys_same (a : List Key) (b : List Key) : Bool :=
+    match a {
+        List.empty =>
+            match b { List.empty => true, List.cons _ _ => false },
+        List.cons one rest =>
+            match b {
+                List.empty => false,
+                List.cons two more =>
+                    Bool.and (ply_key_same one two) (ply_keys_same rest more)
+            }
+    }
+
+/// Two keys are the same key. `Key` has a `BEq` derive in `tui::types`, and this
+/// file already requires it elsewhere for map keys.
+def ply_key_same (a : Key) (b : Key) : Bool := BEq.beq a b
+
+/// Two option sets agree -- `Options` is `Copy` over scalars, so a field-by-field
+/// read is two record patterns and three comparisons.
+def ply_options_same (a : Options) (b : Options) : Bool :=
+    Bool.and
+        (Bool.and (ply_bool_same (Options.gutter_of a) (Options.gutter_of b))
+            (ply_bool_same (Options.help_on_idle_of a) (Options.help_on_idle_of b)))
+        (I64.beq (Options.scroll_lines_of a) (Options.scroll_lines_of b))
+
+/// Two string lists agree.
+#[terminating]
+def ply_strs_same (a : List String) (b : List String) : Bool :=
+    match a {
+        List.empty =>
+            match b { List.empty => true, List.cons _ _ => false },
+        List.cons one rest =>
+            match b {
+                List.empty => false,
+                List.cons two more => Bool.and (String.beq one two) (ply_strs_same rest more)
+            }
+    }
 
 /// THE FOLD ITSELF, arm by arm. `update` is the public entry, and the ONE place the
 /// focused pane is brought into agreement with the state.
@@ -914,7 +1166,15 @@ def apply_changes (st : EditorState) (chs : List Change) : Pair EditorState (Cmd
             // selections mapped through every change. They land in the two
             // places they belong -- the buffer list and the state's caret --
             // which is why this is two stores and not one.
-            match Transaction.apply doc (EditorState.selections_of st) chs {
+            //
+            // THE UNDO BOUND IS STAMPED ON THE BUFFER HERE, once per edit, so the
+            // commit the transaction is about to make is the one that prunes. The
+            // option lives on the STATE and the history lives on the DOCUMENT,
+            // which is why this is the seam: it is the one place both are in hand.
+            let bounded : Document :=
+                Document.with_revision_bound doc
+                    (Options.max_revisions_of (EditorState.options_of st)) in
+            match Transaction.apply bounded (EditorState.selections_of st) chs {
                 Result.ok grown =>
                     match grown {
                         Pair.pair next sel =>
@@ -2214,7 +2474,9 @@ def open_outcome (path : String) (r : Result StreamError String) : EditorMsg :=
 
 /// Fold a finished open: add the buffer, focus it, and report it.
 def fold_file_opened (st : EditorState) (path : String) (text : String) : EditorState :=
-    let doc : Document := Document.of_file path text in
+    let doc : Document :=
+        Document.with_revision_bound (Document.of_file path text)
+            (Options.max_revisions_of (EditorState.options_of st)) in
     let grown : EditorState := EditorState.with_doc_added st doc in
     let focused : EditorState :=
         EditorState.with_status (EditorState.with_active grown (EditorState.doc_count grown - 1))

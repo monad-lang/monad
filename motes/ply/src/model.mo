@@ -19,10 +19,11 @@ use std::list {List.contains_by}
 use lib::types {Rope, Selections, History, Mode, SplitTree}
 use lib::lsp_client {LspDiagnostic, LspSession, LspJump}
 use lib::rope {Rope.of_string, Rope.to_string}
-use lib::history {History.empty, History.commit, History.mark_saved}
+use lib::history {History.empty, History.commit, History.mark_saved, History.with_max_revisions}
 use lib::selection {Selections.cursor}
 use lib::keymap {Binding, Keymap.default_bindings}
 use lib::config {Options, LspCommand}
+use lib::languages {Languages, LanguageSpec, Languages.empty, Languages.spec_for}
 
 use tui::types {Key, Event, MouseEvent, MouseButton}
 use tui::tui {Cmd}
@@ -253,6 +254,23 @@ pub def Document.mark_saved (doc : Document) : Document :=
     let doc2 := doc in
     Document.with_history doc2
         (History.mark_saved (Document.history_of doc2))
+
+/// THE DOCUMENT WITH THE EDITOR'S UNDO BOUND APPLIED -- `config.mo`'s
+/// `[options] max_revisions`, stamped onto the history `commands.mo`'s apply path
+/// commits into.
+///
+/// ONE WRITE PER EDIT, and it is a pure field write on a record the editor is about
+/// to rebuild anyway: the prune it enables is what bounds the session's memory, and
+/// a bound nobody stamps is a bound that never applies (`History.empty` is
+/// unbounded).
+///
+/// THE READ AND THE WRITE GO THROUGH ONE ALIAS for the reason `mark_saved` states:
+/// a `Document` is not `Copy`, so a def that reads a field and updates the record
+/// would use its binder twice.
+pub def Document.with_revision_bound (doc : Document) (n : I64) : Document :=
+    let doc2 := doc in
+    Document.with_history doc2
+        (History.with_max_revisions (Document.history_of doc2) n)
 
 /// Everything a write needs -- the path (`none` for a scratch buffer) and
 /// the whole text -- read in ONE match. Two accessors would read the
@@ -659,6 +677,30 @@ pub struct EditorState {
     /// lifecycle `pending` itself has.
     pending_frame : I64,
 
+    /// THE FRAME NUMBER AT WHICH THE FRAME LAST CHANGED SOMETHING VISIBLE.
+    ///
+    /// THE ANSWER TO "SHOULD THE LOOP PAINT THIS TICK?", and it exists because a
+    /// tick is the ONLY way an attached language server's output ever reaches the
+    /// screen: `tick_ms` is 250 ms while a server is attached (a blocked loop
+    /// would never read its stdout), so the loop wakes four times a second
+    /// forever. With `App.app` -- which draws on every tick -- that was four full
+    /// frames a second of re-lexing, re-styling, re-diffing an unchanged editor.
+    ///
+    /// A PURE PREDICATE CANNOT ANSWER IT FROM A DIFF, and this is why the field is
+    /// a STAMP rather than a flag. `App.app_ticked`'s `tick_redraw` sees the model
+    /// BEFORE the batch folds (`tui.mo`'s note), so a flag set by the fold would
+    /// be read one tick late: the frame with the new diagnostic would be skipped
+    /// and the one after would draw it. Comparing `frame` against this stamp is
+    /// read on the SAME state, so a fold that bumps the stamp draws immediately
+    /// and an idle tick draws nothing.
+    ///
+    /// WHAT BUMPS IT: everything the user can see move -- the status line, a mode,
+    /// the scroll, the buffer, the diagnostics, a dialog. `commands.mo`'s
+    /// `mark_visible` is the one stamp-writer, called from `update`'s wrapper so
+    /// no command has to remember. A `lsp_idle` pump that found nothing does NOT
+    /// bump it, which is the case that makes the field pay for itself.
+    visible_frame : I64,
+
     /// The URIs the server has been TOLD about (`textDocument/didOpen`).
     ///
     /// A SET OF ANNOUNCEMENTS, NOT A SET OF BUFFERS. A server's world is made of
@@ -703,7 +745,18 @@ pub struct EditorState {
     /// state or the view could not consult them at all. `Options.default` is what a
     /// `ply` with no `config.toml` carries, so every reader can use the field
     /// without asking whether a config existed.
-    options : Options
+    options : Options,
+
+    /// THE LANGUAGE REGISTRY from `languages.toml`, already merged (`global` file,
+    /// then project file).
+    ///
+    /// ON THE STATE FOR THE SAME REASON `options` IS: the file is IO, `view.mo` is a
+    /// pure function of the state, and the highlighter needs a `LanguageConfig` for
+    /// every row it paints. `Languages.empty` is what a `ply` with no
+    /// `languages.toml` carries, and every reader has to cope with that -- the
+    /// built-in `monad`/`text` tables are the fallback, so an unconfigured editor
+    /// looks exactly as it did.
+    languages : Languages
 }
 
 /// The one `EditorState` constructor (the plan's two-host struct-literal
@@ -738,10 +791,12 @@ pub def EditorState.init (doc : Document) (rows : I64) (cols : I64) : EditorStat
         last_click := Option.none,
         frame := 0,
         pending_frame := 0,
+        visible_frame := 0,
         announced := List.empty,
         completion_start := 0,
         lsp_command := Option.none,
-        options := Options.default }
+        options := Options.default,
+        languages := Languages.empty }
 
 /// The active document, or none when the state holds no buffer (the
 /// editor always has one; the `Option` keeps the accessor total).
@@ -1129,6 +1184,31 @@ pub def EditorState.pending_frame_of (st : EditorState) : I64 :=
 pub def EditorState.with_pending_frame (st : EditorState) (n : I64) : EditorState :=
     { st with pending_frame := n }
 
+/// The frame at which the screen last changed, read once.
+pub def EditorState.visible_frame_of (st : EditorState) : I64 :=
+    match st { { visible_frame, .. } => visible_frame }
+
+/// The state with the visible-change stamp set -- `commands.mo`'s `mark_visible`
+/// is the only writer, and `on_event`'s `tick_redraw` is the only reader.
+pub def EditorState.with_visible_frame (st : EditorState) (n : I64) : EditorState :=
+    { st with visible_frame := n }
+
+/// Whether the screen changed SINCE THE LAST TICK, as the loop's paint gate asks
+/// it: the visible-change stamp is the current frame.
+///
+/// THE STAMP IS READ AGAINST `frame`, NOT AGAINST A SECOND COUNTER, because
+/// `frame` is bumped exactly once per tick (`commands.mo`'s `EditorMsg.tick`
+/// arm) and every visible change between two ticks stamps the frame it happened
+/// on. So "did anything visible happen since the last tick" is "is the stamp
+/// this frame's number", and an idle tick -- which bumps `frame` and nothing
+/// else -- answers false.
+///
+/// WHAT THIS DEFENDS: a keystroke is never dropped by the gate, because a
+/// non-tick batch always draws (`App.should_draw` checks `has_non_tick` first);
+/// this predicate is consulted for tick-only batches alone.
+pub def EditorState.changed_this_frame (st : EditorState) : Bool :=
+    I64.beq (EditorState.visible_frame_of st) (EditorState.frame_of st)
+
 /// Where a drag started, read once.
 pub def EditorState.drag_anchor_of (st : EditorState) : Option (Pair I64 I64) :=
     match st { { drag_anchor, .. } => drag_anchor }
@@ -1314,7 +1394,7 @@ pub instance Copy EditorState {
                 scroll, hscroll, rows, cols, registers, picker_files, picker_dir,
                 search_query, search_forward, transport, lsp, pending_jump, drag_anchor,
                 last_click, frame, pending_frame, announced, completion_start,
-                lsp_command, options } =>
+                lsp_command, options, visible_frame, languages } =>
 
                 // EVERY FIELD MUST BE LISTED, AND A MISSING ONE IS A MALFORMED
                 // STATE RATHER THAN A COMPILE ERROR. The record literal below is
@@ -1336,7 +1416,7 @@ pub instance Copy EditorState {
                         drag_anchor := drag_anchor, last_click := last_click, frame := frame,
                         pending_frame := pending_frame, announced := copy_list announced,
                         completion_start := completion_start, lsp_command := lsp_command,
-                        options := options } in
+                        options := options, visible_frame := visible_frame, languages := languages } in
 
                 let two : EditorState :=
                     { docs := copy_list docs, active := active, mode := mode,
@@ -1351,7 +1431,7 @@ pub instance Copy EditorState {
                         drag_anchor := drag_anchor, last_click := last_click, frame := frame,
                         pending_frame := pending_frame, announced := copy_list announced,
                         completion_start := completion_start, lsp_command := lsp_command,
-                        options := options } in
+                        options := options, visible_frame := visible_frame, languages := languages } in
 
                 Pair.pair one two
         }
@@ -1479,6 +1559,24 @@ def buffer_entries_go (docs : List Document) (i : I64) : List BufferEntry :=
     }
 
 /// The state's `[options]` settings, read once.
+/// The language registry, read once.
+pub def EditorState.languages_of (st : EditorState) : Languages :=
+    match st { { languages, .. } => languages }
+
+/// The state with its registry replaced.
+pub def EditorState.with_languages (st : EditorState) (l : Languages) : EditorState :=
+    { st with languages := l }
+
+/// The `LanguageSpec` for a language name, or `none` when no `languages.toml` row
+/// claims it.
+///
+/// THE `none` CASE IS THE BUILT-IN PATH, not an error: `view.mo` falls back to
+/// `Highlight.config_for`, which is the `monad`/`text` table pair this editor has
+/// always had. So a configured language and an unconfigured one both paint.
+pub def EditorState.spec_for_language (st : EditorState) (lang : String)
+    : Option LanguageSpec :=
+    Languages.spec_for (EditorState.languages_of st) lang
+
 pub def EditorState.options_of (st : EditorState) : Options :=
     match st { { options, .. } => options }
 

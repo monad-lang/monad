@@ -81,8 +81,29 @@ pub def Rope.slice (r : Rope) (start : I64) (len : I64) : String :=
 /// The whole rope as one string -- the round-trip oracle and the debug
 /// printer. O(n) over the leaves, and only ever called by tests and by
 /// Phase 4's file writer, never by the editing loop.
+///
+/// ONE ALLOCATION, NOT ONE PER TREE LEVEL. This used to be
+/// `Rope.slice r 0 (Rope.bytes r)`, and `Rope.slice` joins its two halves
+/// with `++` -- a fresh strlen + malloc + memcpy of the ACCUMULATED prefix
+/// at every node it descends through. On the compiled backend a 1 MiB file
+/// (~1 024 leaves, depth 10) therefore copied ~10 MiB to produce 1 MiB,
+/// which is the shape `motes/tui/src/text.mo`'s `join_glyphs` records as
+/// "a right-nested `String.concat` re-copies the accumulated prefix on
+/// every glyph (quadratic on the compiled backend)".
+///
+/// `String.concat_list` over the leaves is the fix: it knows the total up
+/// front, so it allocates once and fills once. `Rope.leaf_texts` is
+/// `List.append`-built and therefore not free either, but its cost is one
+/// cons cell per LEAF (a thousand, not a million) and no byte copying.
+///
+/// WHO PAYS THIS: every save (`commands.mo`'s `cmd_write_buffer`), every
+/// `publishDiagnostics` placement (`LspSession.diagnostics_against` builds
+/// its `LineIndex` from the whole text) and every LSP `didChange`.
 pub def Rope.to_string (r : Rope) : String :=
-    Rope.slice r 0 (Rope.bytes r)
+    match r {
+        Rope.leaf t => t,
+        Rope.node _ _ _ _ _ => String.concat_list (Rope.leaf_texts r)
+    }
 
 // ── Building ────────────────────────────────────────────────────────────
 //

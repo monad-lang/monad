@@ -42,6 +42,8 @@ use lib::config {Config, Config.empty, Config.parse, Config.merge, Config.bindin
 use std::path {Path}
 use toolkit::docstore {docstore_uri_of_path}
 use lib::keymap {Binding, Keymap.default_bindings}
+use lib::languages {Languages, LoadedLanguages, Languages.empty, Languages.merge,
+    Languages.parse, ParseProblems, ParseProblems.show}
 use tui::tui {App, run_app}
 use tui::terminal {Terminal.size}
 use std::stream {StreamError}
@@ -203,9 +205,20 @@ def apply_config (st : EditorState) : IO EditorState := do {
         List.append Keymap.default_bindings (Config.bindings_of_all layers);
     let options : Options := Config.options_of_all layers Options.default;
     let server : Option LspCommand := Config.lsp_of_all layers Option.none;
+    // THE LANGUAGES, from the same two directories: `languages.toml` beside the
+    // `config.toml` this editor already reads. A separate file rather than a table
+    // in `config.toml` because they answer different questions -- one is "how does
+    // the editor behave", the other "what is a language" -- and because a language
+    // registry is something a user copies from documentation wholesale, which is
+    // unpleasant to do inside a hand-maintained keymap.
+    let langs_loaded <- read_languages_all;
+    let langs := langs_loaded;
     let table : EditorState :=
-        EditorState.with_lsp_command
-            (EditorState.with_options (EditorState.with_bindings st bindings) options) server;
+        EditorState.with_languages
+            (EditorState.with_lsp_command
+                (EditorState.with_options (EditorState.with_bindings st bindings) options)
+                server)
+            (LoadedLanguages.registry_of langs);
     // THE LAYERS' PROBLEM LINES, PLUS ONE FOR EACH COMMAND NAME NOBODY CAN RUN.
     // `unknown_commands` lives in `commands.mo`, beside the registry it checks
     // against, because `config.mo` cannot import the registry (that would be a
@@ -216,11 +229,107 @@ def apply_config (st : EditorState) : IO EditorState := do {
     let unknown : List String :=
         unknown_commands (Config.bindings_of_all layers)
             Registry.default label_config;
+    // THE LANGUAGES FILE'S OWN PROBLEMS JOIN THE SAME LIST, so a broken
+    // `languages.toml` reports through the one status-line mechanism the config
+    // already has rather than growing a second one.
     let problems : List String :=
-        List.append (Config.problems_of_all layers) unknown;
+        List.append (Config.problems_of_all layers)
+            (List.append unknown (LoadedLanguages.problems_of langs));
     return (report_config table problems)
 
 }
+
+/// Both `languages.toml` layers: the global file, then the project file, merged in
+/// that order.
+///
+/// THE PROJECT FILE WINS BY APPEND, `Languages.merge`'s rule, and it needs to: the
+/// global file says what a language IS, and a project may want a different grammar
+/// build or a server with different arguments for the same language.
+def read_languages_all : IO LoadedLanguages := do {
+    let global_path <- global_config_path;
+    let langs_path : Option String := languages_path_beside global_path;
+    let global <- read_languages_at langs_path;
+    let project <- read_languages_at (Option.some project_languages_path);
+    return (LoadedLanguages.merge global project)
+}
+
+/// `languages.toml` beside the `config.toml` path: same directory, which is what
+/// makes "ply's config directory" one concept rather than two.
+def languages_path_beside (config : Option String) : Option String :=
+    match config {
+        Option.none => Option.none,
+        Option.some p => Option.some (languages_sibling p)
+    }
+
+/// `.../config.toml` -> `.../languages.toml`. The directory prefix is everything
+/// before the last `/`; a path with no `/` is the bare name.
+def languages_sibling (p : String) : String :=
+    String.concat (ply_dir_prefix p) "languages.toml"
+
+/// Everything up to and including the last `/`, or `""` when there is none.
+pub def ply_dir_prefix (p : String) : String :=
+    ply_dir_prefix_go p (String.length p) (0 - 1)
+
+#[terminating]
+def ply_dir_prefix_go (p : String) (i : I64) (slash : I64) : String :=
+    if Bool.not (0 < i)
+    then if slash < 0 then "" else String.slice p 0 (slash + 1)
+    else
+        if I64.beq (String.byte_at p (i - 1)) 47
+        then String.slice p 0 i
+        else ply_dir_prefix_go p (i - 1) slash
+
+/// The project `languages.toml`: beside the project `config.toml`, in the cwd.
+def project_languages_path : String := "languages.toml"
+
+/// One `languages.toml`: empty when absent, parsed when present, one problem line
+/// when it will not read or has a bad row.
+def read_languages_at (path : Option String) : IO LoadedLanguages :=
+    match path {
+        Option.none => read_languages_nothing,
+        Option.some p => read_languages_file p
+    }
+
+/// The no-path answer, in its own def: a `return` as a bare `match` arm inside a
+/// `do` body is the shape the self-hosted loader refuses (`read_config_nothing`'s
+/// note says the same).
+def read_languages_nothing : IO LoadedLanguages := do {
+    return (LoadedLanguages.mk Languages.empty List.empty)
+}
+
+/// The existing/missing/broken cases.
+def read_languages_file (p : String) : IO LoadedLanguages := do {
+    let exists <- IO.file_exists (Path.path p);
+    if exists
+    then read_languages_present p
+    else read_languages_nothing
+}
+
+/// A file that exists: parse it. The `Result`'s error is a problem line, and a
+/// successful parse is the registry.
+def read_languages_present (p : String) : IO LoadedLanguages := do {
+    let r <- IO.read_file (Path.path p);
+    match r {
+        Result.ok text => return languages_parsed p text,
+        Result.err e =>
+            return (LoadedLanguages.mk Languages.empty
+                (List.cons (String.concat label_languages e.message) List.empty))
+    }
+}
+
+/// A parsed file: its registry, plus the sentence for a parse failure.
+def languages_parsed (p : String) (text : String) : LoadedLanguages :=
+    let _p := p in
+    match Languages.parse text {
+        Result.ok l => LoadedLanguages.mk l List.empty,
+        Result.err why =>
+            LoadedLanguages.mk Languages.empty
+                (List.cons (ParseProblems.show why) List.empty)
+    }
+
+/// The languages file's name, as problem lines spell it -- one def, so a user
+/// reading `languages.toml: ...` can find the file (the rule `label_config` states).
+pub def label_languages : String := "languages.toml: "
 
 /// Read one config file. A path of `none` (no global config location) or a
 /// MISSING file answers the empty config; a file that will not read answers
@@ -501,7 +610,41 @@ def lsp_attach_failed (e : String) : String :=
     String.concat "LSP: could not attach: " e
 
 def ply_app (st : EditorState) : App EditorState EditorMsg :=
-    App.app st on_event update View.view ply_tick_ms
+    App.app_ticked st on_event update View.view ply_tick_ms ply_tick_redraw
+        ply_reads_input ply_paints
+
+/// `App.app_ticked`'s `tick_redraw`: draw a tick-only batch ONLY when something
+/// visible changed.
+///
+/// THIS IS THE WHOLE OF THE IDLE-COST FIX, and it matters exactly when a server is
+/// attached. `ply_tick_ms` is 250 ms in that case (a blocked loop would never read
+/// the server's stdout), so the loop wakes four times a second forever -- and
+/// `App.app` draws on EVERY tick, which meant four full frames a second of
+/// re-lexing, re-styling and re-diffing an editor nobody had touched.
+///
+/// `EditorState.changed_this_frame` is the answer, and it is a comparison rather
+/// than a flag because `tick_redraw` sees the state BEFORE the batch folds
+/// (`tui.mo`'s `app_ticked` note): the fold stamps `visible_frame` when it moves
+/// something, so a tick that produced a diagnostic sees `visible_frame == frame`
+/// and draws, while an `lsp_idle` that found nothing waiting leaves the stamp
+/// behind and draws nothing.
+///
+/// A NON-TICK BATCH IS UNAFFECTED: `App.should_draw` checks `has_non_tick` before
+/// it consults this predicate, so a keystroke always paints.
+def ply_tick_redraw (st : EditorState) : Bool :=
+    EditorState.changed_this_frame st
+
+/// `App.app_ticked`'s `reads_input`: the editor always reads stdin. There is no
+/// second painter to yield to -- the dialogs are painted by this same loop.
+///
+/// The `IO` shape is `tui`'s (weaver's version acks an overlay handshake); ply has
+/// no such handshake, so the answer is constant.
+def ply_reads_input (_st : EditorState) : IO Bool :=
+    IO.pure true
+
+/// `App.app_ticked`'s `paints`: this loop always owns the screen, for the same
+/// reason. `false` would mean another process is drawing, and nothing in ply does.
+def ply_paints (_st : EditorState) : Bool := true
 
 /// `App.tick_ms`: A FRAME CLOCK IS NEEDED ONCE A SERVER IS ATTACHED.
 ///
@@ -515,7 +658,12 @@ def ply_app (st : EditorState) : App EditorState EditorMsg :=
 /// does the read with a ZERO-timeout poll first, so an idle frame costs one poll
 /// and never blocks the screen. 250 ms is well under a user's patience for a
 /// squiggle and far above a keystroke's.
-def ply_tick_ms : I64 := 250
+///
+/// WHAT THAT CLOCK DOES **NOT** COST ANY MORE: the app is built with
+/// `App.app_ticked` (see `ply_tick_redraw`), so an idle tick drains the pipe and
+/// paints nothing. Before that, four full frames a second were rendered, styled and
+/// diffed for a screen that had not changed.
+pub def ply_tick_ms : I64 := 250
 
 // ── Tests ────────────────────────────────────────────────────────────────
 //

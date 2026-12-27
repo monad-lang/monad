@@ -9,6 +9,13 @@ edition = "2026"
 [dependencies.std]
 workspace = true
 
+# `ply_bench.mo` measures the editor's own hot paths (rope open, EOF typing depth,
+# whole-text extraction, one screen's lex+style, the diagnostics bucket), so it drives
+# the real modules rather than a copy of them -- the rule `style_bench.mo`'s `css`
+# dependency states.
+[dependencies.ply]
+path = "../motes/ply"
+
 [dependencies.lang]
 workspace = true
 

@@ -248,9 +248,9 @@ def lc_pane (doc : I64) : Pane :=
 /// are two uses of one non-`Copy` binder.
 def ply_saved_behind (h : History) : History :=
     match h {
-        { current, revisions, next_id, .. } =>
+        { current, revisions, next_id, max_revisions, .. } =>
             { revisions := revisions, current := current, next_id := next_id,
-                saved := current - 1 }
+                saved := current - 1, max_revisions := max_revisions }
     }
 
 /// The tree's buffer indices, in screen order, are exactly `want`. Compared

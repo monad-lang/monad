@@ -51,6 +51,21 @@ path = "../toml"
 [dependencies.json]
 path = "../json"
 
+# The tree-sitter shim's ABI is DESCRIBED as a `Contract` (Phase 3), and
+# `motes/dl`'s mount gate compares it before calling a single slot -- so the
+# contract types are part of this mote's surface, not an implementation detail
+# hidden in `dl`. `dl` takes the same path itself.
+[dependencies.contract]
+path = "../contract"
+
+# `motes/dl`: the typed loader the tree-sitter shim is mounted through (Phase 3).
+# A LINK-TIME libtree-sitter would make every `ply` build and every `ply` test run
+# need the library; a `dlopen`ed shim keeps the default build dependency-free and
+# makes "add a language" a `languages.toml` edit. `DL` is compiled-backend only, so
+# the shim path is opt-in and the lexical highlighter stays the default.
+[dependencies.dl]
+path = "../dl"
+
 # `llvm` and `runtime` are declared because `toolkit` depends on `lang`,
 # and `lang::module` -- where the checker's `Diagnostic` lives -- is not
 # self-contained the way `lang::json` is: the compiler's own modules reach

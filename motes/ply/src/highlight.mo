@@ -24,6 +24,8 @@
 // risk.
 
 use init::copy {Copy}
+use init::shared {Shared}
+use lib::languages {LanguageSpec}
 use tui::types {TextStyle, TextSegment}
 use tui::core {style_default, mk_text_segment}
 use std::ansi {Color}
@@ -141,10 +143,37 @@ def copy_strs (xs : List String) : List String :=
 /// The table the view consults, by `Document.language`. Unknown names
 /// fall back to `"text"` -- an editor must open any file, not just the
 /// ones it can color.
+///
+/// THE BUILT-IN TWO ARE STILL HERE and still the answer when no
+/// `languages.toml` was loaded, so an editor with no config behaves exactly as it
+/// did. `Highlight.config_from` is the configured path: it turns a
+/// `languages.mo` `LanguageSpec` into one of these, and `main.mo` hands the view
+/// the registry it loaded.
 pub def Highlight.config_for (lang : String) : LanguageConfig :=
     if String.beq lang "monad"
     then LanguageConfig.monad
     else LanguageConfig.text
+
+/// A `LanguageConfig` from a configured `LanguageSpec` -- the `languages.toml`
+/// path. Every field maps straight across, which is why the two records have the
+/// same five: the spec is the editor-wide shape and this is the lexer's view of it.
+///
+/// AN EMPTY `line_comment` AND AN EMPTY `string_quotes` MEAN WHAT THEY SAY (no
+/// comments, no strings), so a hand-written row gets exactly the lexing it asked
+/// for rather than a language's defaults.
+pub def Highlight.config_from (spec : LanguageSpec) : LanguageConfig :=
+    Highlight.config_of_spec spec
+
+/// The field map, in its own def so `spec` is read once per field through the
+/// `Copy` instance `languages.mo` defines (a `LanguageSpec` holds lists).
+def Highlight.config_of_spec (spec : LanguageSpec) : LanguageConfig :=
+    let spec2 := spec in
+    { name := LanguageSpec.name_of spec2,
+        keywords := LanguageSpec.keywords_of spec2,
+        keywords_case_sensitive := LanguageSpec.case_sensitive_of spec2,
+        line_comment := LanguageSpec.line_comment_of spec2,
+        string_quotes := LanguageSpec.quotes_of spec2,
+        numbers := LanguageSpec.numbers_of spec2 }
 
 // ── The lexer ─────────────────────────────────────────────────────────────
 //
@@ -153,10 +182,44 @@ pub def Highlight.config_for (lang : String) : LanguageConfig :=
 // and prose highlight as plain text and never split). The output is the
 // fewest runs that preserve the classes: adjacent same-class bytes
 // share one token.
+//
+// BYTE INDICES, NOT A BYTE LIST, AND THAT IS THE WHOLE POINT OF THIS
+// SECTION'S SHAPE. The scanner used to open with `String.to_list line` and
+// end every run with `String.from_list`: one cons cell and one `String`
+// allocation PER BYTE, per visible row, per frame -- `rope.mo`'s own
+// measurement of the same shape reads "a `String.to_list` walk allocates a
+// cons cell per byte -- 16 KiB of churn per row". A 200x50 terminal is
+// ~10 000 bytes of text, so that was ~10 000 conses and ~10 000 tokens'
+// worth of small strings on every repaint of an idle editor.
+//
+// `String.byte_at` is the primitive that makes the indexed walk possible: it
+// is a bounds-free O(1) byte read (declared at `init/src/string.mo:76`, wired
+// in `codegen/src/natives.mo` and `runtime/src/runtime_core.c`, and answered
+// by the Rust host's `string_byte_at`), which the `String.get` bounds check is
+// NOT -- that one is an O(i) `memchr`, so a per-byte `String.get` loop is
+// quadratic (string.mo's own note measures 800 000 calls at 6 086 ms).
+//
+// WHAT A TOKEN IS NOW: an offset, a length and a class. `Token.text_of`
+// renders the slice on demand, and the view's segment builder takes the slice
+// it needs anyway -- so a token that is never painted costs three `I64`s and
+// nothing else. The `(offset, len)` pair is also what a later tree-sitter
+// highlighter produces, so the two engines can share the view's bridge.
 
-/// One lexed run: the text and its class.
+/// One lexed run: where it starts, how long it is, and its class.
+///
+/// THE TEXT IS NOT STORED. A `Token` that carried `text : String` allocated a
+/// fresh string per run (`String.from_list` over the run's bytes); carrying the
+/// offsets instead makes a token three words and lets the one caller that needs
+/// the text (`Highlight.segments`) slice the line it already has.
+///
+/// `Token.text_of` is the accessor that renders it, so the rest of the mote --
+/// and the tests -- can go on asking a token for its text.
 pub struct Token {
-    text : String,
+    /// The run's first byte, into the line it was lexed from.
+    start : I64,
+    /// The run's byte length. Always positive: a run of zero bytes would be an
+    /// infinite loop, and every arm below advances by at least one.
+    len : I64,
     kind : TokenKind
 }
 
@@ -168,255 +231,247 @@ pub struct Token {
 /// comment). Empty input answers the empty list -- the view paints the
 /// row's background itself.
 ///
-/// THE SCANNER IS FORWARD-ONLY: each arm conses its token onto the scan
-/// of the REST, so the answer is already in line order and there is no
-/// accumulator to reverse at the end. The first compiled test run caught
-/// the shape this file shipped with -- arms consing onto the recursion
-/// result (forward) under a header that promised a reversed accumulator,
+/// THE SCANNER IS FORWARD-ONLY, ACCUMULATING IN REVERSE and reversing once at
+/// the end. The first compiled version of this file shipped arms that consed
+/// onto the RECURSION RESULT under a header promising a reversed accumulator,
 /// plus a final `List.reverse` that then reversed a FORWARD list -- and
-/// `#[partial]` suspends the termination/shape checks, so only execution
-/// could.
+/// `#[partial]` suspends the termination/shape checks, so only execution could
+/// catch it. The accumulator shape here is the one that header describes: every
+/// arm conses its token onto `acc` and the single `List.reverse` at the end puts
+/// the list in line order.
 #[partial]
 pub def Highlight.lex (cfg : LanguageConfig) (line : String) : List Token :=
-    lex_go cfg (String.to_list line)
+    lex_go cfg line 0 (String.length line) List.empty
 
-/// The scanner. One pass over the byte list, no backtracking except the
-/// one-character lookahead inside a string literal.
+/// The scanner: `at` is the next unread byte, `end` one past the line's last.
 ///
-/// THE CONFIG'S READS ARE LICENSED BY ITS `Copy` INSTANCE below, the
-/// same reasoning `model.mo` states for `EditorState`: a small pure data
-/// record read several times per step is what the instance is for. The
-/// BYTE LIST is affine with no instance (init/copy has no List), so a
-/// multi-read site shares it through `Shared` -- the same rule
-/// `commands.mo` states.
+/// ONE PASS, no backtracking except the two-byte lookahead inside a comment
+/// prefix and a string literal, and each arm advances `at` by at least one so the
+/// walk terminates. `acc` is the reversed token list (`Highlight.lex` reverses it
+/// once).
+///
+/// THE CONFIG'S READS ARE LICENSED BY ITS `Copy` INSTANCE (`init/src/copy.mo`,
+/// and the instance in this file): a small pure data record read several
+/// times per step is what the instance is for.
 #[partial]
-def lex_go (cfg : LanguageConfig) (bytes : List U8) : List Token :=
-    let bytes2 := bytes in
-    match bytes2 {
-        List.empty => List.empty,
-        List.cons b rest =>
-            // The line-comment prefix outranks everything: it runs to
-            // the end of the line, so nothing follows it and the token
-            // list ends here.
-            if prefix_at cfg.line_comment bytes2
-            then List.cons
-                (Token.mk (bytes_to_string bytes2) TokenKind.comment)
-                List.empty
-            else if quote_list_has cfg.string_quotes b
-            then lex_string cfg bytes2
-            else if Bool.and cfg.numbers (digit b)
-            then lex_number cfg bytes2
-            else if word_byte b
-            then lex_word cfg bytes2
-            else lex_plain cfg bytes2
-    }
+def lex_go (cfg : LanguageConfig) (line : String) (at : I64) (end : I64) (acc : List Token)
+    : List Token :=
+    if Bool.not (at < end)
+    then List.reverse acc
+    else lex_at cfg line at end acc
 
-/// Does `pre` start at the head of `bytes`? An empty prefix never does
-/// (an empty `line_comment` means "no comments in this language").
-/// Byte-wise, so no string is built per probe.
+/// One position's arm. Split from `lex_go` so the "nothing left" test and the
+/// "what is here" dispatch are separate defs -- the shape this file's other
+/// scanners use to keep a `let` chain out of a `match` arm.
 #[partial]
-def prefix_at (pre : String) (bytes : List U8) : Bool :=
-    let pre_bytes : List U8 := String.to_list pre in
-    let pre_bytes2 := pre_bytes in
-    if List.is_empty pre_bytes2
+def lex_at (cfg : LanguageConfig) (line : String) (at : I64) (end : I64) (acc : List Token)
+    : List Token :=
+    let b : I64 := ply_byte line at in
+    // The line-comment prefix outranks everything: it runs to the end of the
+    // line, so nothing follows it and the token list ends here.
+    if comment_at cfg line at end
+    then List.reverse (List.cons (Token.mk at (end - at) TokenKind.comment) acc)
+    else if quote_byte cfg b
+    then lex_string cfg line at end acc
+    else if Bool.and cfg.numbers (digit_b b)
+    then lex_number cfg line at end acc
+    else if word_b b
+    then lex_word cfg line at end acc
+    else lex_plain cfg line at end acc
+
+/// The byte at `i` as an `I64` in `0..255`, or `-1` past the line's end.
+///
+/// `String.byte_at` answers exactly that, and it is the O(1) read the indexed
+/// walk needs. Wrapped in a def so the whole file has one spelling of "read a
+/// byte", and so a future move to `String.get` (should the nightly gate ever
+/// close on `byte_at`) is one edit.
+def ply_byte (line : String) (i : I64) : I64 := String.byte_at line i
+
+/// Does `pre` start at `at`? A bounded byte walk, `pre`'s length long -- no
+/// string is built per probe and no byte past `end` is read.
+#[partial]
+def comment_at (cfg : LanguageConfig) (line : String) (at : I64) (end : I64) : Bool :=
+    ply_prefix_at cfg.line_comment line at end
+
+/// `pre` starts at `at`, walking `pre` with an index that also bounds the line.
+///
+/// AN EMPTY PREFIX NEVER MATCHES: `line_comment = ""` is how a language says "no
+/// comments", and matching everything would paint the whole line as one.
+#[partial]
+def ply_prefix_at (pre : String) (line : String) (at : I64) (end : I64) : Bool :=
+    let n : I64 := String.length pre in
+    if Bool.not (0 < n)
     then false
-    else prefix_go pre_bytes2 bytes
+    else ply_prefix_go pre 0 line at end n
+
+/// The walk: every byte of `pre` matches the line's byte `at + k`, and the line
+/// has that many bytes left.
+#[partial]
+def ply_prefix_go (pre : String) (k : I64) (line : String) (at : I64) (end : I64) (n : I64)
+    : Bool :=
+    if Bool.not (k < n)
+    then true
+    else
+        let pos : I64 := at + k in
+        if Bool.not (pos < end)
+        then false
+        else if I64.beq (ply_byte pre k) (ply_byte line pos)
+        then ply_prefix_go pre (k + 1) line at end n
+        else false
+
+/// Is `b` one of the config's quote characters? The EMPTY LIST IS THE BASE CASE
+/// and it is load-bearing: a version recursing on the tail alone would call
+/// itself with the same argument forever, and `#[partial]` suspends the
+/// termination check, so only the first real test run caught it.
+#[partial]
+def quote_byte (cfg : LanguageConfig) (b : I64) : Bool :=
+    ply_quote_list_has cfg.string_quotes b
 
 #[partial]
-def prefix_go (pre : List U8) (bytes : List U8) : Bool :=
-    match pre {
-        List.empty => true,
-        List.cons p rest =>
-            match bytes {
-                List.empty => false,
-                List.cons b tail =>
-                    if U8.beq p b then prefix_go rest tail else false
-            }
-    }
-
-/// Is `b` one of the config's quote characters?
-def quote_at (cfg : LanguageConfig) (b : U8) : Bool :=
-    quote_list_has cfg.string_quotes b
-
-/// Does the quote LIST contain this byte? THE EMPTY LIST IS THE BASE
-/// CASE, and it is load-bearing: `tail_strings List.empty` is
-/// `List.empty`, so a version that recursed on the tail alone would
-/// call itself with the same argument forever -- and `#[partial]`
-/// suspends the termination check, so only the first real test run
-/// caught it (the text table's empty quote list, and the monad table's
-/// list after its one quote, both reach this case on the FIRST byte
-/// probed).
-#[partial]
-def quote_list_has (qs : List String) (b : U8) : Bool :=
+def ply_quote_list_has (qs : List String) (b : I64) : Bool :=
     match qs {
         List.empty => false,
         List.cons one rest =>
-            match String.get one 0 {
-                Option.some qb =>
-                    if U8.beq qb b then true else quote_list_has rest b,
-                Option.none => quote_list_has rest b
-            }
+            if I64.beq (ply_byte one 0) b
+            then true
+            else ply_quote_list_has rest b
     }
 
-/// The string literal from the opening quote through the closing one,
-/// or to the end of the line when it never closes (the line-scoped
-/// limitation: an unterminated literal reads as one string token, the
-/// best a row can do). A backslash escapes the next byte, so `\"`
-/// does not close.
+/// The string literal from the opening quote to the closing one, or to the end of
+/// the line when it never closes (the line-scoped limitation: an unterminated
+/// literal reads as one string token, the best a row can do). A backslash escapes
+/// the next byte, so `\"` does not close.
 #[partial]
-def lex_string (cfg : LanguageConfig) (bytes : List U8) : List Token :=
-    let bytes2 := bytes in
-    let r : Pair String (List U8) :=
-        string_body cfg.string_quotes (byte_tail bytes2)
-            (List.cons (List.head_or bytes2 0x20u8) List.empty) false in
-    match r {
-        Pair.pair text rest =>
-            // The tail is the line AFTER the closing quote, and it still
-            // needs lexing -- `"a" b` is three tokens (string, space,
-            // word), so the scan CONTINUES here just as the number, word
-            // and plain arms do. The comment is the only arm that may
-            // stop early: it runs to the end of the line.
-            List.cons (Token.mk text TokenKind.string_lit) (lex_go cfg rest)
-    }
+def lex_string (cfg : LanguageConfig) (line : String) (at : I64) (end : I64) (acc : List Token)
+    : List Token :=
+    let stop : I64 := string_end_q (Shared.of cfg.string_quotes) line (at + 1) end false in
+    // The tail after the closing quote still needs lexing -- `"a" b` is three
+    // tokens (string, space, word) -- so the scan CONTINUES here exactly as the
+    // number, word and plain arms do. The comment arm is the only one that may
+    // stop early: it runs to the end of the line.
+    lex_go cfg line stop end (List.cons (Token.mk at (stop - at) TokenKind.string_lit) acc)
 
-/// Build the literal's text: `acc` grows by one byte per step. The
-/// `escaped` flag carries the backslash: an escaped quote is content,
-/// not a close. The returned pair is the text and the unread tail.
-/// The QUOTE LIST is a parameter, not a closure over the config: the
-/// config is affine and a nested def would capture it, so the scanner
-/// threads the one field it needs.
-#[partial]
-def string_body (quotes : List String) (bytes : List U8) (acc : List U8) (escaped : Bool)
-    : Pair String (List U8) :=
-    let quotes2 := quotes in
-    match bytes {
-        List.empty => Pair.pair (bytes_to_string (List.reverse acc)) List.empty,
-        List.cons b rest =>
-            if escaped
-            then string_body quotes2 rest (List.cons b acc) false
-            // A backslash is pushed as itself: the accumulator is bytes, and
-            // 0x5c is the byte the escaped branch above will re-read.
-            else if U8.beq b 92u8
-            then string_body quotes2 rest (List.cons b acc) true
-            else if quote_list_has quotes2 b
-            then Pair.pair (bytes_to_string (List.reverse (List.cons b acc))) rest
-            else string_body quotes2 rest (List.cons b acc) false
-    }
-
-/// The number token: digits (and `.` inside the run) through the last
-/// one. A minus is an operator, not a number start -- `x-1` must not
-/// mislex.
-#[partial]
-def lex_number (cfg : LanguageConfig) (bytes : List U8) : List Token :=
-    let r : Pair String (List U8) := number_body bytes List.empty in
-    match r {
-        Pair.pair text rest =>
-            List.cons (Token.mk text TokenKind.number) (lex_go cfg rest)
-    }
-
-/// Digits and `.` inside the run. The stop branch REBUILDS the cons
-/// (`b` is `Copy`, `rest` is unread) instead of re-reading `bytes`,
-/// which keeps the byte list single-use.
-#[partial]
-def number_body (bytes : List U8) (acc : List U8) : Pair String (List U8) :=
-    match bytes {
-        List.empty => Pair.pair (bytes_to_string (List.reverse acc)) List.empty,
-        List.cons b rest =>
-            if Bool.or (digit b) (U8.beq b 46u8)
-            then number_body rest (List.cons b acc)
-            else Pair.pair (bytes_to_string (List.reverse acc)) (List.cons b rest)
-    }
-
-/// The word token: word bytes through the last one, then classified
-/// (a `keywords` whole-word lookup).
-#[partial]
-def lex_word (cfg : LanguageConfig) (bytes : List U8) : List Token :=
-    let r : Pair String (List U8) := word_body bytes List.empty in
-    match r {
-        Pair.pair text rest =>
-            List.cons (word_token cfg text) (lex_go cfg rest)
-    }
-
-/// Classify and build one word token. The text is read twice (the
-/// keyword lookup and the token), and the earlier inline shape warned
-/// on the self-hosted side, so the def exists to share it once.
-def word_token (cfg : LanguageConfig) (text : String) : Token :=
-    let k : TokenKind :=
-        if is_keyword cfg text then TokenKind.keyword else TokenKind.plain in
-    Token.mk text k
-
-/// Word bytes: letters, digits, underscore and everything above 0x7f
-/// (a UTF-8 lead or continuation byte -- never split).
-#[partial]
-def word_body (bytes : List U8) (acc : List U8) : Pair String (List U8) :=
-    match bytes {
-        List.empty => Pair.pair (bytes_to_string (List.reverse acc)) List.empty,
-        List.cons b rest =>
-            if word_byte b
-            then word_body rest (List.cons b acc)
-            else Pair.pair (bytes_to_string (List.reverse acc)) (List.cons b rest)
-    }
-
-/// The plain run: bytes that are not the start of any other class,
-/// through the last consecutive such byte (spaces, punctuation).
-#[partial]
-def lex_plain (cfg : LanguageConfig) (bytes : List U8) : List Token :=
-    let r : Pair String (List U8) := plain_body cfg bytes List.empty in
-    match r {
-        Pair.pair text rest =>
-            List.cons (Token.mk text TokenKind.plain) (lex_go cfg rest)
-    }
-
-/// Plain bytes: stops at a comment prefix, a quote, a digit, a word
-/// byte, the end, or a byte of a DIFFERENT plain kind than the run's
-/// head. The byte list is probed (prefix) and returned (stop), so it is
-/// shared; the config reads are Copy-licensed.
+/// One past the literal's closing quote, or `end` when it never closes.
 ///
-/// PLAIN KINDS: a space run and a punctuation run never merge, and
-/// punctuation bytes merge only with themselves -- "//" is one token
-/// but ": " is two. `plain_kind` names the byte's kind, and the run
-/// continues only while the next byte's kind equals the head's.
+/// `escaped` carries the backslash: an escaped quote is content, not a close. The
+/// quote list is a parameter, not a closure over the config, because the config is
+/// affine and a nested def would capture it -- the same threading `string_body`
+/// used before this rewrite.
+/// `escaped` carries the backslash: an escaped quote is content, not a close.
+///
+/// THE QUOTE LIST ARRIVES AS A `Shared` HANDLE because the recursion reads it once
+/// per byte and a `List` is affine with no `Copy` (`init/copy.mo`'s absent list).
+/// `lex_string` wraps it once; every step below reads through the same handle.
 #[partial]
-def plain_body (cfg : LanguageConfig) (bytes : List U8) (acc : List U8) : Pair String (List U8) :=
-    let bytes2 := bytes in
-    match bytes2 {
-        List.empty => Pair.pair (bytes_to_string (List.reverse acc)) List.empty,
-        List.cons b rest =>
-            if Bool.or
-                (Bool.or (prefix_at cfg.line_comment bytes2) (quote_at cfg b))
-                (Bool.or (Bool.and cfg.numbers (digit b)) (word_byte b))
-            then Pair.pair (bytes_to_string (List.reverse acc)) (List.cons b rest)
-            else plain_run_on cfg bytes2 b rest acc
-    }
+def string_end_q (qs : Shared (List String)) (line : String) (at : I64) (end : I64)
+    (escaped : Bool) : I64 :=
+    if Bool.not (at < end)
+    then end
+    else
+        let b : I64 := ply_byte line at in
+        if escaped
+        then string_end_q qs line (at + 1) end false
+        // A backslash is consumed as itself: 0x5c starts the escape the `escaped`
+        // branch above will honour on the next byte.
+        else if I64.beq b 92
+        then string_end_q qs line (at + 1) end true
+        else if Shared.read qs (fn q => ply_quote_list_has q b)
+        then at + 1
+        else string_end_q qs line (at + 1) end false
 
-/// The run's head byte `b` is plain (not a class start): continue while
-/// the next byte is the SAME KIND -- both spaces, or the same
-/// punctuation character -- and stop at any other byte.
+/// The number token: digits (and `.` inside the run) through the last one. A minus
+/// is an operator, not a number start -- `x-1` must not mislex.
 #[partial]
-def plain_run_on (cfg : LanguageConfig) (bytes : List U8) (head : U8) (tail : List U8)
-    (acc : List U8) : Pair String (List U8) :=
-    let tail2 := tail in
-    let grown : List U8 := List.cons head acc in
-    match tail2 {
-        List.empty => Pair.pair (bytes_to_string (List.reverse grown)) List.empty,
-        List.cons b rest =>
-            if Bool.not (plain_same_kind head b)
-            then Pair.pair (bytes_to_string (List.reverse grown)) tail2
-            else plain_body cfg tail2 grown
-    }
+def lex_number (cfg : LanguageConfig) (line : String) (at : I64) (end : I64) (acc : List Token)
+    : List Token :=
+    let stop : I64 := number_end line at end in
+    lex_go cfg line stop end (List.cons (Token.mk at (stop - at) TokenKind.number) acc)
 
-/// Two plain bytes are the same kind: both spaces, or the same byte.
-/// Spaces merge into one run ("  " is one token); a punctuation
-/// character merges only with itself ("//" is one token, ": " is two).
-def plain_same_kind (a : U8) (b : U8) : Bool :=
-    Bool.or (U8.beq a b) (Bool.and (space_byte a) (space_byte b))
+/// Digits and `.` inside the run.
+#[partial]
+def number_end (line : String) (at : I64) (end : I64) : I64 :=
+    if Bool.not (at < end)
+    then at
+    else
+        let b : I64 := ply_byte line at in
+        if Bool.or (digit_b b) (I64.beq b 46)
+        then number_end line (at + 1) end
+        else at
 
-/// A space byte (0x20). Tab and the other controls are plain bytes of
-/// their own kind, like punctuation.
-def space_byte (b : U8) : Bool := U8.beq b 32u8
+/// The word token: word bytes through the last one, then classified (a
+/// `keywords` whole-word lookup).
+#[partial]
+def lex_word (cfg : LanguageConfig) (line : String) (at : I64) (end : I64) (acc : List Token)
+    : List Token :=
+    let stop : I64 := word_end line at end in
+    // The keyword lookup needs the run's TEXT, so this is the one arm that slices
+    // -- once per word, which is the granularity the config's `keywords` list
+    // works at anyway. Everything else about the token stays an offset.
+    let text : String := String.slice line at (stop - at) in
+    let kind : TokenKind := if is_keyword cfg text then TokenKind.keyword else TokenKind.plain in
+    lex_go cfg line stop end (List.cons (Token.mk at (stop - at) kind) acc)
 
-/// Classify a word: whole-word membership in the keyword list, honoring
-/// the config's case sensitivity.
+/// Word bytes: letters, digits, underscore and everything above 0x7f (a UTF-8 lead
+/// or continuation byte -- never split).
+#[partial]
+def word_end (line : String) (at : I64) (end : I64) : I64 :=
+    if Bool.not (at < end)
+    then at
+    else if word_b (ply_byte line at)
+    then word_end line (at + 1) end
+    else at
+
+/// The plain run: bytes that are not the start of any other class, through the last
+/// consecutive byte of the SAME PLAIN KIND.
+///
+/// PLAIN KINDS: a space run and a punctuation run never merge, and punctuation
+/// bytes merge only with themselves -- "//" is one token but ": " is two.
+/// `plain_same_kind` names the rule and the run continues only while the next byte
+/// obeys it.
+#[partial]
+def lex_plain (cfg : LanguageConfig) (line : String) (at : I64) (end : I64) (acc : List Token)
+    : List Token :=
+    let head : I64 := ply_byte line at in
+    let stop : I64 := plain_end cfg line at end head in
+    lex_go cfg line stop end (List.cons (Token.mk at (stop - at) TokenKind.plain) acc)
+
+/// One past the plain run whose head byte is `head`.
+#[partial]
+def plain_end (cfg : LanguageConfig) (line : String) (at : I64) (end : I64) (head : I64) : I64 :=
+    if Bool.not (at < end)
+    then at
+    else
+        let b : I64 := ply_byte line at in
+        if Bool.not (plain_same_kind head b)
+        then at
+        // A byte that STARTS another class ends the run even when it is the same
+        // punctuation character: `//` must not be swallowed by the punctuation run
+        // it starts, and neither must a quote or a digit.
+        else if class_start cfg line at end b
+        then at
+        else plain_end cfg line (at + 1) end head
+
+/// Does `b` at `at` begin some other class's token? The comment prefix, a quote, a
+/// number start or a word byte -- exactly the tests `lex_at` dispatches on, so the
+/// plain run can never eat a token boundary.
+#[partial]
+def class_start (cfg : LanguageConfig) (line : String) (at : I64) (end : I64) (b : I64) : Bool :=
+    Bool.or
+        (Bool.or (comment_at cfg line at end) (quote_byte cfg b))
+        (Bool.or (Bool.and cfg.numbers (digit_b b)) (word_b b))
+
+/// Two plain bytes are the same kind: both spaces, or the same byte. Spaces merge
+/// into one run ("  " is one token); a punctuation character merges only with
+/// itself ("//" is one token, ": " is two).
+def plain_same_kind (a : I64) (b : I64) : Bool :=
+    Bool.or (I64.beq a b) (Bool.and (space_b a) (space_b b))
+
+/// A space byte (0x20). Tab and the other controls are plain bytes of their own
+/// kind, like punctuation.
+def space_b (b : I64) : Bool := I64.beq b 32
+
+/// Classify a word: whole-word membership in the keyword list, honoring the
+/// config's case sensitivity.
 def is_keyword (cfg : LanguageConfig) (word : String) : Bool :=
     let probe : String :=
         if cfg.keywords_case_sensitive then word else String.to_lowercase word in
@@ -431,76 +486,55 @@ def keyword_member (kws : List String) (probe : String) : Bool :=
     }
 
 /// A digit: `0x30..=0x39`.
-def digit (b : U8) : Bool := U8.gt b 47u8 && Bool.not (U8.gt b 57u8)
+def digit_b (b : I64) : Bool := Bool.and (I64.lt 47 b) (Bool.not (I64.lt 57 b))
 
-/// A word byte: ASCII letters, digits, underscore, or any byte above
-/// 0x7f (a UTF-8 lead or continuation byte -- never split). DIGITS ARE
-/// WORD BYTES: `x2` is one word, not a word followed by a number -- the
-/// word scanner takes a run first, so a digit INSIDE a word never starts
-/// a number (`test_digit_inside_a_word_is_plain`'s pin). A digit where a
-/// word could START still begins a number, because `lex_go` probes
-/// `digit` before `word_byte`.
-def word_byte (b : U8) : Bool :=
+/// A word byte: ASCII letters, digits, underscore, or any byte above 0x7f (a UTF-8
+/// lead or continuation byte -- never split). DIGITS ARE WORD BYTES: `x2` is one
+/// word, not a word followed by a number -- the word scanner takes a run first, so
+/// a digit INSIDE a word never starts a number (`test_digit_inside_a_word_is_plain`).
+/// A digit where a word could START still begins a number, because `lex_at` probes
+/// `digit_b` before `word_b`.
+def word_b (b : I64) : Bool :=
     Bool.or
-        (Bool.or (Bool.or (letter b) (digit b)) (U8.beq b 95u8))
-        (U8.gt b 127u8)
+        (Bool.or (Bool.or (letter_b b) (digit_b b)) (I64.beq b 95))
+        (I64.lt 127 b)
 
 /// ASCII letters, either case.
-def letter (b : U8) : Bool :=
+def letter_b (b : I64) : Bool :=
     Bool.or
-        (Bool.and (U8.gt b 64u8) (Bool.not (U8.gt b 90u8)))
-        (Bool.and (U8.gt b 96u8) (Bool.not (U8.gt b 122u8)))
+        (Bool.and (I64.lt 64 b) (Bool.not (I64.lt 90 b)))
+        (Bool.and (I64.lt 96 b) (Bool.not (I64.lt 122 b)))
 
-/// The head of a string list, or `""` when empty.
-def head_string (xs : List String) : String :=
-    match xs {
-        List.empty => "",
-        List.cons one _ => one
-    }
-
-/// A string list without its first cell.
-#[partial]
-def tail_strings (xs : List String) : List String :=
-    match xs {
-        List.empty => List.empty,
-        List.cons _ rest => rest
-    }
+// ── Tokens ────────────────────────────────────────────────────────────────
 
 /// One token, built here (not a struct literal at the call site) so the
-/// derive-free rule needs no exception and the two-host inference
-/// hazard stays out of the hot path.
-pub def Token.mk (text : String) (kind : TokenKind) : Token :=
-    { text := text, kind := kind }
+/// derive-free rule needs no exception and the two-host inference hazard stays
+/// out of the hot path.
+pub def Token.mk (start : I64) (len : I64) (kind : TokenKind) : Token :=
+    { start := start, len := len, kind := kind }
 
-/// The token's text.
-pub def Token.text_of (t : Token) : String :=
-    match t { { text, .. } => text }
+/// The token's first byte, into the line it was lexed from.
+pub def Token.start_of (t : Token) : I64 :=
+    match t { { start, .. } => start }
+
+/// The token's byte length.
+pub def Token.len_of (t : Token) : I64 :=
+    match t { { len, .. } => len }
 
 /// The token's class.
 pub def Token.kind_of (t : Token) : TokenKind :=
     match t { { kind, .. } => kind }
 
-/// The bytes of a byte list as a String. The one place the lexer pays
-/// a list-to-string conversion; the line is already flat when the view
-/// calls, and the runs it builds are short.
-def bytes_to_string (bytes : List U8) : String := String.from_list bytes
-
-/// The head of a byte list, or `fallback` when empty.
-def List.head_or (xs : List U8) (fallback : U8) : U8 :=
-    match xs {
-        List.empty => fallback,
-        List.cons b _ => b
-    }
-
-/// The list without its first cell. `List.drop` is not in `std`'s list
-/// surface (the plan's "no invented APIs" rule), so the scanner's one
-/// use has its own two-line def.
-#[partial]
-def byte_tail (xs : List U8) : List U8 :=
-    match xs {
-        List.empty => List.empty,
-        List.cons _ rest => rest
-    }
+/// The token's TEXT, sliced out of the line it was lexed from.
+///
+/// THE SLICE IS THE ACCESSOR'S JOB NOW, not the scanner's: a `Token` carries
+/// offsets, so rendering one costs one `String.slice` for the code that actually
+/// needs the bytes (the span bridge, a test, a debug printer) and nothing at all
+/// for a token nothing paints. Before this, the scanner paid it for every run of
+/// every row of every frame.
+pub def Token.text_of (t : Token) (line : String) : String :=
+    let shared := t in
+    String.slice line (Token.start_of shared) (Token.len_of shared)
 
 // ── The span bridge ────────────────────────────────────────────────────────
 //
@@ -519,16 +553,21 @@ def byte_tail (xs : List U8) : List U8 :=
 /// the row with no gaps; the renderer clips whatever runs past the
 /// area's width. An empty token list (the empty line) answers an empty
 /// segment list -- the row paints its background and nothing else.
+///
+/// THE LINE IS A PARAMETER because a token carries offsets rather than text:
+/// this is the one place the two are put back together, and it slices only the
+/// runs it is asked to paint.
 #[partial]
-pub def Highlight.segments (toks : List Token) : List TextSegment :=
-    Highlight.segments_go toks List.empty
+pub def Highlight.segments (toks : List Token) (line : String) : List TextSegment :=
+    Highlight.segments_go toks line List.empty
 
 #[partial]
-def Highlight.segments_go (toks : List Token) (acc : List TextSegment) : List TextSegment :=
+def Highlight.segments_go (toks : List Token) (line : String) (acc : List TextSegment)
+    : List TextSegment :=
     match toks {
         List.empty => List.reverse acc,
         List.cons one rest =>
             let seg : TextSegment :=
-                mk_text_segment (Token.text_of one) (Highlight.style (Token.kind_of one)) in
-            Highlight.segments_go rest (List.cons seg acc)
+                mk_text_segment (Token.text_of one line) (Highlight.style (Token.kind_of one)) in
+            Highlight.segments_go rest line (List.cons seg acc)
     }

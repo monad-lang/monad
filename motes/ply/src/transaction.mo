@@ -21,10 +21,10 @@
 // sides consume one sorted list and agree by construction.
 
 use lib::types {Rope, Selections, Change, History}
-use lib::rope {Rope.replace, Rope.bytes, Rope.char_start}
+use lib::rope {Rope.replace, Rope.bytes, Rope.char_start, Rope.balance}
 use lib::selection {Selections.map_through_changes}
 use lib::model {Document}
-use lib::history {History.commit}
+use lib::history {History.commit, History.with_max_revisions, History.max_revisions_of}
 use lib::instances {}
 
 /// Why a transaction was rejected -- a value, not a string, so a caller can
@@ -65,9 +65,27 @@ pub def Transaction.apply (doc : Document) (selections : Selections) (changes : 
                 Result.err why => Result.err why,
                 Result.ok _ =>
                     Result.ok
-                        (Transaction.apply_fields path rope selections history language version changes2)
+                        (Transaction.apply_fields path rope selections
+                            (Transaction.bound_history history) language version changes2)
             }
     }
+
+/// The history with the editor's memory bound applied, from `config.mo`'s
+/// `[options] max_revisions`.
+///
+/// THE CONFIG REACHES THE PRUNE HERE AND NOWHERE ELSE. `history.mo` cannot import
+/// `config.mo` (a cycle: `config.mo` builds `Binding`s, and the registry that owns them
+/// lives in `commands.mo`), so the option is stamped onto the history as data before
+/// the commit that would need it. `History.max_revisions_of` on a history nobody
+/// stamped is 0, which the prune reads as unbounded -- so a document built outside the
+/// editor (a test, `lib.mo`'s consumers) keeps everything, and only a document the
+/// editor configured is bounded.
+///
+/// ONE ALIAS: the bound is read and then written onto the same record, which is two
+/// mentions of an affine value.
+def Transaction.bound_history (hash : History) : History :=
+    let h := hash in
+    History.with_max_revisions h (History.max_revisions_of h)
 
 /// Validate the change list against the rope: every offset inside the
 /// text, every pair ordered and disjoint, every offset on a character
@@ -119,11 +137,29 @@ def Transaction.apply_validated (doc : Document) (selections : Selections)
     }
 
 /// The apply, with every field bound once by the caller's pattern.
+///
+/// THE ROPE IS REBALANCED HERE, ONCE PER TRANSACTION, and that call is the
+/// difference between a fast typing session and a slow one. `Rope.replace`
+/// splits and concatenates WITHOUT rebalancing (`Rope.balance`'s own doc
+/// says the rebuild "runs only when the depth test says to, never per
+/// edit"), and a split at either end of the document produces a degenerate
+/// shape: `Rope.split_at r b` answers `(r, leaf "")` and `Rope.split_at r 0`
+/// answers `(leaf "", r)`, so appending at end-of-document -- which is what
+/// typing is -- wraps the tree in two fresh levels every keystroke.
+///
+/// MEASURED SHAPE OF THE BUG: 1 000 characters typed at EOF leave a rope
+/// ~2 000 levels deep over ~1 000 leaves. Every `line_of`, `line_start` and
+/// row `slice` then walks all 2 000 levels (each with a `Rope.bytes` read),
+/// and every `split_at` allocates that whole path -- so the editor gets
+/// slower the longer you type, which is the one performance property a text
+/// editor must not have. `Rope.needs_balance` is O(leaves) with O(1) work
+/// per leaf, so the check is cheap on the healthy path and the rebuild only
+/// happens when the shape has actually gone bad.
 def Transaction.apply_fields (path : Option String) (rope : Rope) (selections : Selections)
     (history : History) (language : String) (version : I64) (changes : List Change)
     : Pair Document Selections :=
     let changes2 := changes in
-    let new_rope : Rope := Transaction.apply_changes rope changes2 in
+    let new_rope : Rope := Rope.balance (Transaction.apply_changes rope changes2) in
     let new_selections : Selections :=
         Selections.map_through_changes selections changes2 in
     Transaction.apply_commit path language version new_rope new_selections history
@@ -136,6 +172,9 @@ def Transaction.apply_fields (path : Option String) (rope : Rope) (selections : 
 /// longer holds them: that is the UNDO record, and a pane restoring a caret on
 /// `u` reads it from there. `History` is the one place selections outlive a
 /// keystroke.
+///
+/// THE MEMORY BOUND ARRIVED WITH THE HISTORY (`Transaction.bound_history`, called
+/// from `Transaction.apply`), so this def only commits.
 def Transaction.apply_commit (path : Option String) (language : String) (version : I64)
     (rope : Rope) (selections : Selections) (history : History) (changes : List Change)
     : Pair Document Selections :=

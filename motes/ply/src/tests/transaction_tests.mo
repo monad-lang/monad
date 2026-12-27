@@ -12,7 +12,7 @@
 
 use init::shared {Shared}
 use lib::types {Rope, Change, Selections}
-use lib::rope {Rope.to_string}
+use lib::rope {Rope.to_string, Rope.depth, Rope.bytes}
 use lib::selection {Selections.primary_sel, Selections.cursor}
 use lib::model {Document, Document.of_text}
 use lib::history {History.undo, History.current_rope}
@@ -350,6 +350,91 @@ def test_undo_through_the_funnel : Bool :=
 #[terminating]
 def tx_repeat (s : String) (n : I64) : String :=
     if I64.beq n 0 then "" else String.concat s (tx_repeat s (n - 1))
+
+// --- THE SHAPE PIN: typing at EOF must not leave a skewed rope ---
+//
+// `Rope.replace` splits and concatenates WITHOUT rebalancing, and a split at
+// either END of a document is degenerate: `Rope.split_at r b` answers
+// `(r, leaf "")` and `Rope.split_at r 0` answers `(leaf "", r)`, so appending at
+// end-of-document -- which is what typing is -- wraps the tree in TWO fresh
+// levels per keystroke. `transaction.mo` now rebalances once per applied
+// transaction, and these three cases pin that.
+//
+// WHAT IT COST BEFORE: 300 characters typed at EOF left a rope ~600 levels deep
+// over ~2 leaves. Every `line_of`, `line_start` and row `slice` walked all of
+// them (with a `Rope.bytes` read apiece), and every `split_at` allocated the
+// whole path -- the editor getting slower the longer you type, which is the one
+// performance property a text editor must not have.
+
+/// The document after `n` single-character appends at the end of its text.
+///
+/// `d` RIDES ONE BARE ALIAS: the loop reads its rope, hands the document to
+/// `Transaction.apply`, and recurses on what comes back -- three mentions of an
+/// affine value, which the rule refuses unless the reads are the same `let`. The
+/// alias is the remedy `view.mo` uses for one `Document` read twice; `Shared.of`
+/// would allocate a cell per keystroke, which is the cost this very test is
+/// about.
+#[terminating]
+def tx_type_at_end (d : Document) (sel : Selections) (n : I64) : Document :=
+    if Bool.not (0 < n)
+    then d
+    else
+        let doc := d in
+        let caret := sel in
+        let at : I64 := Rope.bytes (tx_doc_rope doc) in
+        match Transaction.apply doc caret [tx_chg at at "x"] {
+            Result.err _ => doc,
+            Result.ok grown =>
+                match grown {
+                    Pair.pair next _ => tx_type_at_end next caret (n - 1)
+                }
+        }
+
+/// The rope of a document, read once.
+def tx_doc_rope (d : Document) : Rope := match d { { rope, .. } => rope }
+
+/// THE PIN: after 300 EOF keystrokes the rope is still SHALLOW.
+///
+/// The bound is deliberately loose -- `Rope.depth_limit` for a handful of leaves
+/// is single digits -- so the test asserts the PROPERTY (depth stays logarithmic
+/// rather than linear in the keystroke count) and not an exact shape. Without the
+/// `Rope.balance` call in `Transaction.apply_fields` this measures ~600.
+#[test]
+def test_typing_at_end_keeps_the_rope_shallow : Bool :=
+    let start : Document := Document.of_text "abc" in
+    let typed : Document := tx_type_at_end start (Selections.cursor 3) 300 in
+    Rope.depth (tx_doc_rope typed) < 40
+
+/// And the text is still exactly right: 300 `x`s after `abc`.
+#[test]
+def test_typing_at_end_keeps_the_text : Bool :=
+    let start : Document := Document.of_text "abc" in
+    let typed : Document := tx_type_at_end start (Selections.cursor 3) 300 in
+    String.beq (tx_text typed) (String.concat "abc" (tx_repeat "x" 300))
+
+/// THE INTERIOR CASE, so the fix is not only about EOF: 200 edits in the MIDDLE
+/// of a long line are equally degenerate (`split_at` on both sides of the caret)
+/// and must also stay shallow.
+#[test]
+def test_typing_in_the_middle_keeps_the_rope_shallow : Bool :=
+    let start : Document := Document.of_text (tx_repeat "abcdefghij\n" 500) in
+    let typed : Document := tx_mid_edits start (Selections.cursor 0) 200 in
+    Rope.depth (tx_doc_rope typed) < 60
+
+/// `n` single-character inserts at offset 5.
+#[terminating]
+def tx_mid_edits (d : Document) (sel : Selections) (n : I64) : Document :=
+    if Bool.not (0 < n)
+    then d
+    else
+        let doc := d in
+        match Transaction.apply doc sel [tx_chg 5 5 "y"] {
+            Result.err _ => doc,
+            Result.ok grown =>
+                match grown {
+                    Pair.pair next _ => tx_mid_edits next (Selections.cursor 6) (n - 1)
+                }
+        }
 
 /// The flat oracle (the same one `rope_tests` uses).
 def tx_flat_replace (s : String) (start : I64) (stop : I64) (text : String) : String :=

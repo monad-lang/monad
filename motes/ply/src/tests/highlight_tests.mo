@@ -41,25 +41,28 @@ def hl_kind (t : Token) : String :=
         TokenKind.number => "number"
     }
 
-/// The token's text.
-def hl_text (t : Token) : String := Token.text_of t
+/// The token's text, sliced out of the line it came from -- a token carries
+/// OFFSETS, so rendering one needs the source line as well as the token.
+def hl_text (t : Token) (line : String) : String := Token.text_of t line
 
 /// The whole token list as `"kind:text"` rows joined by `" | "`, so one
 /// assertion failure reports the ENTIRE lex rather than one unequal pair.
 #[partial]
-def hl_show (toks : List Token) : String :=
+def hl_show (toks : List Token) (line : String) : String :=
     match toks {
         List.empty => "",
         List.cons one rest =>
-            hl_kind one ++ ":" ++ hl_text one
-                ++ (if List.is_empty rest then "" else " | " ++ hl_show rest)
+            hl_kind one ++ ":" ++ hl_text one line
+                ++ (if List.is_empty rest then "" else " | " ++ hl_show rest line)
     }
 
 /// The lex of `line` under the Monad table, as the display string.
-def hl_lex (line : String) : String := hl_show (Highlight.lex LanguageConfig.monad line)
+def hl_lex (line : String) : String :=
+    hl_show (Highlight.lex LanguageConfig.monad line) line
 
 /// The lex of `line` under the no-highlight table.
-def hl_lex_text (line : String) : String := hl_show (Highlight.lex LanguageConfig.text line)
+def hl_lex_text (line : String) : String :=
+    hl_show (Highlight.lex LanguageConfig.text line) line
 
 /// The first token of a list, or `<none>`.
 def hl_first (toks : List Token) : Token :=
@@ -70,7 +73,7 @@ def hl_first (toks : List Token) : Token :=
 
 /// A stand-in token for the empty-list case, so an assertion that reads
 /// the first token of an empty lex still compares a String.
-def hl_no_token : Token := Token.mk "" TokenKind.plain
+def hl_no_token : Token := Token.mk 0 0 TokenKind.plain
 
 // ── Words: keyword vs. plain ──────────────────────────────────────────────
 
@@ -285,7 +288,8 @@ def hl_bold_is (st : TextStyle) (want : Bool) : Bool := st.bold == want
 /// concatenate back to the line.
 #[test]
 def test_segments_one_per_token : Bool :=
-    let segs : List TextSegment := Highlight.segments (Highlight.lex LanguageConfig.monad "let x") in
+    let segs : List TextSegment :=
+        Highlight.segments (Highlight.lex LanguageConfig.monad "let x") "let x" in
     let shared := segs in
     I64.beq (List.length shared) 3
         && String.beq (hl_seg_texts_join shared) "let x"
@@ -295,7 +299,8 @@ def test_segments_one_per_token : Bool :=
 /// these, so the class under test is the only thing that may vary here.
 #[test]
 def test_segments_carry_their_classes : Bool :=
-    let segs : List TextSegment := Highlight.segments (Highlight.lex LanguageConfig.monad "let x") in
+    let segs : List TextSegment :=
+        Highlight.segments (Highlight.lex LanguageConfig.monad "let x") "let x" in
     match segs {
         List.cons first rest => hl_first_seg_is_keyword first && hl_rest_is_plain rest,
         List.empty => false
@@ -316,7 +321,7 @@ def hl_rest_is_plain (rest : List TextSegment) : Bool :=
 /// The empty token list answers the empty segment list.
 #[test]
 def test_segments_empty : Bool :=
-    I64.beq (List.length (Highlight.segments List.empty)) 0
+    I64.beq (List.length (Highlight.segments List.empty "")) 0
 
 /// The segments' texts, concatenated -- the round-trip witness that the
 /// bridge loses no bytes.
@@ -374,13 +379,13 @@ def hl_linear_enough (small_ms : I64) (big_ms : I64) : Bool :=
 /// lost, no byte duplicated by the accumulator.
 #[partial]
 def hl_covers (line : String) (toks : List Token) : Bool :=
-    String.beq (hl_join toks) line
+    String.beq (hl_join toks line) line
 
 #[partial]
-def hl_join (toks : List Token) : String :=
+def hl_join (toks : List Token) (line : String) : String :=
     match toks {
         List.empty => "",
-        List.cons one rest => String.concat one.text (hl_join rest)
+        List.cons one rest => String.concat (Token.text_of one line) (hl_join rest line)
     }
 
 /// `n` bytes of newline-free lowercase ASCII: one word run and one space

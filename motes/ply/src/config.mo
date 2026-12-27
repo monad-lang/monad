@@ -355,7 +355,22 @@ pub struct Options {
     /// `Space ?` instead.
     help_on_idle : Bool,
     /// How many rows one wheel notch scrolls.
-    scroll_lines : I64
+    scroll_lines : I64,
+    /// HOW MANY UNDO REVISIONS EACH BUFFER KEEPS.
+    ///
+    /// This is the editor's memory lever, and it is the one option here that is
+    /// not about how the frame looks. A `Revision` holds a whole-text rope pointer,
+    /// the selections and the change list, so an unbounded history grows by all
+    /// three per keystroke and the GC cannot reclaim any of it -- every revision
+    /// stays reachable from `History.revisions`. A thousand is the default: deep
+    /// enough that no ordinary editing session runs out of undo, shallow enough
+    /// that a long session's peak is bounded. 0 means "keep everything", which is
+    /// what a document built outside the editor (a test, `lib.mo`'s consumers)
+    /// gets.
+    ///
+    /// The prune itself is `history.mo`'s, and it always keeps the SAVED revision
+    /// (`Document.dirty` is `current != saved`) and the current one.
+    max_revisions : I64
 }
 
 /// The defaults: every option at the value this editor shipped with before
@@ -363,7 +378,8 @@ pub struct Options {
 pub def Options.default : Options :=
     { gutter := true,
         help_on_idle := true,
-        scroll_lines := 3 }
+        scroll_lines := 3,
+        max_revisions := 1000 }
 
 /// `gutter`, read once.
 pub def Options.gutter_of (o : Options) : Bool :=
@@ -377,6 +393,10 @@ pub def Options.help_on_idle_of (o : Options) : Bool :=
 pub def Options.scroll_lines_of (o : Options) : I64 :=
     match o { { scroll_lines, .. } => scroll_lines }
 
+/// `max_revisions`, read once. 0 means unbounded.
+pub def Options.max_revisions_of (o : Options) : I64 :=
+    match o { { max_revisions, .. } => max_revisions }
+
 /// `Options` is four scalars, so a duplicate is a copy of each -- the same reading
 /// `Selection`/`Change` record (`instances.mo`), kept here because this type is
 /// declared here and a body may not live in `types.mo`.
@@ -384,10 +404,10 @@ pub instance Copy Options {
     def copy (o : Options) : Pair Options Options :=
         let one : Options :=
             { gutter := o.gutter, help_on_idle := o.help_on_idle,
-                scroll_lines := o.scroll_lines } in
+                scroll_lines := o.scroll_lines, max_revisions := o.max_revisions } in
         let two : Options :=
             { gutter := o.gutter, help_on_idle := o.help_on_idle,
-                scroll_lines := o.scroll_lines } in
+                scroll_lines := o.scroll_lines, max_revisions := o.max_revisions } in
         Pair.pair one two
 }
 
@@ -552,7 +572,18 @@ def option_row (key : String) (value : Toml.Value) (source : String) (acc : Conf
     else if String.beq key "scroll_lines"
     then option_int key value source acc
         (fn (n : I64) => { (Config.options_of acc) with scroll_lines := positive n 3 })
+    // THE MEMORY BOUND. `0` is a legal answer here ("keep everything"), so it does
+    // NOT go through `positive` -- that helper turns a non-positive value into a
+    // fallback, which is right for a scroll distance and wrong for "unbounded".
+    else if String.beq key "max_revisions"
+    then option_int key value source acc
+        (fn (n : I64) => { (Config.options_of acc) with max_revisions := non_negative n 1000 })
     else option_problem source key "not an option this editor has" acc
+
+/// `n` when it is zero or positive, `fallback` when it is negative. The
+/// non-negative twin of `positive`, for an option whose `0` means something.
+def non_negative (n : I64) (fallback : I64) : I64 :=
+    if n < 0 then fallback else n
 
 /// A boolean option's row.
 def option_bool (key : String) (value : Toml.Value) (source : String) (acc : Config)

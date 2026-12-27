@@ -40,7 +40,7 @@ use lib::view {View.view, View.rows, View.row_segments, View.first_visible,
     View.text_height, View.gutter_label, View.gutter_label_with_mark,
     View.gutter_mark_for_severity, View.selection_style, View.underline_style,
     RowView, RowView.line_of, RowView.text_of, RowView.start_of, RowView.stop_of}
-use lib::highlight {TokenKind, Highlight.style}
+use lib::highlight {TokenKind, Highlight.style, Highlight.config_for}
 use lib::commands {update}
 use init::shared {Shared}
 use tui::types {Cell, Screen, TextStyle, TextSegment, Key}
@@ -937,7 +937,13 @@ def test_row_segments_pipeline : Bool :=
     let shared := doc in
     match View.rows shared 0 9 {
         List.cons one _ =>
-            let segs := View.row_segments shared (EditorState.selections_of st) one in
+            // `View.row_segments` now takes the row's `LanguageConfig` as its first
+            // argument: the palette is resolved ONCE PER FRAME in `ply_pane_rows`
+            // (one registry lookup for the whole buffer) rather than once per row.
+            // This test has no registry, so it passes the built-in table -- which is
+            // exactly the fallback an unconfigured editor takes.
+            let segs := View.row_segments (Highlight.config_for "monad")
+                shared (EditorState.selections_of st) one in
             String.beq (vw_seg_join segs) "let x = 1"
                 && vw_first_seg_is_caret_keyword segs,
         List.empty => false

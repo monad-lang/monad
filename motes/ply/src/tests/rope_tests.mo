@@ -569,6 +569,43 @@ def test_byte_at_across_a_leaf_boundary : Bool :=
     let r : Rope := Rope.concat (Rope.leaf "caf") (Rope.of_string "é") in
     Rope.byte_at r 4 == Option.some 0xA9u8
 
+// ── `to_string` is one allocation, not one per level ──────────────────────
+
+/// THE ROUND TRIP IS UNCHANGED. `Rope.to_string` stopped going through
+/// `Rope.slice` (whose `++` re-copies the accumulated prefix at every node it
+/// descends) and now joins the leaves with `String.concat_list`. The property it
+/// has to keep is exactly this: the answer is the bytes that went in, whole and
+/// in order, for a rope deep enough to have many levels.
+#[test]
+def test_to_string_round_trips_a_deep_rope : Bool :=
+    let big : String := rp_repeat "line of text\n" 400 in
+    let r : Rope := Rope.of_string big in
+    Bool.and (Bool.not (I64.beq (rp_leaves r) 1)) (String.beq (Rope.to_string r) big)
+
+/// A ONE-LEAF rope is its own text -- the arm that skips the join entirely, and
+/// the empty rope's `""` rides it.
+#[test]
+def test_to_string_of_a_single_leaf : Bool :=
+    Bool.and (String.beq (Rope.to_string (Rope.of_string "abc")) "abc")
+        (String.beq (Rope.to_string (Rope.leaf "")) "")
+
+/// A CONCATENATION OF TWO ROPES still reads left-to-right: the join walks the
+/// leaf list, so an unbalanced top node (the shape a split produces) must not
+/// come back with its halves swapped.
+#[test]
+def test_to_string_of_a_concatenation : Bool :=
+    let l : Rope := Rope.of_string (rp_repeat "ab" 700) in
+    let r : Rope := Rope.of_string (rp_repeat "cd" 700) in
+    String.beq (Rope.to_string (Rope.concat l r)) (String.concat (rp_repeat "ab" 700) (rp_repeat "cd" 700))
+
+/// AN EDIT AT THE END LEAVES THE TEXT INTACT through the join: the case a file
+/// writer actually sees, since typing appends.
+#[test]
+def test_to_string_after_an_end_edit : Bool :=
+    let base : Rope := Rope.of_string (rp_repeat "xy\n" 600) in
+    let edited : Rope := Rope.replace base (Rope.bytes base) (Rope.bytes base) "tail" in
+    String.beq (Rope.to_string edited) (String.concat (rp_repeat "xy\n" 600) "tail")
+
 // ── balance ───────────────────────────────────────────────────────────────
 
 /// A rope built by `of_string` is already balanced (the bottom-up merge),

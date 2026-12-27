@@ -60,7 +60,18 @@ pub struct History {
     revisions : BTreeMap I64 Revision,
     current : I64,
     next_id : I64,
-    saved : I64
+    saved : I64,
+    /// How many revisions to KEEP in `revisions`; 0 means unbounded.
+    ///
+    /// `commands.mo`'s undo path stamps the live setting onto the history it
+    /// rebuilds, so a `[history] max_revisions` in `config.toml` reaches the prune
+    /// without `history.mo` importing the config (a module cycle -- the same reason
+    /// `config.mo` cannot import the command registry).
+    ///
+    /// IT LIVES ON THE HISTORY RATHER THAN BEING A `commit` PARAMETER because every
+    /// `commit` caller would otherwise have to thread a number it does not own, and
+    /// the one that forgot would be the one that leaked.
+    max_revisions : I64
 }
 
 #[derive BEq]

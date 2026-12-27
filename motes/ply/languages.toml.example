@@ -1,0 +1,152 @@
+# ply's language registry -- an EXAMPLE, not a required file.
+#
+# Copy this to `$XDG_CONFIG_HOME/ply/languages.toml` (usually
+# `~/.config/ply/languages.toml`) for your own defaults, and/or put one beside the
+# project's `config.toml` to override a language for one repository. The project file
+# WINS for a language it names, and both files are merged, so a project row only has to
+# repeat the fields it changes.
+#
+# ply works with no `languages.toml` at all: its built-in `monad` and `text` tables are
+# the fallback, and an unknown language paints plain. This file is additive.
+#
+# ── The shape, and why it is not Helix's ───────────────────────────────────
+#
+# One `[[language]]` table per language. A language server's settings are spelled as
+# `server_command` / `server_args` / `server_language_id` / `root_markers` BESIDE the
+# other fields rather than as a nested `[language-server.X]` table, because ply's TOML
+# reader handles sub-tables and arrays-of-tables but ply does not (yet) read a
+# table-of-tables keyed by an arbitrary name. A `languages.toml` written for Helix will
+# not load here; this is the honest statement of that, not an oversight.
+#
+# Every field except `name` is optional. Defaults, in the order they matter:
+#
+#   extensions       []        matched against the file's extension, no dot, case-insensitive
+#   filenames        []        whole names (`Makefile`) -- the only way to claim a file with no extension
+#   line_comment     ""        "" means "this language has no comments", not "use a default"
+#   keywords         []        whole-word matches for the keyword class
+#   case_sensitive   true      false folds the keyword match (SQL)
+#   quotes           []        the characters that open a string literal
+#   numbers          true      whether a digit starts a number token
+#   grammar          ""        the tree-sitter grammar `.so`; "" means "use the lexical table"
+#   grammar_symbol   tree_sitter_<name>   the grammar's exported language function
+#   server_command   ""        "" means "no language server for this language"
+#   server_args      []
+#   server_language_id   <name>   the `languageId` sent in initialize/didOpen
+#   root_markers     []        files whose presence marks a workspace root; [] means cwd
+#
+# ── `[options]` in config.toml, for reference ──────────────────────────────
+#
+# A few settings that used to be unreachable are options; put them under `[options]`
+# in `config.toml`, not here:
+#
+#   gutter = true
+#   help_on_idle = true
+#   scroll_lines = 3
+#   max_revisions = 1000   # undo depth; 0 keeps everything (unbounded memory)
+
+# ── Monad, spelled out (this is what the built-in table already does) ──────
+
+[[language]]
+name = "monad"
+extensions = ["mo"]
+line_comment = "//"
+keywords = [
+    "def", "class", "instance", "type", "struct", "pub", "priv", "use", "open",
+    "match", "if", "then", "else", "let", "in", "do", "return", "fn", "with",
+    "derive", "native", "extern", "test", "partial", "terminating", "opaque",
+    "shared", "infix", "defmacro", "mote", "true", "false",
+]
+quotes = ["\""]
+numbers = true
+# A language server, if you have one on PATH:
+#   server_command = "monad-lsp"
+#   server_args = ["--stdio"]
+#   server_language_id = "monad"
+#   root_markers = ["mote.toml"]
+
+# ── A tree-sitter language ─────────────────────────────────────────────────
+#
+# `grammar` names a shared object built from the language's tree-sitter grammar, and
+# `grammar_symbol` its exported language function. Both are `dlopen`ed at run time, so
+# adding a language is a config edit rather than an editor rebuild -- which is the whole
+# reason the grammar is separate from the shim.
+#
+# THE SHIM MUST EXIST TOO. Build it once with:
+#
+#     scripts/build-ply-ts-shim.sh
+#
+# and point `[tree-sitter] shim` at what it printed (in `config.toml`). Without the
+# shim, a row with a `grammar` simply falls back to the lexical table -- ply says so in
+# the status line and keeps editing.
+#
+# Grammar `.so` naming varies by distribution: some ship `grammars/rust.so`, some
+# `librust.so`, some only a Rust crate you must build yourself with `tree-sitter build`.
+# Whatever your system has, this is the path to it.
+#
+# [[language]]
+# name = "rust"
+# extensions = ["rs"]
+# line_comment = "//"
+# keywords = ["fn", "let", "mut", "impl", "struct", "enum", "trait", "match", "pub", "use", "mod"]
+# quotes = ["\""]
+# grammar = "/usr/lib/tree-sitter/rust.so"
+# # grammar_symbol defaults to "tree_sitter_rust", which is what every published
+# # grammar exports; spell it out only when a grammar disagrees with its file name.
+# server_command = "rust-analyzer"
+# server_language_id = "rust"
+# root_markers = ["Cargo.toml"]
+
+# ── A language with no server, no grammar, just a comment token ────────────
+#
+# This is the cheapest useful row: it is enough to color comments and keywords, and it
+# is what makes "ply highlights my file type" a config edit.
+
+# [[language]]
+# name = "python"
+# extensions = ["py", "pyi"]
+# line_comment = "#"
+# keywords = ["def", "class", "import", "from", "return", "if", "elif", "else", "for", "while", "with", "as", "try", "except", "raise", "yield", "lambda", "and", "or", "not", "in", "is", "None", "True", "False"]
+# quotes = ["\"", "'"]
+# numbers = true
+# server_command = "pylsp"
+# server_language_id = "python"
+# root_markers = ["pyproject.toml", "setup.py"]
+
+# ── A language with no comments at all ─────────────────────────────────────
+#
+# `line_comment = ""` is the explicit "no comments" spelling. Leaving the field out has
+# the same effect; writing it out is how you tell a reader it was a decision.
+
+# [[language]]
+# name = "json"
+# extensions = ["json"]
+# line_comment = ""
+# quotes = ["\""]
+# numbers = true
+# server_command = "vscode-json-language-server"
+# server_args = ["--stdio"]
+# server_language_id = "json"
+
+# ── A case-insensitive language ────────────────────────────────────────────
+#
+# Case folding is the one reason `case_sensitive` exists. It matches the KEYWORD list
+# against the file case-insensitively, so `select` and `SELECT` both color.
+
+# [[language]]
+# name = "sql"
+# extensions = ["sql"]
+# line_comment = "--"
+# keywords = ["select", "from", "where", "join", "group", "order", "insert", "update", "delete", "create", "table"]
+# case_sensitive = false
+# quotes = ["'"]
+# numbers = true
+
+# ── A whole-name match ─────────────────────────────────────────────────────
+#
+# `Makefile` has no extension, so `filenames` is the only way to claim it.
+
+# [[language]]
+# name = "make"
+# filenames = ["Makefile", "GNUmakefile", "makefile"]
+# extensions = ["mk"]
+# line_comment = "#"

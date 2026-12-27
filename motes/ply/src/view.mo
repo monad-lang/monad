@@ -63,7 +63,7 @@ use lib::config {Config, Options, Options.gutter_of}
 use lib::pane {panes_of, pane_at, pane_from_state, pane_selections, pane_scroll,
     pane_hscroll, split_single}
 use lib::types {Pane, SplitTree}
-use lib::highlight {Highlight.config_for, Highlight.lex, Highlight.segments}
+use lib::highlight {Highlight.config_for, Highlight.config_from, Highlight.lex, Highlight.segments, LanguageConfig}
 use tui::types {LayoutSize, TextStyle, TextSegment, Key, Rect}
 use tui::layout {layout_row, layout_column}
 use tui::core {style_default, style_merge, mk_text_segment, clamp}
@@ -374,22 +374,26 @@ def ply_row_of (doc : Document) (line : I64) : RowView :=
 /// editor state (one per open buffer), because a document shown twice has two.
 /// Every caller here has them already -- `View.rows` is handed them by the
 /// widget layer.
-pub def View.row_segments (doc : Document) (sel : Selections) (row : RowView)
-    : List TextSegment :=
+pub def View.row_segments (cfg : LanguageConfig) (doc : Document) (sel : Selections)
+    (row : RowView) : List TextSegment :=
     let doc2 := doc in
     let sel2 := sel in
     let base : List TextSegment :=
-        Highlight.segments
-            (Highlight.lex (Highlight.config_for (ply_doc_lang doc2)) row.text) in
+        Highlight.segments (Highlight.lex cfg row.text) row.text in
     let selected : List TextSegment :=
         ply_merge_selections sel2 row base in
+    // THE ROW'S OWN DIAGNOSTICS, FILTERED ONCE, then used by BOTH layers -- the
+    // underlines here and the gutter mark in `ply_row_widget`. Filtering once
+    // serves two reads, which is why the bucket is built in this def rather than
+    // in each caller.
+    let mine : List LspDiagnostic := ply_row_diags (Document.diagnostics_of doc2) row in
     // THE DIAGNOSTICS RUN BETWEEN THE SELECTIONS AND THE CARET. A squiggle
     // annotates the text; the caret is the thing the next keystroke acts on, so
     // it must not be hidden under one -- and a selection's background has to stay
     // visible for the same reason. Three layers, each composing onto the one
     // before it: palette, then backgrounds, then underlines, then the caret.
     let under : List TextSegment :=
-        ply_merge_diagnostics (Document.diagnostics_of doc2) row selected in
+        ply_merge_diagnostics mine row selected in
     ply_reverse_primary_head sel2 row under
 
 /// The worst severity among the diagnostics placed on this row, or 0 for a
@@ -403,6 +407,11 @@ pub def View.row_segments (doc : Document) (sel : Selections) (row : RowView)
 /// A ROW IS CHOSEN BY BYTES, not by the diagnostic's own `line` field: an
 /// unplaceable diagnostic keeps its line but gets a zero span (the client's
 /// documented behaviour), and that line is still the row worth marking.
+///
+/// IT TAKES THE ROW'S OWN DIAGNOSTICS (`ply_row_diags`), not the document's whole
+/// list. Walking the whole list per row was O(rows x diagnostics) of pure integer
+/// work on every frame; the filter happens once per row instead, and this def then
+/// sees only what it can use.
 #[terminating]
 def ply_row_severity (ds : List LspDiagnostic) (row : RowView) : I64 :=
     match ds {
@@ -415,6 +424,31 @@ def ply_row_severity (ds : List LspDiagnostic) (row : RowView) : I64 :=
                 else 0 in
             let worst : I64 := ply_row_severity rest row in
             ply_worse_severity here worst
+    }
+
+/// The diagnostics that NAME this row, filtered out of the document's whole list
+/// in ONE pass.
+///
+/// THIS IS THE BUCKET, and it is what makes the diagnostics layer linear in the
+/// rows rather than in `rows x diagnostics`. Before it, both the gutter mark and
+/// the underline walk started from the document's entire list for EVERY visible
+/// row: a hundred diagnostics on a fifty-row screen was five thousand `ply_on_row`
+/// calls per frame, and -- far worse -- every one that hit then recomputed
+/// `Text.width` and `Text.col_of_byte` on the row's text, each of which builds a
+/// `Glyph` per character. The filter is integer comparisons only, so paying it
+/// once per row is cheap; the glyph work that follows then happens once per
+/// diagnostic that can actually paint, which is what it should always have been.
+///
+/// ORDER IS PRESERVED. Two diagnostics on one row underline in the order the
+/// server published them, which is the order the tests assert.
+#[terminating]
+def ply_row_diags (ds : List LspDiagnostic) (row : RowView) : List LspDiagnostic :=
+    match ds {
+        List.empty => List.empty,
+        List.cons one rest =>
+            if ply_on_row one row
+            then List.cons one (ply_row_diags rest row)
+            else ply_row_diags rest row
     }
 
 /// Whether `d` names `row`: its line is the row's 1-based number, or its placed
@@ -444,27 +478,36 @@ def ply_worse_severity (a : I64) (b : I64) : I64 :=
 /// AN EMPTY LIST IS THE IDENTITY, which is the common case: `Document` starts
 /// with no diagnostics and a buffer the server has not spoken about keeps none,
 /// so the ordinary repaint pays one `match` and nothing else.
-#[terminating]
+///
+/// THE ROW'S CELL WIDTH IS COMPUTED ONCE, HERE, and threaded down. It used to be
+/// computed inside `ply_merge_underline` -- once per diagnostic that hit the row --
+/// and `Text.width` decomposes the text into a `Glyph` per character. Ten
+/// diagnostics on one long row were ten full decompositions per frame; now it is
+/// one.
 def ply_merge_diagnostics (ds : List LspDiagnostic) (row : RowView) (segs : List TextSegment)
     : List TextSegment :=
+    ply_merge_diags_go ds row (Text.width row.text) segs
+
+#[terminating]
+def ply_merge_diags_go (ds : List LspDiagnostic) (row : RowView) (total : I64)
+    (segs : List TextSegment) : List TextSegment :=
     match ds {
         List.empty => segs,
         List.cons one rest =>
-            let next : List TextSegment := ply_merge_underline segs one row in
-            ply_merge_diagnostics rest row next
+            let next : List TextSegment := ply_merge_underline segs one row total in
+            ply_merge_diags_go rest row total next
     }
 
 /// One diagnostic's underline, cut and merged onto the row. A diagnostic that
 /// does not touch this row is the identity on the segments.
 def ply_merge_underline (segs : List TextSegment) (d : LspDiagnostic) (row : RowView)
-    : List TextSegment :=
+    (total : I64) : List TextSegment :=
     let shared_d := d in
     let lo : I64 := LspDiagnostic.start_of shared_d in
     let hi : I64 := LspDiagnostic.stop_of shared_d in
     if Bool.not (ply_span_hits lo hi row)
     then segs
     else
-        let total : I64 := Text.width row.text in
         let c0 : I64 := clamp (Text.col_of_byte row.text (lo - row.start)) 0 total in
         let c1 : I64 := clamp (Text.col_of_byte row.text (hi - row.start)) 0 total in
         // A ZERO-WIDTH SPAN UNDERLINES ONE CELL rather than nothing: an
@@ -1429,8 +1472,24 @@ def ply_pane_rows (st : EditorState) (doc : Document) (sel : Selections)
         ply_left_col_from st shared
             (ply_window_col shared_window) in
     let rows : List RowView := View.rows shared first height in
-    Widget.column (ply_row_widgets shared sel rows left width
+    // THE ROW'S PALETTE IS RESOLVED ONCE PER FRAME, NOT PER ROW: every visible row
+    // of one buffer is the same language, so the registry lookup happens here and
+    // travels down. Before this it would have been one lookup per row per frame.
+    let cfg : LanguageConfig := ply_lang_config_of st (ply_doc_lang shared) in
+    Widget.column (ply_row_widgets cfg shared sel rows left width
         (Options.gutter_of (EditorState.options_of st)))
+
+/// The `LanguageConfig` for a language: the `languages.toml` row when one claims it,
+/// else the built-in `monad`/`text` pair.
+///
+/// THE FALLBACK IS SILENT AND TOTAL, which is what keeps an editor with no config
+/// file working: `Highlight.config_for` answers `LanguageConfig.monad` for `monad`
+/// and `text` for everything else, exactly as before `languages.toml` existed.
+pub def ply_lang_config_of (st : EditorState) (lang : String) : LanguageConfig :=
+    match EditorState.spec_for_language st lang {
+        Option.none => Highlight.config_for lang,
+        Option.some spec => Highlight.config_from spec
+    }
 
 /// The line half of a window pair.
 def ply_window_line (w : Pair I64 I64) : I64 :=
@@ -1496,7 +1555,8 @@ def ply_doc_widget (st : EditorState) (doc : Option Document) (sel : Selections)
             let first : I64 := ply_first_visible st shared in
             let left : I64 := ply_left_col st shared in
             let rows : List RowView := View.rows shared first height in
-            Widget.column (ply_row_widgets shared sel rows left width
+            let cfg : LanguageConfig := ply_lang_config_of st (ply_doc_lang shared) in
+            Widget.column (ply_row_widgets cfg shared sel rows left width
                 (Options.gutter_of (EditorState.options_of st)))
 
     }
@@ -1821,24 +1881,28 @@ def ply_status_row (st : EditorState) : SizedWidget :=
 /// gutter, and `render_spans` clips whatever runs past it -- a line
 /// wider than the viewport is the renderer's case, not the view's.
 #[partial]
-def ply_row_widgets (doc : Document) (sel : Selections) (rows : List RowView)
-    (left : I64) (width : I64) (gutter : Bool)
+def ply_row_widgets (cfg : LanguageConfig) (doc : Document) (sel : Selections)
+    (rows : List RowView) (left : I64) (width : I64) (gutter : Bool)
     : List SizedWidget :=
-    ply_row_widgets_go (doc) sel rows left width gutter
+    ply_row_widgets_go cfg (doc) sel rows left width gutter
 
 #[terminating rows]
-def ply_row_widgets_go (doc : Document) (sel : Selections) (rows : List RowView)
-    (left : I64) (width : I64) (gutter : Bool)
+def ply_row_widgets_go (cfg : LanguageConfig) (doc : Document) (sel : Selections)
+    (rows : List RowView) (left : I64) (width : I64) (gutter : Bool)
     : List SizedWidget :=
     // THE CARET IS READ ONCE PER ROW AND ONCE FOR THE REST (two reads of an
     // affine payload), so one `Shared` handle serves the whole recursion -- the
     // same remedy `ply_merge_selections` takes for the same reason.
     let shared := sel in
+    // THE DOCUMENT IS READ TWICE (this row's widget and the recursion's), and a
+    // `Document` is not `Copy`, so one alias serves both -- the same remedy the
+    // caret above takes.
+    let doc2 := doc in
     match rows {
         List.empty => List.empty,
         List.cons one rest =>
-            List.cons (ply_row_widget (doc) shared one left width gutter)
-                (ply_row_widgets_go doc shared rest left width gutter)
+            List.cons (ply_row_widget cfg doc2 shared one left width gutter)
+                (ply_row_widgets_go cfg doc2 shared rest left width gutter)
     }
 
 /// One row's widget: the gutter label and the styled text side by side.
@@ -1849,8 +1913,8 @@ def ply_row_widgets_go (doc : Document) (sel : Selections) (rows : List RowView)
 /// byte offsets say -- and then cut to the visible slice. Cutting after
 /// styling is what keeps the caret correct for free: no hardware cursor
 /// has to be moved, because the caret is a reversed cell inside this grid.
-def ply_row_widget (doc : Document) (sel : Selections) (row : RowView) (left : I64)
-    (width : I64) (gutter_on : Bool) : SizedWidget :=
+def ply_row_widget (cfg : LanguageConfig) (doc : Document) (sel : Selections)
+    (row : RowView) (left : I64) (width : I64) (gutter_on : Bool) : SizedWidget :=
     // TWO READS OF THE DOCUMENT (the text segments and the row's diagnostics),
     // and a `Document` is not `Copy`, so one handle serves both -- the same
     // remedy `rows` and `row_segments` take for the same reason.
@@ -1858,7 +1922,11 @@ def ply_row_widget (doc : Document) (sel : Selections) (row : RowView) (left : I
     // THE GUTTER MARK IS PER ROW, so it is computed here rather than in
     // `View.gutter_label` (which stays a pure line-number formatter, and whose
     // tests pin it).
-    let mark : I64 := ply_row_severity (Document.diagnostics_of shared) row in
+    //
+    // IT FILTERS THE ROW'S OWN DIAGNOSTICS rather than walking the document's
+    // whole list, so a file with a hundred server diagnostics does not pay a
+    // hundred comparisons per visible row per frame.
+    let mark : I64 := ply_row_severity (ply_row_diags (Document.diagnostics_of shared) row) row in
     // THE GUTTER'S CELLS ARE RESERVED WHETHER OR NOT IT IS PAINTED, because the
     // horizontal scroll, the click geometry and `View.text_width` all measure the
     // text area from the gutter's edge -- turning it off moves nothing, which is
@@ -1874,15 +1942,15 @@ def ply_row_widget (doc : Document) (sel : Selections) (row : RowView) (left : I
 
     let text : SizedWidget :=
         sized (LayoutSize.fill 1)
-            (spans (ply_windowed_segments shared sel row left width)) in
+            (spans (ply_windowed_segments cfg shared sel row left width)) in
     sized (LayoutSize.fixed 1) (Widget.row (List.cons gutter (List.cons text List.empty)))
 
 /// The row's segments cut to the horizontal window. A `left` of 0 with a
 /// line that fits is the identity: `Text.slice_spans` answers the same
 /// segments, so the common case pays one walk and nothing else.
-def ply_windowed_segments (doc : Document) (sel : Selections) (row : RowView)
-    (left : I64) (width : I64) : List TextSegment :=
-    let segs : List TextSegment := View.row_segments doc sel row in
+def ply_windowed_segments (cfg : LanguageConfig) (doc : Document) (sel : Selections)
+    (row : RowView) (left : I64) (width : I64) : List TextSegment :=
+    let segs : List TextSegment := View.row_segments cfg doc sel row in
     if left < 1
     then Text.slice_spans segs 0 width
     else match ply_window row.text left width {
