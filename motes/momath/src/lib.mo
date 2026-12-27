@@ -53,3 +53,18 @@ pub use lib::sets::functions {comp, id_fn, Injective, Surjective}
 pub use lib::algebra::semigroup {SemigroupLaw, CommSemigroupLaw}
 pub use lib::algebra::monoid {MonoidLaw, CommMonoidLaw}
 pub use lib::algebra::group {GroupLaw, AbelianGroupLaw}
+
+// ─── Data ─────────────────────────────────────────────────────────────────
+//
+// The `data/` modules hold lemmas BEYOND `proofs/`. They are re-exported by
+// MODULE, not by name: `data/nat.mo` and `data/list.mo` both define a `*_fam`, and
+// the point of those modules is their theorems, which a caller names
+// (`use momath::data::option {map_map}`).
+//
+// A consumer should know that the `data/` layer is DELIBERATELY small: it only
+// contains lemmas whose proofs are machine-checked, which today excludes any
+// induction whose family mentions a variable other than the eliminated one. See
+// `plans/implementations/elim-captured-motive-skips-arms.md`.
+pub use lib::data::nat {add_zero_recheck, zero_add_recheck}
+pub use lib::data::list {map_id, append_nil}
+pub use lib::data::option {map_id as option_map_id, map_map as option_map_map}
