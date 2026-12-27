@@ -10,10 +10,10 @@ use std::path {Path}
 use lib::error {WvDecodeError, WvValidateError, WvLinkError, WvTrap}
 use lib::module {wv_decode_module}
 use lib::validate {wv_validate_module}
-use lib::store {WvInstance, wv_instantiate, wv_export_func}
+use lib::store {WvInstance, wv_instantiate}
 use lib::host {WvHostConfig, WvHostModel, WvHostModel.stdout_bytes}
-use lib::exec {WvRunResult, WvRunError, wv_run_export, wv_run_start}
-use lib::types {WvVal}
+use lib::exec {WvRunResult, WvRunError, wv_run_export, wv_run_entry}
+use lib::types {WvVal, WvModule}
 
 def wv_usage : IO I64 := do {
     IO.write_stderr
@@ -27,40 +27,40 @@ def wv_emit_bytes (bytes : List U8) : IO Unit :=
 def wv_emit_str (s : String) : IO Unit :=
     IO.write_stderr (String.concat s "\n")
 
-/// The value of the option `name` in `args`, if present.
-#[terminating]
-def wv_option (args : List String) (name : String) : Option String :=
+/// The CLI options, parsed in one pass so the argument list is walked once.
+struct WvCmdArgs {
+    fuel : I64,
+    stats : Bool,
+    invoke : Option String,
+}
+
+def wv_parse_args (args : List String) : WvCmdArgs :=
+    wv_parse_args_go args 100000000i64 false Option.none false false
+
+def wv_parse_args_go (args : List String) (fuel : I64) (stats : Bool) (invoke : Option String)
+    (fuel_done : Bool) (invoke_done : Bool) : WvCmdArgs :=
     match args {
-        List.empty => Option.none,
+        List.empty => { fuel := fuel, stats := stats, invoke := invoke },
         List.cons a rest =>
-            if String.beq a name then
+            if String.beq a "--stats" then
+                wv_parse_args_go rest fuel true invoke fuel_done invoke_done
+            else if Bool.and (String.beq a "--fuel") (Bool.not fuel_done) then
                 match rest {
-                    List.cons v _ => Option.some v,
-                    List.empty => Option.none,
+                    List.cons v r2 => wv_parse_args_go r2 (wv_parse_i64 v) stats invoke true invoke_done,
+                    List.empty => { fuel := fuel, stats := stats, invoke := invoke },
                 }
-            else wv_option rest name,
-    }
-
-def wv_parse_fuel (args : List String) : I64 :=
-    match wv_option args "--fuel" {
-        Option.none => 100000000i64,
-        Option.some s => wv_parse_i64 s,
-    }
-
-/// Is the flag `name` present in `args`? (`--stats` takes no value.)
-#[terminating]
-def wv_has_flag (args : List String) (name : String) : Bool :=
-    match args {
-        List.empty => false,
-        List.cons a rest => if String.beq a name then true else wv_has_flag rest name,
+            else if Bool.and (String.beq a "--invoke") (Bool.not invoke_done) then
+                match rest {
+                    List.cons v r2 => wv_parse_args_go r2 fuel stats (Option.some v) fuel_done true,
+                    List.empty => { fuel := fuel, stats := stats, invoke := Option.none },
+                }
+            else wv_parse_args_go rest fuel stats invoke fuel_done invoke_done,
     }
 
 /// A small decimal parser: the CLI takes `--fuel N` and nothing richer.
-#[terminating]
 def wv_parse_i64 (s : String) : I64 :=
     wv_parse_i64_go (String.to_list s) 0i64 0i64
 
-#[terminating]
 def wv_parse_i64_go (bytes : List U8) (i : I64) (acc : I64) : I64 :=
     match bytes {
         List.empty => acc,
@@ -95,7 +95,8 @@ def wv_run_bytes (cmd : String) (path : String) (extra : List String) (p : Path)
                     wv_emit_str (WvDecodeError.render e);
                     return 2i64
                 },
-                Result.ok m =>
+                Result.ok m0 =>
+                    let m : WvModule := m0 in
                     match wv_validate_module m {
                         Result.err e => do {
                             wv_emit_str (WvValidateError.text e);
@@ -122,21 +123,12 @@ def wv_run_bytes (cmd : String) (path : String) (extra : List String) (p : Path)
 }
 
 def wv_run_instance (inst : WvInstance) (extra : List String) : IO I64 :=
-    let fuel : I64 := wv_parse_fuel extra in
-    let stats : Bool := wv_has_flag extra "--stats" in
-    match wv_option extra "--invoke" {
-        Option.some name =>
-            wv_report (wv_run_export inst name List.empty fuel) fuel stats,
-        Option.none =>
-            match wv_export_func "_start" inst.exports {
-                Option.some _ =>
-                    wv_report (wv_run_export inst "_start" List.empty fuel) fuel stats,
-                Option.none =>
-                    match wv_export_func "main" inst.exports {
-                        Option.some _ =>
-                            wv_report (wv_run_export inst "main" List.empty fuel) fuel stats,
-                        Option.none => wv_report (wv_run_start inst fuel) fuel stats,
-                    },
+    match wv_parse_args extra {
+        { fuel, stats, invoke } =>
+            match invoke {
+                Option.some name =>
+                    wv_report (wv_run_export inst name List.empty fuel) fuel stats,
+                Option.none => wv_report (wv_run_entry inst fuel) fuel stats,
             },
     }
 

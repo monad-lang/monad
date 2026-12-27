@@ -11,9 +11,9 @@ use lib::types {
     WvInstr, wv_functype_eq,
 }
 use lib::memory {
-    WvMem, wv_mem_new, wv_mem_init, wv_mem_in_bounds,
+    WvMem, wv_mem_new, wv_mem_init, wv_mem_in_bounds_own,
 }
-use lib::host {WvHostConfig, wv_host_known}
+use lib::host {WvHostConfig, wv_host_known_own}
 
 /// A function in the store: a defined body or a resolved host import.
 pub type WvFuncKind {
@@ -30,6 +30,14 @@ pub struct WvTable {
     elem : WvRefType,
     elems : Array I64,
     max : Option I64,
+}
+
+// A table descriptor is immutable (writes go through `Array.set`, which
+// returns a fresh array), so sharing one is a pointer copy with no
+// observable alias -- the BigNat argument. The executor reads a table's
+// elements and rebuilds the state around it, which is what this licenses.
+pub instance Copy WvTable {
+    def copy (t : WvTable) : Pair WvTable WvTable := Pair.pair t t
 }
 
 // ── Call/type tables ────────────────────────────────────────────────
@@ -68,71 +76,76 @@ pub def wv_invalid_func : WvFunc :=
     let f : WvFunc := { kind := WvFuncKind.wv_func_host (0i64 - 1i64) "" "" } in
     f
 
-#[terminating]
-def wv_type_params_go (xs : List WvFuncType) (i : I64) (acc : Array I64)
-    : Array I64 :=
-    match xs {
-        List.empty => acc,
-        List.cons ft rest =>
-            match ft {
-                { params, .. } =>
-                    wv_type_params_go rest (I64.add i 1i64)
-                        (Array.set acc i (List.length params)),
-            },
-    }
-
-#[terminating]
-def wv_type_results_go (xs : List WvFuncType) (i : I64) (acc : Array I64)
-    : Array I64 :=
-    match xs {
-        List.empty => acc,
-        List.cons ft rest =>
-            match ft {
-                { results, .. } =>
-                    wv_type_results_go rest (I64.add i 1i64)
-                        (Array.set acc i (List.length results)),
-            },
-    }
-
-#[terminating]
-def wv_canon_find (ta : Array WvFuncType) (ft : WvFuncType) (i : I64) (j : I64)
-    : I64 :=
-    if I64.lt j i then
-        let other : WvFuncType := Array.get_or ta j wv_empty_functype in
-        if wv_functype_eq ft other then j
-        else wv_canon_find ta ft i (I64.add j 1i64)
-    else i
-
-#[terminating]
-def wv_canon_go (ta : Array WvFuncType) (n : I64) (i : I64) (acc : Array I64)
+/// `#[partial]`: an I64 index counter over a `Copy` array; no subterm states
+/// the descent. `ta` is `Copy` (frozen arrays share by pointer), so reading
+/// it per step is affine-clean.
+#[partial]
+def wv_type_params_go (ta : Array WvFuncType) (n : I64) (i : I64) (acc : Array I64)
     : Array I64 :=
     if I64.lt i n then
         let ft : WvFuncType := Array.get_or ta i wv_empty_functype in
-        let j : I64 := wv_canon_find ta ft i 0i64 in
+        match ft {
+            { params, .. } =>
+                wv_type_params_go ta n (I64.add i 1i64)
+                    (Array.set acc i (List.length params)),
+        }
+    else acc
+
+/// `#[partial]`: same counter shape as `wv_type_params_go`.
+#[partial]
+def wv_type_results_go (ta : Array WvFuncType) (n : I64) (i : I64) (acc : Array I64)
+    : Array I64 :=
+    if I64.lt i n then
+        let ft : WvFuncType := Array.get_or ta i wv_empty_functype in
+        match ft {
+            { results, .. } =>
+                wv_type_results_go ta n (I64.add i 1i64)
+                    (Array.set acc i (List.length results)),
+        }
+    else acc
+
+/// `#[partial]`: the scan counter `j` is a computed I64. `ft` is re-derived
+/// from `ta[i]` each step (arrays are `Copy`) so it is consumed once instead
+/// of threaded through the recursion (the affine rule).
+#[partial]
+def wv_canon_find (ta : Array WvFuncType) (i : I64) (j : I64) : I64 :=
+    if I64.lt j i then
+        let ft : WvFuncType := Array.get_or ta i wv_empty_functype in
+        let other : WvFuncType := Array.get_or ta j wv_empty_functype in
+        if wv_functype_eq ft other then j
+        else wv_canon_find ta i (I64.add j 1i64)
+    else i
+
+/// `#[partial]`: an I64 index counter over `Copy` arrays.
+#[partial]
+def wv_canon_go (ta : Array WvFuncType) (n : I64) (i : I64) (acc : Array I64)
+    : Array I64 :=
+    if I64.lt i n then
+        let j : I64 := wv_canon_find ta i 0i64 in
         wv_canon_go ta n (I64.add i 1i64) (Array.set acc i j)
     else acc
 
-#[terminating]
-def wv_func_ids_go (fs : List WvFunc) (i : I64) (acc : Array I64) : Array I64 :=
-    match fs {
-        List.empty => acc,
-        List.cons f rest =>
-            match f {
-                { kind } =>
-                    match kind {
-                        WvFuncKind.wv_func_defined type_idx _ _ =>
-                            wv_func_ids_go rest (I64.add i 1i64)
-                                (Array.set acc i type_idx),
-                        WvFuncKind.wv_func_host type_idx _ _ =>
-                            wv_func_ids_go rest (I64.add i 1i64)
-                                (Array.set acc i type_idx),
-                    },
-            },
-    }
+/// `#[partial]`: an I64 index counter over a `Copy` array.
+#[partial]
+def wv_func_ids_go (fa : Array WvFunc) (n : I64) (i : I64) (acc : Array I64) : Array I64 :=
+    if I64.lt i n then
+        let f : WvFunc := Array.get_or fa i wv_invalid_func in
+        match f {
+            { kind } =>
+                match kind {
+                    WvFuncKind.wv_func_defined type_idx _ _ =>
+                        wv_func_ids_go fa n (I64.add i 1i64) (Array.set acc i type_idx),
+                    WvFuncKind.wv_func_host type_idx _ _ =>
+                        wv_func_ids_go fa n (I64.add i 1i64) (Array.set acc i type_idx),
+                },
+        }
+    else acc
 
 /// `acc[i] = table[ids[i]]` -- fold a per-type table through the per-function
 /// type index.
-#[terminating]
+///
+/// `#[partial]`: an I64 index counter over `Copy` arrays.
+#[partial]
 def wv_project
     (ids : Array I64) (table : Array I64) (n : I64) (i : I64) (acc : Array I64)
     : Array I64 :=
@@ -149,10 +162,10 @@ pub def wv_ctx_build (types : List WvFuncType) (funcs : List WvFunc) : WvCallCtx
     let nf : I64 := Array.length fa in
     let zt : Array I64 := Array.new nt 0i64 in
     let zf : Array I64 := Array.new nf 0i64 in
-    let tparams : Array I64 := wv_type_params_go types 0i64 zt in
-    let tresults : Array I64 := wv_type_results_go types 0i64 zt in
+    let tparams : Array I64 := wv_type_params_go ta nt 0i64 zt in
+    let tresults : Array I64 := wv_type_results_go ta nt 0i64 zt in
     let tcanon : Array I64 := wv_canon_go ta nt 0i64 zt in
-    let ids : Array I64 := wv_func_ids_go funcs 0i64 zf in
+    let ids : Array I64 := wv_func_ids_go fa nf 0i64 zf in
     let ctx : WvCallCtx :=
         { types := ta,
             funcs := fa,
@@ -180,25 +193,31 @@ pub struct WvInstance {
 
 // ── Import resolution ───────────────────────────────────────────────
 
-#[terminating]
+/// Resolve each function import against the config, threading the config
+/// through (consume-and-return) so its binder is used once (the affine
+/// rule). The list is in FIRST position so the structural rule sees the
+/// descent and no termination attribute is needed.
 def wv_resolve_imports
-    (cfg : WvHostConfig) (imports : List WvImport) (acc : List WvFunc)
-    : Result WvLinkError (List WvFunc) :=
+    (imports : List WvImport) (cfg : WvHostConfig) (acc : List WvFunc)
+    : Result WvLinkError (Pair (List WvFunc) WvHostConfig) :=
     match imports {
-        List.empty => Result.ok (List.reverse acc),
+        List.empty => Result.ok (Pair.pair (List.reverse acc) cfg),
         List.cons imp rest =>
             match imp {
                 { module_name, field_name, kind } =>
                     match kind {
                         WvImportKind.wv_import_func type_idx =>
-                            if wv_host_known cfg module_name field_name then
-                                let f : WvFunc :=
-                                    { kind := WvFuncKind.wv_func_host type_idx module_name field_name } in
-                                wv_resolve_imports cfg rest (List.cons f acc)
-                            else
-                                Result.err
-                                    (wv_link_error module_name field_name
-                                        "the host config does not provide this import"),
+                            match wv_host_known_own cfg module_name field_name {
+                                Pair.pair known cfg2 =>
+                                    if known then
+                                        let f : WvFunc :=
+                                            { kind := WvFuncKind.wv_func_host type_idx module_name field_name } in
+                                        wv_resolve_imports rest cfg2 (List.cons f acc)
+                                    else
+                                        Result.err
+                                            (wv_link_error module_name field_name
+                                                "the host config does not provide this import"),
+                            },
                         _ =>
                             Result.err
                                 (wv_link_error module_name field_name
@@ -207,7 +226,6 @@ def wv_resolve_imports
             },
     }
 
-#[terminating]
 def wv_defined_funcs
     (type_indices : List I64) (codes : List WvCode) (acc : List WvFunc)
     : List WvFunc :=
@@ -241,14 +259,15 @@ def wv_table_new (t : WvTableType) : WvTable :=
 
 pub def WvTable.size (t : WvTable) : I64 := Array.length t.elems
 
-#[terminating]
+/// The list is in FIRST position so the structural rule sees the descent
+/// (`rest` is a strict subterm); the array rides along in a later position.
 def wv_table_init_go
-    (elems : Array I64) (dst : I64) (funcs : List I64)
+    (funcs : List I64) (elems : Array I64) (dst : I64)
     : Array I64 :=
     match funcs {
         List.empty => elems,
         List.cons f rest =>
-            wv_table_init_go (Array.set elems dst f) (I64.add dst 1i64) rest,
+            wv_table_init_go rest (Array.set elems dst f) (I64.add dst 1i64),
     }
 
 // ── Constant expressions ────────────────────────────────────────────
@@ -281,7 +300,6 @@ pub def wv_const_val (expr : List WvNode) : Result WvLinkError WvVal :=
             Result.err (wv_link_error "" "" "empty constant expression"),
     }
 
-#[terminating]
 def wv_globals_init
     (globals : List WvGlobal) (acc : List WvVal)
     : Result WvLinkError (List WvVal) :=
@@ -299,9 +317,11 @@ def wv_globals_init
 
 // ── Data and element segments ───────────────────────────────────────
 
-#[terminating]
+/// The data list is in FIRST position so the structural rule sees the
+/// descent; the memory handle is threaded consume-and-return through
+/// `wv_mem_in_bounds_own` so its binder is used once (the affine rule).
 def wv_apply_data
-    (mem : WvMem) (datas : List WvData)
+    (datas : List WvData) (mem : WvMem)
     : Result WvLinkError WvMem :=
     match datas {
         List.empty => Result.ok mem,
@@ -310,27 +330,29 @@ def wv_apply_data
                 { memory, offset_expr, bytes } =>
                     let _m : I64 := memory in
                     match offset_expr {
-                        Option.none => wv_apply_data mem rest,
+                        Option.none => wv_apply_data rest mem,
                         Option.some expr =>
                             match wv_const_val expr {
                                 Result.err e => Result.err e,
                                 Result.ok v =>
                                     let dst : I64 := WvVal.as_i64 v in
                                     let len : I64 := List.length bytes in
-                                    if wv_mem_in_bounds mem dst len then
-                                        wv_apply_data (wv_mem_init mem dst bytes) rest
-                                    else
-                                        Result.err
-                                            (wv_link_error "env" "memory"
-                                                "data segment does not fit the memory"),
+                                    match wv_mem_in_bounds_own mem dst len {
+                                        Pair.pair inb mem2 =>
+                                            if inb then
+                                                wv_apply_data rest (wv_mem_init mem2 dst bytes)
+                                            else
+                                                Result.err
+                                                    (wv_link_error "env" "memory"
+                                                        "data segment does not fit the memory"),
+                                    },
                             },
                     },
             },
     }
 
-#[terminating]
 def wv_apply_elems
-    (tbl0 : WvTable) (elems : List WvElem)
+    (elems : List WvElem) (tbl0 : WvTable)
     : Result WvLinkError WvTable :=
     match elems {
         List.empty => Result.ok tbl0,
@@ -339,7 +361,7 @@ def wv_apply_elems
                 { table, offset_expr, funcs } =>
                     let _t : I64 := table in
                     match offset_expr {
-                        Option.none => wv_apply_elems tbl0 rest,
+                        Option.none => wv_apply_elems rest tbl0,
                         Option.some expr =>
                             match wv_const_val expr {
                                 Result.err err => Result.err err,
@@ -353,9 +375,9 @@ def wv_apply_elems
                                                 (Bool.not (I64.gt dst (I64.sub size len))) then
                                                 let tbl : WvTable :=
                                                     { elem := elem,
-                                                        elems := wv_table_init_go elems dst funcs,
+                                                        elems := wv_table_init_go funcs elems dst,
                                                         max := max } in
-                                                wv_apply_elems tbl rest
+                                                wv_apply_elems rest tbl
                                             else
                                                 Result.err
                                                     (wv_link_error "env" "table"
@@ -370,7 +392,9 @@ def wv_apply_elems
 
 /// Instantiate a validated module against `cfg`. The declared `start`
 /// function (if any) is returned for the caller to run (it needs the
-/// executor, and instantiation itself is pure).
+/// executor, and instantiation itself is pure). The config is threaded
+/// through import resolution and lands in the instance's `host` field, so
+/// the binder is used once (the affine rule).
 pub def wv_instantiate (cfg : WvHostConfig) (m : WvModule)
     : Result WvLinkError WvInstance :=
     match m {
@@ -382,42 +406,45 @@ pub def wv_instantiate (cfg : WvHostConfig) (m : WvModule)
             else if I64.gt n_mems 1i64 then
                 Result.err (wv_link_error "env" "memory" "multiple memories are not supported")
             else
-                match wv_resolve_imports cfg imports List.empty {
+                match wv_resolve_imports imports cfg List.empty {
                     Result.err e => Result.err e,
-                    Result.ok imported_funcs =>
-                        let defined : List WvFunc :=
-                            wv_defined_funcs funcs codes List.empty in
-                        let all_funcs : List WvFunc :=
-                            List.append imported_funcs defined in
-                        match wv_globals_init globals List.empty {
-                            Result.err e => Result.err e,
-                            Result.ok global_vals =>
-                                let global_types : List WvGlobalType :=
-                                    wv_global_types globals List.empty in
-                                match wv_alloc_mem mems {
+                    Result.ok rc =>
+                        match rc {
+                            Pair.pair imported_funcs cfg2 =>
+                                let defined : List WvFunc :=
+                                    wv_defined_funcs funcs codes List.empty in
+                                let all_funcs : List WvFunc :=
+                                    List.append imported_funcs defined in
+                                match wv_globals_init globals List.empty {
                                     Result.err e => Result.err e,
-                                    Result.ok mem_opt =>
-                                        match wv_alloc_table tables {
+                                    Result.ok global_vals =>
+                                        let global_types : List WvGlobalType :=
+                                            wv_global_types globals List.empty in
+                                        match wv_alloc_mem mems {
                                             Result.err e => Result.err e,
-                                            Result.ok table_opt =>
-                                                match wv_init_mem mem_opt datas {
+                                            Result.ok mem_opt =>
+                                                match wv_alloc_table tables {
                                                     Result.err e => Result.err e,
-                                                    Result.ok mem_opt2 =>
-                                                        match wv_init_table table_opt elems {
+                                                    Result.ok table_opt =>
+                                                        match wv_init_mem mem_opt datas {
                                                             Result.err e => Result.err e,
-                                                            Result.ok table_opt2 =>
-                                                                let ctx : WvCallCtx :=
-                                                                    wv_ctx_build types all_funcs in
-                                                                let inst : WvInstance :=
-                                                                    { ctx := ctx,
-                                                                        table := table_opt2,
-                                                                        mem := mem_opt2,
-                                                                        globals := global_vals,
-                                                                        global_types := global_types,
-                                                                        exports := exports,
-                                                                        start := start,
-                                                                        host := cfg } in
-                                                                Result.ok inst,
+                                                            Result.ok mem_opt2 =>
+                                                                match wv_init_table table_opt elems {
+                                                                    Result.err e => Result.err e,
+                                                                    Result.ok table_opt2 =>
+                                                                        let ctx : WvCallCtx :=
+                                                                            wv_ctx_build types all_funcs in
+                                                                        let inst : WvInstance :=
+                                                                            { ctx := ctx,
+                                                                                table := table_opt2,
+                                                                                mem := mem_opt2,
+                                                                                globals := global_vals,
+                                                                                global_types := global_types,
+                                                                                exports := exports,
+                                                                                start := start,
+                                                                                host := cfg2 } in
+                                                                        Result.ok inst,
+                                                                },
                                                         },
                                                 },
                                         },
@@ -461,7 +488,7 @@ def wv_init_mem (mem : Option WvMem) (datas : List WvData) : Result WvLinkError 
             if I64.beq (List.length datas) 0i64 then Result.ok Option.none
             else Result.err (wv_link_error "env" "memory" "data segment with no memory"),
         Option.some mm =>
-            match wv_apply_data mm datas {
+            match wv_apply_data datas mm {
                 Result.err e => Result.err e,
                 Result.ok mm2 => Result.ok (Option.some mm2),
             },
@@ -473,13 +500,12 @@ def wv_init_table (table : Option WvTable) (elems : List WvElem) : Result WvLink
             if I64.beq (List.length elems) 0i64 then Result.ok Option.none
             else Result.err (wv_link_error "env" "table" "element segment with no table"),
         Option.some t =>
-            match wv_apply_elems t elems {
+            match wv_apply_elems elems t {
                 Result.err e => Result.err e,
                 Result.ok t2 => Result.ok (Option.some t2),
             },
     }
 
-#[terminating]
 def wv_global_types (globals : List WvGlobal) (acc : List WvGlobalType) : List WvGlobalType :=
     match globals {
         List.empty => List.reverse acc,
@@ -491,7 +517,6 @@ def wv_global_types (globals : List WvGlobal) (acc : List WvGlobalType) : List W
 
 // ── Export lookup ───────────────────────────────────────────────────
 
-#[terminating]
 pub def wv_export_func (wanted : String) (exports : List WvExport)
     : Option I64 :=
     match exports {

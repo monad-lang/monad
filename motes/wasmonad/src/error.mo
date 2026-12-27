@@ -9,7 +9,6 @@ use std::list {}
 def wv_trail_text (trail : List I64) : String :=
     wv_trail_text_go trail 0i64 ""
 
-#[terminating]
 def wv_trail_text_go (trail : List I64) (n : I64) (acc : String) : String :=
     if Bool.not (I64.lt n 10i64) then acc
     else

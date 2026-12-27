@@ -11,14 +11,15 @@ use lib::validate {wv_validate_module}
 use lib::host {WvHostConfig, wv_host_default}
 use lib::store {WvInstance, wv_instantiate}
 use lib::exec {WvRunResult, WvRunError, wv_run_export}
-use lib::types {WvVal}
+use lib::types {WvVal, WvModule}
 
 def wv_op (code : I64) : List U8 := wv_bytes1 code
 
 def wv_boot (bytes : List U8) : Option WvInstance :=
     match wv_decode_module bytes {
         Result.err _ => Option.none,
-        Result.ok m =>
+        Result.ok m0 =>
+            let m : WvModule := m0 in
             match wv_validate_module m {
                 Result.err _ => Option.none,
                 Result.ok _ =>

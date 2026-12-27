@@ -30,9 +30,8 @@ def wbs_decode (bytes : List U8) : Option WvModule :=
         Result.ok m => Option.some m,
     }
 
-/// Validate a module. Validate-then-use needs `m` twice and `WvModule` is
-/// not `Copy` -- the same shape the runner's `wv_run_bytes` carries under
-/// the mote's affine warn window.
+/// Validate a module, handing it back for the instantiate stage. `WvModule`
+/// is `Copy` (immutable decoded data), so validate-then-use is licensed.
 def wbs_validate (m : WvModule) : Option WvModule :=
     match wv_validate_module m {
         Result.err _ => Option.none,

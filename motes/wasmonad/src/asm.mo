@@ -8,7 +8,10 @@ use std::list {}
 pub def wv_magic : List U8 :=
     let m : List U8 := [0u8, 97u8, 115u8, 109u8, 1u8, 0u8, 0u8, 0u8] in m
 
-#[terminating]
+/// The descent is `n >> 7`, a computed I64 that no syntactic subterm states,
+/// so this is `#[partial]` rather than a false measure (the termination
+/// plan's I64-counter family).
+#[partial]
 def wv_asm_uleb_go (n : I64) (acc : List U8) : List U8 :=
     let low : I64 := I64.and n 127i64 in
     let rest : I64 := I64.shr n 7i64 in
@@ -21,7 +24,9 @@ def wv_asm_uleb_go (n : I64) (acc : List U8) : List U8 :=
 /// Unsigned LEB128 encoding of a non-negative value.
 pub def wv_asm_uleb (n : I64) : List U8 := wv_asm_uleb_go n List.empty
 
-#[terminating]
+/// Same computed descent as `wv_asm_uleb_go`: `#[partial]`, not a false
+/// measure.
+#[partial]
 def wv_asm_sleb_go (n : I64) (acc : List U8) : List U8 :=
     let byte : I64 := I64.and n 127i64 in
     let rest : I64 := I64.shr n 7i64 in
@@ -42,27 +47,49 @@ pub def wv_asm_sleb (n : I64) : List U8 := wv_asm_sleb_go n List.empty
 pub def wv_cat (a : List U8) (b : List U8) : List U8 := List.append a b
 
 /// Byte-list concatenation of already-encoded items.
-#[terminating]
 pub def wv_concat (items : List (List U8)) : List U8 :=
     match items {
         List.empty => List.empty,
         List.cons x rest => List.append x (wv_concat rest),
     }
 
-/// A length-prefixed vector of already-encoded items.
+/// The walk behind `wv_prefixed`: counts and copies in one pass.
+def wv_prefixed_go (rest : List U8) (n : I64) (acc : List U8) : List U8 :=
+    match rest {
+        List.empty => List.append (wv_asm_uleb n) (List.reverse acc),
+        List.cons x more => wv_prefixed_go more (I64.add n 1i64) (List.cons x acc),
+    }
+
+/// `xs` with its byte length as an unsigned LEB128 prefix. One walk counts
+/// and copies so `xs` is consumed once — a two-pass `length` then `append`
+/// would use it twice (the affine rule).
+def wv_prefixed (xs : List U8) : List U8 := wv_prefixed_go xs 0i64 List.empty
+
+/// The walk behind `wv_vec`: counts items and concatenates in one pass.
+def wv_vec_go (items : List (List U8)) : Pair I64 (List U8) :=
+    match items {
+        List.empty => Pair.pair 0i64 List.empty,
+        List.cons x rest =>
+            match wv_vec_go rest {
+                Pair.pair n body => Pair.pair (I64.add n 1i64) (List.append x body),
+            },
+    }
+
+/// A length-prefixed vector of already-encoded items. The prefix is the ITEM
+/// count, not the byte length; one walk produces both so `items` is consumed
+/// once (the affine rule).
 pub def wv_vec (items : List (List U8)) : List U8 :=
-    List.append (wv_asm_uleb (List.length items)) (wv_concat items)
+    match wv_vec_go items {
+        Pair.pair n body => List.append (wv_asm_uleb n) body,
+    }
 
 /// A section: id byte, byte length, body.
 pub def wv_section (id : I64) (body : List U8) : List U8 :=
-    List.append
-        (List.cons (U32.to_u8 (I64.to_u32 id)) (wv_asm_uleb (List.length body)))
-        body
+    List.cons (U32.to_u8 (I64.to_u32 id)) (wv_prefixed body)
 
 /// A length-prefixed name.
 pub def wv_name (s : String) : List U8 :=
-    let bs : List U8 := String.to_list s in
-    List.append (wv_asm_uleb (List.length bs)) bs
+    wv_prefixed (String.to_list s)
 
 pub def wv_bytes1 (b : I64) : List U8 :=
     let x : List U8 := [U32.to_u8 (I64.to_u32 b)] in x
@@ -100,23 +127,29 @@ pub def wv_le64 (v : I64) : List U8 :=
 /// `locals` is a list of (count, valtype-bytes) pairs.
 pub def wv_body (locals : List (Pair I64 (List U8))) (code : List U8) : List U8 :=
     let local_bytes : List U8 :=
-        List.append (wv_asm_uleb (List.length locals)) (wv_local_entries locals) in
+        match wv_local_entries locals {
+            Pair.pair n entries => List.append (wv_asm_uleb n) entries,
+        } in
     let full : List U8 :=
         List.append local_bytes (List.append code (wv_op 0x0Bi64)) in
-    List.append (wv_asm_uleb (List.length full)) full
+    wv_prefixed full
 
-#[terminating]
-def wv_local_entries (locals : List (Pair I64 (List U8))) : List U8 :=
+/// The locals declaration entries with their count: one walk produces both
+/// so `locals` is consumed once (the affine rule).
+def wv_local_entries (locals : List (Pair I64 (List U8))) : Pair I64 (List U8) :=
     match locals {
-        List.empty => List.empty,
+        List.empty => Pair.pair 0i64 List.empty,
         List.cons p rest =>
             match p {
                 Pair.pair count ty =>
-                    List.append (List.append (wv_asm_uleb count) ty) (wv_local_entries rest),
+                    match wv_local_entries rest {
+                        Pair.pair n entries =>
+                            Pair.pair (I64.add n 1i64)
+                                (List.append (List.append (wv_asm_uleb count) ty) entries),
+                    },
             },
     }
 
 /// A module from its sections.
-#[terminating]
 pub def wv_module (sections : List (List U8)) : List U8 :=
     List.append wv_magic (wv_concat sections)

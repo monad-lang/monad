@@ -20,7 +20,6 @@ pub type WvHostConfig {
 /// The default-deny config.
 pub def wv_host_default : WvHostConfig := WvHostConfig.wv_host_deny
 
-#[terminating]
 def wv_in_list (name : String) (names : List String) : Bool :=
     match names {
         List.empty => false,
@@ -37,17 +36,30 @@ def wv_web_names : List String := [
     "write_stdout", "write_stderr", "read_stdin", "now_ms",
 ]
 
+/// Consume-and-return variant of the query below: the caller threads the
+/// config through so its binder is used once (the affine rule).
+/// `WvHostConfig` carries lists, so it is not `Copy`.
+pub def wv_host_known_own (cfg : WvHostConfig) (module_name : String) (field_name : String)
+    : Pair Bool WvHostConfig :=
+    match cfg {
+        WvHostConfig.wv_host_deny => Pair.pair false WvHostConfig.wv_host_deny,
+        WvHostConfig.wv_host_wasi argv stdin seed =>
+            Pair.pair
+                (Bool.and (String.beq module_name "wasi_snapshot_preview1")
+                    (wv_in_list field_name wv_wasi_names))
+                (WvHostConfig.wv_host_wasi argv stdin seed),
+        WvHostConfig.wv_host_web argv stdin seed =>
+            Pair.pair
+                (Bool.and (String.beq module_name "monad") (wv_in_list field_name wv_web_names))
+                (WvHostConfig.wv_host_web argv stdin seed),
+    }
+
 /// Does `cfg` offer `module_name`.`field_name`? Default-deny: anything not
 /// listed above, or any module other than the profile's, is refused.
 pub def wv_host_known (cfg : WvHostConfig) (module_name : String) (field_name : String)
     : Bool :=
-    match cfg {
-        WvHostConfig.wv_host_deny => false,
-        WvHostConfig.wv_host_wasi _ _ _ =>
-            Bool.and (String.beq module_name "wasi_snapshot_preview1")
-                (wv_in_list field_name wv_wasi_names),
-        WvHostConfig.wv_host_web _ _ _ =>
-            Bool.and (String.beq module_name "monad") (wv_in_list field_name wv_web_names),
+    match wv_host_known_own cfg module_name field_name {
+        Pair.pair known _rest => known,
     }
 
 /// The host's observable state, threaded through execution. Output is

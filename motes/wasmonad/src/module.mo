@@ -52,7 +52,10 @@ pub def wv_decode_string (b : WvBytes) : Result WvDecodeError (Pair WvBytes Stri
     }
 
 /// Decode `n` elements with `step`, preserving order.
-#[terminating]
+///
+/// `#[partial]`: `n` decrements and the cursor advances, but the cursor is
+/// rebuilt by `step`, so no call passes a syntactic subterm. Bounded by `n`.
+#[partial]
 def wv_vec_go
     {A : Type}
     (b : WvBytes) (n : I64)
@@ -88,7 +91,11 @@ pub def wv_decode_vec
 
 /// A run-length-encoded local declaration vector, expanded to one entry per
 /// local (with a cap, so a hostile count cannot request a huge list).
-#[terminating]
+///
+/// `#[partial]`: counters decrement and the cursor advances through rebuilt
+/// cursors (`wv_u32`, `wv_decode_valtype`), so no subterm states the descent.
+/// Bounded by `n` and `budget`.
+#[partial]
 def wv_expand_locals
     (b : WvBytes) (n : I64) (budget : I64) (acc : List WvValType)
     : Result WvDecodeError (Pair WvBytes (List WvValType)) :=
@@ -119,7 +126,10 @@ def wv_expand_locals
                 },
         }
 
-#[terminating]
+/// `#[partial]`: a pure I64 counter loop (`n` decrements by subtraction);
+/// no syntactic subterm states the descent, and std has no `List.replicate`
+/// to replace it with.
+#[partial]
 def wv_prepend_n (n : I64) (t : WvValType) (acc : List WvValType) : List WvValType :=
     if I64.beq n 0i64 then acc else wv_prepend_n (I64.sub n 1i64) t (List.cons t acc)
 
@@ -414,7 +424,10 @@ def wv_decode_func_indices
             },
     }
 
-#[terminating]
+/// `#[partial]`: an index vector loop — `n` decrements, the cursor advances
+/// through `wv_u32`'s rebuilt cursor, so no subterm states the descent.
+/// Bounded by `n` (capped at `wv_max_vec` by the caller).
+#[partial]
 def wv_decode_indices
     (b : WvBytes) (n : I64) (acc : List I64)
     : Result WvDecodeError (Pair WvBytes (List I64)) :=
@@ -830,7 +843,12 @@ def wv_decode_section
     else Result.err (wv_decode_error 0i64 "unknown section id")
 
 /// Decode every section after the header.
-#[terminating]
+///
+/// `#[partial]`: the section loop advances through cursors rebuilt by the
+/// section decoders, so no call passes a syntactic subterm. The descent is
+/// real — every iteration consumes a whole section, so the input shrinks —
+/// but the cursor abstraction hides it.
+#[partial]
 def wv_decode_sections
     (b : WvBytes) (last_rank : I64) (m : WvModule)
     : Result WvDecodeError WvModule :=
@@ -907,7 +925,6 @@ pub def wv_decode_module (bytes : List U8) : Result WvDecodeError WvModule :=
             },
     }
 
-#[terminating]
 def wv_header_ok (header : List U8) : Bool :=
     match header {
         List.cons b0 r0 =>

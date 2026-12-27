@@ -35,33 +35,30 @@ pub def wv_take (b : WvBytes) : Result WvDecodeError (Pair WvBytes U8) :=
             },
     }
 
-/// Read exactly `n` bytes, in order. The cursor is threaded; a short read is
-/// an error positioned where the input ended.
-#[terminating]
+/// Read exactly `n` bytes, in order. A short read is an error positioned
+/// where the input ended. The recursion threads the byte list itself rather
+/// than the rebuilt cursor, so the structural rule sees the descent: `more`
+/// is a strict subterm of `rest`.
 def wv_take_n_go
-    (b : WvBytes) (n : I64) (acc : List U8)
+    (rest : List U8) (pos : I64) (n : I64) (acc : List U8)
     : Result WvDecodeError (Pair WvBytes (List U8)) :=
     if I64.beq n 0i64 then
         let out : List U8 := List.reverse acc in
+        let b : WvBytes := { rest := rest, pos := pos } in
         Result.ok (Pair.pair b out)
     else
-        match wv_take b {
-            Result.err e => Result.err e,
-            Result.ok pr =>
-                match pr {
-                    Pair.pair next raw =>
-                        let byte : U8 := raw in
-                        wv_take_n_go next (I64.sub n 1i64) (List.cons byte acc),
-                },
+        match rest {
+            List.empty => Result.err (wv_decode_error pos "unexpected end of input"),
+            List.cons byte more =>
+                wv_take_n_go more (I64.add pos 1i64) (I64.sub n 1i64) (List.cons byte acc),
         }
 
 pub def wv_take_n (b : WvBytes) (n : I64) : Result WvDecodeError (Pair WvBytes (List U8)) :=
     match b {
         { rest, pos } =>
-            let cur : WvBytes := { rest := rest, pos := pos } in
             if I64.lt n 0i64
             then Result.err (wv_decode_error pos "negative byte count")
-            else wv_take_n_go cur n List.empty,
+            else wv_take_n_go rest pos n List.empty,
     }
 
 /// `wv_take_n` that also hands back a cursor over just the taken bytes, so a

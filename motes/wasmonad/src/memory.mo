@@ -71,6 +71,22 @@ pub def wv_mem_in_bounds (m : WvMem) (addr : I64) (len : I64) : Bool :=
     else if I64.gt len bytes then false
     else Bool.not (I64.gt addr (I64.sub bytes len))
 
+/// Consume-and-return variant of `wv_mem_in_bounds`: the caller threads the
+/// handle through the check so its binder is used once (the affine rule).
+/// `WvMem` holds the linear buffer, so it is not `Copy`. The check reads
+/// only `page_count`.
+pub def wv_mem_in_bounds_own (m : WvMem) (addr : I64) (len : I64) : Pair Bool WvMem :=
+    match m {
+        { buf, page_count, max_pages } =>
+            let bytes : I64 := I64.mul page_count wv_mem_page_bytes in
+            let inb : Bool :=
+                if Bool.or (I64.lt addr 0i64) (I64.lt len 0i64) then false
+                else if I64.gt len bytes then false
+                else Bool.not (I64.gt addr (I64.sub bytes len)) in
+            let m2 : WvMem := { buf := buf, page_count := page_count, max_pages := max_pages } in
+            Pair.pair inb m2,
+    }
+
 // ── Byte access (the handle is threaded through every access) ───────
 
 pub def wv_mem_load_byte (m : WvMem) (addr : I64) : Pair U8 WvMem :=
@@ -105,7 +121,11 @@ pub def wv_mem_load (m : WvMem) (addr : I64) (len : I64) : Pair I64 WvMem :=
             },
     }
 
-#[terminating]
+/// `#[partial]`: the loop threads the opaque `Buf` handle returned by the
+/// consume-and-return natives and counts with a computed I64 — no syntactic
+/// subterm states the descent, so this is the exemption rather than a false
+/// measure. The loop is bounded: it stops at `i == len` (len is 1, 2, 4, 8).
+#[partial]
 def wv_fold_load
     (buf : Buf U8) (addr : I64) (i : I64) (len : I64) (acc : I64)
     : Pair I64 (Buf U8) :=
@@ -126,7 +146,9 @@ pub def wv_mem_store (m : WvMem) (addr : I64) (len : I64) (v : I64) : WvMem :=
             m2,
     }
 
-#[terminating]
+/// `#[partial]`: same shape as `wv_fold_load` — opaque handle, I64 counter,
+/// bounded by `len`.
+#[partial]
 def wv_fold_store
     (buf : Buf U8) (addr : I64) (i : I64) (len : I64) (v : I64)
     : Buf U8 :=
@@ -141,19 +163,21 @@ def wv_fold_store
 pub def wv_mem_init (m : WvMem) (dst : I64) (bytes : List U8) : WvMem :=
     match m {
         { buf, page_count, max_pages } =>
-            let buf2 : Buf U8 := wv_init_go buf dst 0i64 bytes in
+            let buf2 : Buf U8 := wv_init_go bytes buf dst 0i64 in
             let m2 : WvMem :=
                 { buf := buf2, page_count := page_count, max_pages := max_pages } in
             m2,
     }
 
-#[terminating]
-def wv_init_go (buf : Buf U8) (dst : I64) (i : I64) (bytes : List U8) : Buf U8 :=
+/// The recursion threads the byte list in FIRST position so the structural
+/// rule sees the descent (`rest` is a strict subterm of `bytes`) and no
+/// attribute is needed; the buffer handle rides along in a later position.
+def wv_init_go (bytes : List U8) (buf : Buf U8) (dst : I64) (i : I64) : Buf U8 :=
     match bytes {
         List.empty => buf,
         List.cons b rest =>
-            wv_init_go (wv_buf_set_u8 buf (I64.add dst i) b) dst
-                (I64.add i 1i64) rest,
+            wv_init_go rest (wv_buf_set_u8 buf (I64.add dst i) b) dst
+                (I64.add i 1i64),
     }
 
 /// `memmove`: overlap-safe in both directions. The caller has already
@@ -170,7 +194,9 @@ pub def wv_mem_copy (m : WvMem) (dst : I64) (src : I64) (len : I64) : WvMem :=
             m2,
     }
 
-#[terminating]
+/// `#[partial]`: forward memmove over the opaque handle with an I64 counter;
+/// bounded by `len`, but no subterm states the descent.
+#[partial]
 def wv_copy_forward (buf : Buf U8) (src : I64) (dst : I64) (len : I64) (i : I64)
     : Buf U8 :=
     if I64.beq i len then buf
@@ -181,7 +207,9 @@ def wv_copy_forward (buf : Buf U8) (src : I64) (dst : I64) (len : I64) (i : I64)
                     (I64.add i 1i64),
         }
 
-#[terminating]
+/// `#[partial]`: backward memmove; the counter decrements but is a computed
+/// I64 over an opaque handle, so no subterm states the descent.
+#[partial]
 def wv_copy_backward (buf : Buf U8) (src : I64) (dst : I64) (i : I64) : Buf U8 :=
     if I64.lt i 0i64 then buf
     else
@@ -201,7 +229,9 @@ pub def wv_mem_fill (m : WvMem) (dst : I64) (value : I64) (len : I64) : WvMem :=
             m2,
     }
 
-#[terminating]
+/// `#[partial]`: fill loop over the opaque handle with an I64 counter,
+/// bounded by `len`; no subterm states the descent.
+#[partial]
 def wv_fill_go (buf : Buf U8) (dst : I64) (b : U8) (len : I64) (i : I64)
     : Buf U8 :=
     if I64.beq i len then buf

@@ -6,7 +6,7 @@
 use std::list {}
 
 use lib::memory {
-    WvMem, wv_mem_new, WvMem.page_count, WvMem.bytes, wv_mem_in_bounds,
+    WvMem, wv_mem_new, WvMem.page_count, WvMem.bytes, wv_mem_in_bounds, wv_mem_in_bounds_own,
     wv_mem_load_byte, wv_mem_store_byte, wv_mem_load, wv_mem_store, wv_mem_init,
     wv_mem_copy, wv_mem_fill, wv_mem_grow,
 }
@@ -18,8 +18,8 @@ def wv_byte_is (m : WvMem) (addr : I64) (v : I64) : Pair Bool WvMem :=
 
 #[test]
 def test_new_size : Bool :=
-    let m : WvMem := wv_mem_new 1i64 Option.none in
-    I64.beq (WvMem.page_count m) 1i64 && I64.beq (WvMem.bytes m) 65536i64
+    I64.beq (WvMem.page_count (wv_mem_new 1i64 Option.none)) 1i64
+        && I64.beq (WvMem.bytes (wv_mem_new 1i64 Option.none)) 65536i64
 
 #[test]
 def test_byte_roundtrip : Bool :=
@@ -57,12 +57,11 @@ def test_store_across_a_page_boundary : Bool :=
 
 #[test]
 def test_bounds : Bool :=
-    let m : WvMem := wv_mem_new 1i64 Option.none in
-    wv_mem_in_bounds m 65535i64 1i64
-        && Bool.not (wv_mem_in_bounds m 65536i64 1i64)
-        && Bool.not (wv_mem_in_bounds m 65535i64 2i64)
-        && Bool.not (wv_mem_in_bounds m (0i64 - 1i64) 1i64)
-        && wv_mem_in_bounds m 0i64 65536i64
+    wv_mem_in_bounds (wv_mem_new 1i64 Option.none) 65535i64 1i64
+        && Bool.not (wv_mem_in_bounds (wv_mem_new 1i64 Option.none) 65536i64 1i64)
+        && Bool.not (wv_mem_in_bounds (wv_mem_new 1i64 Option.none) 65535i64 2i64)
+        && Bool.not (wv_mem_in_bounds (wv_mem_new 1i64 Option.none) (0i64 - 1i64) 1i64)
+        && wv_mem_in_bounds (wv_mem_new 1i64 Option.none) 0i64 65536i64
 
 #[test]
 def test_grow_within_limits : Bool :=
@@ -151,9 +150,11 @@ def test_grow_preserves_bytes : Bool :=
         Pair.pair m2 old =>
             match wv_byte_is m2 7i64 0x5Ai64 {
                 Pair.pair ok m3 =>
-                    Bool.and (I64.beq old 1i64)
-                        (Bool.and ok
-                            (Bool.and (I64.beq (WvMem.page_count m3) 2i64)
-                                (wv_mem_in_bounds m3 65536i64 65536i64))),
+                    match wv_mem_in_bounds_own m3 65536i64 65536i64 {
+                        Pair.pair inb m4 =>
+                            Bool.and (I64.beq old 1i64)
+                                (Bool.and ok
+                                    (Bool.and (I64.beq (WvMem.page_count m4) 2i64) inb)),
+                    },
             },
     }

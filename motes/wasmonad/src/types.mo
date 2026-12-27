@@ -55,9 +55,17 @@ pub struct WvFuncType {
     results : List WvValType,
 }
 
+// A signature is immutable and every operation returns a fresh value, so
+// duplicating one is a pointer copy with no observable alias -- the same
+// argument init/src/bigint.mo makes for BigNat. The validator reads a block's
+// signature several times (pop the params, enter the frame, check the
+// results), which is exactly the shape this instance licenses.
+pub instance Copy WvFuncType {
+    def copy (ft : WvFuncType) : Pair WvFuncType WvFuncType := Pair.pair ft ft
+}
+
 /// Structural equality of two type lists (the validator's and
 /// `call_indirect`'s notion of a signature).
-#[terminating]
 pub def wv_valtype_list_eq (a : List WvValType) (b : List WvValType) : Bool :=
     match a {
         List.empty =>
@@ -174,6 +182,14 @@ pub struct WvModule {
     data_count : Option I64,
 }
 
+// A decoded module is immutable data (section lists and descriptors -- no
+// linear handles), so sharing one is a pointer copy with no observable
+// alias -- the BigNat argument. The runner validates a module and then
+// instantiates the same value, which is what this licenses.
+pub instance Copy WvModule {
+    def copy (m : WvModule) : Pair WvModule WvModule := Pair.pair m m
+}
+
 /// A block type: empty, a single value type, or a type index (multivalue;
 /// LLVM emits these for functions returning several values).
 pub type WvBlockType {
@@ -242,6 +258,14 @@ pub type WvVal {
     wv_val_f64 (bits : I64),
     wv_val_funcref (idx : I64),
     wv_val_externref (idx : I64),
+}
+
+// A lane is immutable and every operation returns a fresh value, so
+// duplicating one is a pointer copy with no observable alias -- the same
+// argument init/src/bigint.mo makes for BigNat. Lookups that hand a lane
+// back alongside the list it came from rely on this.
+pub instance Copy WvVal {
+    def copy (v : WvVal) : Pair WvVal WvVal := Pair.pair v v
 }
 
 pub def WvVal.type_of (v : WvVal) : WvValType :=

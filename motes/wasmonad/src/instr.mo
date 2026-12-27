@@ -176,7 +176,13 @@ pub def wv_read_f64_bits (b : WvBytes) : Result WvDecodeError (Pair WvBytes I64)
     }
 
 /// One instruction at `at`, with the cursor after its immediates.
-#[terminating]
+///
+/// `#[partial]`: the decode cycle (`wv_decode_seq` -> this -> `wv_decode_block`
+/// -> `wv_decode_seq`) threads a rebuilt cursor, so no call passes a syntactic
+/// subterm of a parameter. The descent is real — every cycle step consumes at
+/// least one byte and `wv_decode_seq` caps nesting at `wv_max_nesting` — but
+/// no subterm states it, so this is the exemption rather than a false measure.
+#[partial]
 pub def wv_decode_op
     (b : WvBytes) (op : I64) (at : I64) (depth : I64)
     : Result WvDecodeError (Pair WvBytes WvNode) :=
@@ -227,7 +233,6 @@ pub def wv_decode_op
 
 /// The index-immediate operations, selected by a small tag. This keeps one
 /// match shape rather than a dozen near-identical blocks.
-#[terminating]
 def wv_decode_idx_op
     (b : WvBytes) (at : I64) (which : I64)
     : Result WvDecodeError (Pair WvBytes WvNode) :=
@@ -287,7 +292,9 @@ def wv_decode_br_table (b : WvBytes) (at : I64) : Result WvDecodeError (Pair WvB
             },
     }
 
-#[terminating]
+/// `#[partial]`: the loop decrements `n` and advances the cursor, but the
+/// cursor is rebuilt by `wv_u32`, so no call passes a syntactic subterm.
+#[partial]
 def wv_decode_labels
     (b : WvBytes) (n : I64) (acc : List I64)
     : Result WvDecodeError (Pair WvBytes (List I64)) :=
@@ -346,7 +353,9 @@ def wv_decode_select_typed
             },
     }
 
-#[terminating]
+/// `#[partial]`: same shape as `wv_decode_labels` — `n` decrements and the
+/// cursor advances, but through a rebuilt cursor no subterm states it.
+#[partial]
 def wv_decode_valtypes
     (b : WvBytes) (n : I64) (acc : List WvValType)
     : Result WvDecodeError (Pair WvBytes (List WvValType)) :=
@@ -522,7 +531,9 @@ def wv_decode_fc_zero
             Result.ok (Pair.pair next (wv_node at (WvInstr.wv_instr_prefix_fc sub 0i64 0i64))),
     }
 
-#[terminating]
+/// `#[partial]`: the reserved-zero walk decrements `n` over a rebuilt cursor;
+/// the descent is real (bounded by `n`) but not a syntactic subterm.
+#[partial]
 def wv_decode_fc_zero_go
     (b : WvBytes) (n : I64)
     : Result WvDecodeError WvBytes :=
@@ -545,7 +556,11 @@ def wv_decode_fc_zero_go
 
 /// Decode a `block`/`loop`/`if`: its block type, then its body (and, for an
 /// `if`, the else body when the decoder stopped at `else`).
-#[terminating]
+///
+/// `#[partial]`: a member of the decode cycle (see `wv_decode_op`); the
+/// cursor it hands to `wv_decode_seq` is rebuilt, so no subterm states the
+/// descent.
+#[partial]
 def wv_decode_block
     (b : WvBytes) (at : I64) (depth : I64) (kind : I64)
     : Result WvDecodeError (Pair WvBytes WvNode) :=
@@ -579,7 +594,8 @@ def wv_decode_block
             },
     }
 
-#[terminating]
+/// `#[partial]`: the else-tail half of the decode cycle (see `wv_decode_op`).
+#[partial]
 def wv_decode_if_tail
     (b : WvBytes) (at : I64) (depth : I64) (bt : WvBlockType)
     (then_nodes : List WvNode) (stop0 : I64)
@@ -603,7 +619,12 @@ def wv_decode_if_tail
 
 /// Decode a sequence until its terminating `end` (stop 0) or `else` (stop 1),
 /// which is consumed.
-#[terminating]
+///
+/// `#[partial]`: the decode cycle's driver (see `wv_decode_op`). Each
+/// iteration consumes at least one byte and nesting is capped, but the
+/// cursor it recurs on is rebuilt by `wv_decode_op`, so no subterm states
+/// the descent.
+#[partial]
 pub def wv_decode_seq
     (b : WvBytes) (depth : I64) (acc : List WvNode)
     : Result WvDecodeError WvSeq :=

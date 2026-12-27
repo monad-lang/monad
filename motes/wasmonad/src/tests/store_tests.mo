@@ -14,7 +14,7 @@ use lib::validate {wv_validate_module}
 use lib::host {WvHostConfig, wv_host_default}
 use lib::store {WvInstance, wv_instantiate}
 use lib::memory {WvMem, wv_mem_load_byte}
-use lib::types {WvVal}
+use lib::types {WvVal, WvModule}
 
 def wv_op (code : I64) : List U8 := wv_bytes1 code
 
@@ -24,33 +24,72 @@ def wv_offset_zero : List U8 :=
 def wv_mem_section (pages : I64) : List U8 :=
     wv_section 5i64 (wv_vec [wv_cat (wv_bytes1 0i64) (wv_asm_uleb pages)])
 
+/// The length of a byte list, handing the list back for further use.
+def wv_len_keep (xs : List U8) (acc : I64) : Pair I64 (List U8) :=
+    match xs {
+        List.empty => Pair.pair acc List.empty,
+        List.cons x rest =>
+            match wv_len_keep rest (I64.add acc 1i64) {
+                Pair.pair n rest2 => Pair.pair n (List.cons x rest2),
+            },
+    }
+
 def wv_data_section (offset : I64) (bytes : List U8) : List U8 :=
     let expr : List U8 :=
         wv_cat (wv_op 0x41i64) (wv_cat (wv_asm_sleb offset) (wv_op 0x0Bi64)) in
-    let seg : List U8 :=
-        wv_cat (wv_bytes1 0i64)
-            (wv_cat expr (wv_cat (wv_asm_uleb (List.length bytes)) bytes)) in
-    wv_section 11i64 (wv_vec [seg])
+    match wv_len_keep bytes 0i64 {
+        Pair.pair n bytes2 =>
+            let seg : List U8 :=
+                wv_cat (wv_bytes1 0i64)
+                    (wv_cat expr (wv_cat (wv_asm_uleb n) bytes2)) in
+            wv_section 11i64 (wv_vec [seg]),
+    }
+
+/// Validate and instantiate a decoded module; `none` if either stage fails.
+def wv_boot_module (cfg : WvHostConfig) (m : WvModule) : Option WvInstance :=
+    match wv_validate_module m {
+        Result.err _ => Option.none,
+        Result.ok _ =>
+            match wv_instantiate cfg m {
+                Result.err _ => Option.none,
+                Result.ok inst => Option.some inst,
+            },
+    }
 
 /// Decode, validate and instantiate; `none` if any stage fails.
 def wv_boot (cfg : WvHostConfig) (bytes : List U8) : Option WvInstance :=
     match wv_decode_module bytes {
         Result.err _ => Option.none,
-        Result.ok m =>
-            match wv_validate_module m {
-                Result.err _ => Option.none,
-                Result.ok _ =>
-                    match wv_instantiate cfg m {
-                        Result.err _ => Option.none,
-                        Result.ok inst => Option.some inst,
-                    },
-            },
+        Result.ok m0 =>
+            let m : WvModule := m0 in
+            wv_boot_module cfg m,
     }
 
 def wv_boot_fails (cfg : WvHostConfig) (bytes : List U8) : Bool :=
     match wv_boot cfg bytes {
         Option.none => true,
         Option.some _ => false,
+    }
+
+/// Read a memory byte, handing the instance back so the caller can read more.
+def wv_mem_byte_own (inst : WvInstance) (addr : I64) : Pair I64 WvInstance :=
+    match inst {
+        { ctx, table, mem, globals, global_types, exports, start, host } =>
+            match mem {
+                Option.none =>
+                    Pair.pair (0i64 - 1i64)
+                        { ctx := ctx, table := table, mem := Option.none, globals := globals,
+                            global_types := global_types, exports := exports, start := start,
+                            host := host },
+                Option.some m =>
+                    match wv_mem_load_byte m addr {
+                        Pair.pair b m2 =>
+                            Pair.pair (U8.to_i64 b)
+                                { ctx := ctx, table := table, mem := Option.some m2, globals := globals,
+                                    global_types := global_types, exports := exports, start := start,
+                                    host := host },
+                    },
+            },
     }
 
 def wv_mem_byte (inst : WvInstance) (addr : I64) : I64 :=
@@ -71,8 +110,13 @@ def test_memory_and_data_segment : Bool :=
         wv_module [wv_mem_section 1i64, wv_data_section 0i64 [104u8, 105u8]] in
     match wv_boot wv_host_default bytes {
         Option.none => false,
-        Option.some inst => I64.beq (wv_mem_byte inst 0i64) 104i64
-            && I64.beq (wv_mem_byte inst 1i64) 105i64,
+        Option.some inst =>
+            match wv_mem_byte_own inst 0i64 {
+                Pair.pair b1 inst2 =>
+                    match wv_mem_byte_own inst2 1i64 {
+                        Pair.pair b2 _ => I64.beq b1 104i64 && I64.beq b2 105i64,
+                    },
+            },
     }
 
 #[test]
@@ -90,11 +134,19 @@ def test_import_is_denied_by_default_and_allowed_by_the_wasi_config : Bool :=
     let import_sec : List U8 := wv_section 2i64 (wv_vec [import_entry]) in
     let bytes : List U8 := wv_module [type_sec, import_sec] in
     let wasi : WvHostConfig := WvHostConfig.wv_host_wasi List.empty List.empty 1i64 in
-    wv_boot_fails wv_host_default bytes
-        && match wv_boot wasi bytes {
-            Option.none => false,
-            Option.some _ => true,
-        }
+    match wv_decode_module bytes {
+        Result.err _ => false,
+        Result.ok m0 =>
+            let m : WvModule := m0 in
+            match wv_boot_module wv_host_default m {
+                Option.some _ => false,
+                Option.none =>
+                    match wv_boot_module wasi m {
+                        Option.some _ => true,
+                        Option.none => false,
+                    },
+            },
+    }
 
 #[test]
 def test_unknown_import_is_a_link_error : Bool :=

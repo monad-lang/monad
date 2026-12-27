@@ -84,7 +84,8 @@ def wv_node_block_len (n : WvNode) : I64 :=
 def test_simple_module_decodes : Bool :=
     match wv_decode_module wv_simple_module {
         Result.err _ => false,
-        Result.ok m =>
+        Result.ok m0 =>
+            let m : WvModule := m0 in
             I64.beq (List.length (wv_first_body m)) 1i64
                 && match wv_first_body m {
                     List.cons n _ => wv_node_is_i32_const n 42i64,
@@ -131,13 +132,17 @@ def test_block_decodes_into_one_node_with_a_nested_body : Bool :=
     let code_sec : List U8 := wv_section 10i64 (wv_vec [body]) in
     match wv_decode_module (wv_module [type_sec, func_sec, code_sec]) {
         Result.err _ => false,
-        Result.ok m =>
+        Result.ok m0 =>
+            let m : WvModule := m0 in
             let nodes : List WvNode := wv_first_body m in
-            I64.beq (List.length nodes) 1i64
-                && match nodes {
-                    List.cons n _ => wv_node_is_block n && I64.beq (wv_node_block_len n) 1i64,
-                    List.empty => false,
-                },
+            match nodes {
+                List.cons n rest =>
+                    match rest {
+                        List.empty => wv_node_is_block n && I64.beq (wv_node_block_len n) 1i64,
+                        List.cons _ _ => false,
+                    },
+                List.empty => false,
+            },
     }
 
 #[test]
@@ -148,7 +153,8 @@ def test_locals_are_expanded : Bool :=
     let code_sec : List U8 := wv_section 10i64 (wv_vec [body]) in
     match wv_decode_module (wv_module [type_sec, func_sec, code_sec]) {
         Result.err _ => false,
-        Result.ok m =>
+        Result.ok m0 =>
+            let m : WvModule := m0 in
             I64.beq (List.length (wv_first_locals m)) 2i64
                 && match wv_first_locals m {
                     List.cons t _ => WvValType.beq t WvValType.wv_vt_i64,
