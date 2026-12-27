@@ -17,6 +17,7 @@ use docgen::extract {DocExtract.extract_mote}
 use docgen::model {DocMote, DocMote.public_only}
 use docgen::render {DocRender.css_page, DocRender.hub_page, DocRender.mote_site}
 use lib::landing {Landing.page}
+use lib::llms {Llms.write}
 
 /// `<head>` additions for a book page, in order: the favicon, then the book
 /// stylesheet. Both are root-relative; acorn prefixes the page's depth.
@@ -93,8 +94,24 @@ def all_mote_pages (cfg : SiteConfig) (motes : List DocMote) : List Built :=
         List.cons m rest => List.append (DocRender.mote_site cfg docs_base m) (all_mote_pages cfg rest),
     }
 
-/// Render monad-lang.org.
+/// Render monad-lang.org, including `/llms.txt`.
 pub def Website.build (cfg : SiteConfig) : IO (Result String I64) := do {
     let extras <- Website.pages cfg;
-    Site.build_with cfg (Shared.of (Website.shell cfg)) extras
+    let built <- Site.build_with cfg (Shared.of (Website.shell cfg)) extras;
+    match built {
+        Result.err e => return (Result.err e),
+        Result.ok n => with_llms cfg n,
+    }
+}
+
+/// `/llms.txt` after the pages: it is a text file rather than a page (see
+/// `lib::llms`), so it is written here rather than as a `Built`, and only
+/// once `Site.build_with` has made the output directory. Its count joins the
+/// page count, so the one line the binary prints still says how much landed.
+def with_llms (cfg : SiteConfig) (pages : I64) : IO (Result String I64) := do {
+    let wrote <- Llms.write cfg docs_base documented_motes;
+    match wrote {
+        Result.err e => return (Result.err e),
+        Result.ok n => return (Result.ok (I64.add pages n)),
+    }
 }

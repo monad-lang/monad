@@ -8,6 +8,8 @@ the generic static book/site generator), and published to
 
 - The landing page is `docs/site/monad_website/src/landing.mo`, rendered to
   `monad-lang.org/`.
+- `/llms.txt` is `docs/site/monad_website/src/llms.mo`, written to
+  `monad-lang.org/llms.txt` by the same build (see below).
 - The book's sources are `docs/src/` (`SUMMARY.md` and 23 chapters), rendered
   to `monad-lang.org/docs/` at the same URLs mdBook used, plus `index.html`,
   `print.html` and `404.html`.
@@ -39,6 +41,24 @@ moon static [DIR] [--port N] [--host H]    # DIR defaults to ., port 8000,
 `acorn build` on its own is the generic builder: it renders the book in
 acorn's own plain chrome and writes no landing page, which is what makes
 acorn reusable by another site.
+
+## `/llms.txt`
+
+`monad-lang.org/llms.txt` is the site in one plain-text file, for a reader
+that is a model ([llmstxt.org](https://llmstxt.org)): a name, a one-line
+summary, notes, then `## Section` lists of links.
+
+It is generated, not kept by hand (`docs/site/monad_website/src/llms.mo`).
+The chapter list is read from `docs/src/SUMMARY.md` at build time, so it
+cannot disagree with the book about which chapters exist or what they are
+called, and the API links come from the same `documented_motes` list the
+site publishes a reference for. `Llms.render` is pure, so
+`src/tests/llms_tests.mo` asserts the text without a checkout.
+
+It is a text file rather than a page: no document, no chrome, no links to
+gate, so it never becomes an acorn `Built`. `Website.build` writes it with
+`IO.write_file` once the page build has created the output directory, and
+adds it to the file count the binary reports.
 
 ## Keeping the examples correct
 

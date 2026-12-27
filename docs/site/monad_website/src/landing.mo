@@ -15,9 +15,11 @@ use oak::elements {
 use fmt::highlight {Span, Highlight.css_class, Highlight.spans}
 use http::uri {Uri.percent_encode}
 use acorn::config {SiteConfig}
+use lib::site {site_description}
 
-def description : String :=
-    "A purely functional, dependently typed systems programming language with LLVM native compilation."
+/// The one-sentence description, shared with `/llms.txt` (see `lib::site`):
+/// a search engine and a model should be told the same thing.
+def description : String := site_description
 
 def source_url : String := "https://tangled.org/monad-lang.org/monad"
 
