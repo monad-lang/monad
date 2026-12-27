@@ -4,15 +4,16 @@
 /// on raw text. The byte-oriented `Input` class in `parsec` does not fit
 /// token streams — tokens are the unit of consumption, not bytes.
 ///
-/// The combinators here mirror the shape of `parsec::combinators` but at
-/// the token level: `tok_tag_kind` matches a lexical category, `tok_tag_text`
-/// matches verbatim text, `tok_satisfy` takes a predicate.
+/// ## Affine discipline
 ///
-/// All combinators return `TokParseResult O` — either a remaining
-/// `TokenStream` and an output, or a `TokParseError` with the offset and
-/// a message.
+/// The self-hosted affine checker cannot always resolve the concrete type
+/// of a pattern-bound variable through generic types. Match scrutinees
+/// carry explicit type annotations (`match (expr : Option Token)`) so the
+/// checker sees concrete types, and each pattern-bound variable is used at
+/// most once — fields needed more than once are extracted via annotated
+/// `let` bindings (their types are `Copy`).
 
-use lib::token {Token, TokKind, TokenStream, Lex.kind_tag}
+use lib::token {Token, TokKind, TokenStream, Gap, Lex.kind_tag}
 
 /// The result of a token-level parse.
 pub type TokParseResult O {
@@ -37,27 +38,30 @@ pub def tok_err (ts : TokenStream) (msg : String) : TokParseResult A :=
 
 /// Match a token of a specific kind. Returns the token's text.
 pub def tok_tag_kind (ts : TokenStream) (kind : TokKind) : TokParseResult String :=
-    match TokenStream.head ts {
+    match (TokenStream.head ts : Option Token) {
         Option.some t =>
-            if I64.beq (Lex.kind_tag t.kind) (Lex.kind_tag kind)
-            then TokParseResult.tok_success (TokenStream.advance ts) t.text
-            else tok_err ts ("expected " ++ kind_name kind ++ ", got " ++ kind_name t.kind),
+            let tkind : TokKind := t.kind in
+            let ttext : String := t.text in
+            if I64.beq (Lex.kind_tag tkind) (Lex.kind_tag kind)
+            then TokParseResult.tok_success (TokenStream.advance ts) ttext
+            else tok_err ts ("expected " ++ kind_name kind ++ ", got " ++ kind_name tkind),
         Option.none => tok_err ts "unexpected end of input",
     }
 
 /// Match a token with specific verbatim text. Returns the token.
 pub def tok_tag_text (ts : TokenStream) (text : String) : TokParseResult Token :=
-    match TokenStream.head ts {
+    match (TokenStream.head ts : Option Token) {
         Option.some t =>
-            if String.beq t.text text
+            let ttext : String := t.text in
+            if String.beq ttext text
             then TokParseResult.tok_success (TokenStream.advance ts) t
-            else tok_err ts ("expected '" ++ text ++ "', got '" ++ t.text ++ "'"),
+            else tok_err ts ("expected '" ++ text ++ "', got '" ++ ttext ++ "'"),
         Option.none => tok_err ts ("expected '" ++ text ++ "', got end of input"),
     }
 
 /// Match a token satisfying a predicate. Returns the token.
 pub def tok_satisfy (ts : TokenStream) (pred : Token -> Bool) (msg : String) : TokParseResult Token :=
-    match TokenStream.head ts {
+    match (TokenStream.head ts : Option Token) {
         Option.some t =>
             if pred t
             then TokParseResult.tok_success (TokenStream.advance ts) t
@@ -85,9 +89,11 @@ pub def tok_string (ts : TokenStream) : TokParseResult String :=
 
 /// Check for end of stream.
 pub def tok_eof (ts : TokenStream) : TokParseResult Unit :=
-    match TokenStream.head ts {
+    match (TokenStream.head ts : Option Token) {
         Option.none => TokParseResult.tok_success ts Unit.unit,
-        Option.some t => tok_err ts ("expected end of input, got '" ++ t.text ++ "'"),
+        Option.some t =>
+            let ttext : String := t.text in
+            tok_err ts ("expected end of input, got '" ++ ttext ++ "'"),
     }
 
 /// Map a function over a parse result's output.
@@ -120,9 +126,6 @@ pub def tok_opt (p : TokenStream -> TokParseResult A) (ts : TokenStream) : TokPa
     }
 
 /// Zero or more repetitions of a parser.
-///
-/// Termination: each iteration must consume at least one token (guaranteed
-/// by the combinators above — they all advance the stream on success).
 #[partial]
 pub def tok_many (p : TokenStream -> TokParseResult A) (ts : TokenStream) (acc : List A) : TokParseResult (List A) :=
     match p ts {

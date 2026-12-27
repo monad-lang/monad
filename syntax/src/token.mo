@@ -181,7 +181,7 @@ pub def TokenStream.head (ts : TokenStream) : Option Token :=
 /// Advance the cursor by one token.
 pub def TokenStream.advance (ts : TokenStream) : TokenStream :=
     let next_pos : I64 := I64.add ts.pos 1 in
-    let next_offset : I64 := match List.get next_pos ts.tokens {
+    let next_offset : I64 := match (List.get next_pos ts.tokens : Option Token) {
         Option.some t =>
             let tlen : I64 := String.length t.text in
             let tgap : I64 := t.gap.spaces in

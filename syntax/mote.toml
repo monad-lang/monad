@@ -22,10 +22,13 @@ workspace = true
 [dependencies.parsec]
 workspace = true
 
-# Affine-by-default migration exception. The token combinators and lexer
-# scan loops thread values through match patterns in ways the self-hosted
-# affine checker flags. Delete this table when the mote reaches zero
-# violations. See plans/type-system/quantitative-types.md.
+# Affine migration exception. The self-hosted affine checker cannot resolve
+# the concrete type of pattern-bound variables through generic types
+# (Option, Result), so it flags multi-use of tokens and scan results even
+# though Token/Scan/LexError all carry Copy instances. This is the same
+# limitation that keeps lang (2368), codegen (345), and cli (85) in warn
+# mode. Delete this table when the checker resolves types through patterns.
+# See plans/type-system/quantitative-types.md.
 [affine]
 mode = "warn"
 

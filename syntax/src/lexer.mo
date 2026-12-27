@@ -178,7 +178,7 @@ def char_len (s : String) (pos : I64) : Result LexError I64 :=
 def char_escape_len (s : String) (pos : I64) : Result LexError I64 :=
     if at_end s then err_len pos "unterminated char literal"
     else if head_is s 117u8 then
-        match find_byte (tail s) 125u8 0 {
+        match (find_byte (tail s) 125u8 0 : Option I64) {
             Option.none => err_len pos "unterminated unicode escape",
             Option.some at =>
                 let close : String := String.drop at (tail s) in
@@ -339,23 +339,27 @@ def lex_loop
             else lex_loop (tail rest) (I64.add offset 1)
                 newlines (I64.add spaces 1) (I64.add indent 1) acc
         else
-            match scan_token rest {
+            match (scan_token rest : Result LexError Scan) {
                 Result.err e =>
+                    let eoff : I64 := e.offset in
+                    let emsg : String := e.message in
                     let abs : LexError := {
-                        offset := I64.add offset e.offset,
-                        message := e.message,
+                        offset := I64.add offset eoff,
+                        message := emsg,
                     } in
                     Result.err abs,
                 Result.ok scan =>
-                    let raw : String := String.slice rest 0 scan.len in
+                    let skind : TokKind := scan.kind in
+                    let slen : I64 := scan.len in
+                    let raw : String := String.slice rest 0 slen in
                     let text : String :=
-                        if I64.beq (Lex.kind_tag scan.kind) (Lex.kind_tag TokKind.comment) &&
+                        if I64.beq (Lex.kind_tag skind) (Lex.kind_tag TokKind.comment) &&
                             has_prefix "//" raw
                         then String.slice raw 0 (trim_ws_end raw (String.length raw))
                         else raw in
                     let gap : Gap := { newlines := newlines, spaces := spaces, indent := indent } in
-                    let token : Token := { kind := scan.kind, text := text, gap := gap } in
-                    lex_loop (String.drop scan.len rest) (I64.add offset scan.len)
+                    let token : Token := { kind := skind, text := text, gap := gap } in
+                    lex_loop (String.drop slen rest) (I64.add offset slen)
                         0 0 0 (List.cons token acc),
             }
 
