@@ -235,7 +235,8 @@ def cb_realm_bind (obj_id : I64) (ids : CbProtoIds) (g : I64) (s2 : CbStore) : C
     let s21 : CbStore := cb_env_bind s20 g "Math" (cb_object ids.math 0i64) in
     let s22 : CbStore := cb_env_bind s21 g "parseInt" (cb_builtin "parseInt" "parseInt") in
     let s23 : CbStore := cb_env_bind s22 g "isNaN" (cb_builtin "isNaN" "isNaN") in
-    let s24 : CbStore := cb_proto_methods s23 obj_id ids in
+    let s23b : CbStore := cb_env_bind s23 g "parseFloat" (cb_builtin "parseFloat" "parseFloat") in
+    let s24 : CbStore := cb_proto_methods s23b obj_id ids in
     let realm : CbRealm :=
         { store := s24, global := g, obj_proto := obj_id, arr_proto := ids.arr,
             fn_proto := ids.fnp, str_proto := ids.str, num_proto := ids.num,
@@ -310,7 +311,16 @@ def cb_proto_methods (s : CbStore) (obj_id : I64) (ids : CbProtoIds) : CbStore :
     let s20 : CbStore := cb_heap_put s19 ids.str "endsWith"
         (cb_builtin "endsWith" "string.endsWith") in
     let s21 : CbStore := cb_heap_put s20 ids.str "trim" (cb_builtin "trim" "string.trim") in
-    cb_error_names s21 ids
+    let s22 : CbStore := cb_heap_put s21 ids.str "charCodeAt"
+        (cb_builtin "charCodeAt" "string.charCodeAt") in
+    let s23 : CbStore := cb_heap_put s22 ids.str "split" (cb_builtin "split" "string.split") in
+    let s24 : CbStore := cb_heap_put s23 ids.str "substring"
+        (cb_builtin "substring" "string.substring") in
+    let s25 : CbStore := cb_heap_put s24 ids.arr "concat" (cb_builtin "concat" "array.concat") in
+    let s26 : CbStore := cb_heap_put s25 ids.arr "lastIndexOf"
+        (cb_builtin "lastIndexOf" "array.lastIndexOf") in
+    let s27 : CbStore := cb_heap_put s26 ids.arr "reverse" (cb_builtin "reverse" "array.reverse") in
+    cb_error_names s27 ids
 
 /// Each error prototype's `name`, and `message` on the base one. `instanceof`
 /// reads the prototype chain, and a `catch` that prints `e.name` reads this.

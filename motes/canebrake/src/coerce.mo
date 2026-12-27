@@ -19,7 +19,7 @@
 /// That split is what lets the whole matrix that is testable without a store be
 /// tested with plain `Bool` tests -- including every §4.2 vector.
 use init::math {F64.abs, F64.is_infinite, F64.is_nan, F64.is_zero}
-use lib::string {CbStr, CbStr.length, CbStr.unit_at, cb_text_of_units}
+use lib::string {CbStr, CbStr.length, CbStr.unit_at, cb_text_of_units, cb_units_of_text}
 use lib::value {CbVal}
 
 // ─── ToBoolean ───
@@ -214,7 +214,7 @@ def cb_decimal_step (u : I64) (rest : List I64) (digits : List I64) (frac : I64)
         // `.`: accepted only if no exponent has started yet.
         cb_frac_start rest digits frac exp
     else if Bool.or (I64.beq u 101i64) (I64.beq u 69i64) then
-        cb_decimal_finish digits frac (cb_parse_exp rest)
+        cb_decimal_exp_checked digits frac rest
     else F64.nan
 
 /// A `.` has been seen: the fraction starts, so the counter restarts at 0 (the
@@ -241,7 +241,7 @@ def cb_frac_go (units : List I64) (digits : List I64) (frac : I64) (exp : Option
         List.cons u rest =>
             if cb_is_digit_u u then cb_frac_go rest (List.cons (I64.sub u 48i64) digits) (frac + 1i64) exp
             else if Bool.or (I64.beq u 101i64) (I64.beq u 69i64) then
-                cb_decimal_finish digits frac (cb_parse_exp rest)
+                cb_decimal_exp_checked digits frac rest
             else F64.nan,
     }
 
@@ -254,10 +254,20 @@ def cb_parse_exp (units : List I64) : Option I64 :=
     }
 
 def cb_exp_sign (u : I64) (rest : List I64) : Option I64 :=
-    if I64.beq u 43i64 then cb_exp_digits rest 0i64 1i64
-    else if I64.beq u 45i64 then cb_exp_digits rest 0i64 -1i64
+    if I64.beq u 43i64 then cb_exp_digits_first rest 1i64
+    else if I64.beq u 45i64 then cb_exp_digits_first rest -1i64
     else if cb_is_digit_u u then cb_exp_digits rest (I64.sub u 48i64) 1i64
     else Option.none
+
+/// After a sign, at least one digit is REQUIRED: `Number("1e+")` is `NaN`.
+/// (This was a bug -- the sign branch folded an empty run as exponent 0.)
+def cb_exp_digits_first (units : List I64) (sign : I64) : Option I64 :=
+    match units {
+        List.empty => Option.none,
+        List.cons u rest =>
+            if cb_is_digit_u u then cb_exp_digits rest (I64.sub u 48i64) sign
+            else Option.none,
+    }
 
 #[terminating]
 def cb_exp_digits (units : List I64) (acc : I64) (sign : I64) : Option I64 :=
@@ -307,6 +317,17 @@ def cb_decimal_nonempty (first : I64) (rest : List I64) (frac : I64) (exp : Opti
 /// `bits_of_string` answers the BIT PATTERN (`I64`), not a float
 /// (`init/src/number.mo`: there is no decimal-string-to-`F64` bridge), so the
 /// result goes back through `of_bits`, which is its exact inverse.
+/// The `e` branch for `ToNumber`: the exponent is PART of the string, so a
+/// malformed one poisons the whole conversion -- `Number("1e")` is `NaN`,
+/// not `1`. (This was a bug: the failed parse answered `none`, which the
+/// finish read as "no exponent seen".) `parseFloat` does NOT use this def:
+/// its exponent backtracks instead (see `cb_pf_exp`).
+def cb_decimal_exp_checked (digits : List I64) (frac : I64) (rest : List I64) : F64 :=
+    match cb_parse_exp rest {
+        Option.some e => cb_decimal_finish digits frac (Option.some e),
+        Option.none => F64.nan,
+    }
+
 def cb_finish_text (digits : List I64) (frac : I64) (exp : Option I64) : F64 :=
     let text : String := String.concat_list (cb_digit_chars digits List.empty) in
     let e : I64 := cb_exp_or_zero exp in
@@ -364,6 +385,130 @@ def cb_is_js_space (u : I64) : Bool :=
 
 def cb_is_digit_u (u : I64) : Bool :=
     Bool.and (I64.lt 47i64 u) (I64.lt u 58i64)
+
+// ─── parseFloat: the longest-valid-prefix grammar ───
+
+/// `parseFloat`'s grammar over text: trim the START, an optional sign, then
+/// the LONGEST prefix that is a StrDecimalLiteral -- digits with an optional
+/// fraction and exponent, or `Infinity`. Unlike `ToNumber`
+/// (`cb_string_to_number`), a trailing character does not poison the answer:
+/// `parseFloat("12px")` is `12`. An `e` not followed by digits is simply not
+/// part of the prefix (`"1e"` is `1`) -- the backtrack `ToNumber` must not do.
+pub def cb_parse_float_text (text : String) : F64 :=
+    cb_pf_units (cb_trim_left (cb_units_of_text text))
+
+#[terminating]
+def cb_pf_units (units : List I64) : F64 :=
+    match units {
+        List.empty => F64.nan,
+        List.cons u rest => cb_pf_first u rest,
+    }
+
+def cb_pf_first (u : I64) (rest : List I64) : F64 :=
+    if I64.beq u 43i64 then cb_pf_body rest
+    else if I64.beq u 45i64 then F64.neg (cb_pf_body rest)
+    else cb_pf_body (List.cons u rest)
+
+/// The signless body: `Infinity` as a prefix, else the decimal scan. The
+/// negation happens in `cb_pf_first`, so `-0` and `-Infinity` survive.
+def cb_pf_body (units : List I64) : F64 :=
+    match units {
+        List.empty => F64.nan,
+        List.cons u rest =>
+            if I64.beq u 73i64 then cb_pf_infinity rest
+            else cb_pf_int_digits (List.cons u rest) List.empty,
+    }
+
+/// `nfinity` after the `I`, as a PREFIX: `parseFloat("Infinityx")` is
+/// `Infinity` -- the longest valid prefix wins and the tail is ignored.
+def cb_pf_infinity (rest : List I64) : F64 :=
+    if cb_pf_starts_with rest [110i64, 102i64, 105i64, 110i64, 105i64, 116i64, 121i64]
+    then F64.infinity
+    else F64.nan
+
+/// Does `units` BEGIN with `prefix`?
+#[terminating]
+def cb_pf_starts_with (units : List I64) (prefix : List I64) : Bool :=
+    match prefix {
+        List.empty => true,
+        List.cons p prest =>
+            match units {
+                List.empty => false,
+                List.cons u urest =>
+                    if I64.beq u p then cb_pf_starts_with urest prest else false,
+            },
+    }
+
+/// The integer-digit run. `digits` collects digit VALUES consed (reversed),
+/// which is the order `cb_decimal_finish` expects.
+#[terminating]
+def cb_pf_int_digits (units : List I64) (digits : List I64) : F64 :=
+    match units {
+        List.empty => cb_decimal_finish digits 0i64 Option.none,
+        List.cons u rest =>
+            if cb_is_digit_u u then cb_pf_int_digits rest (List.cons (I64.sub u 48i64) digits)
+            else cb_pf_after_int u rest digits,
+    }
+
+/// The first non-digit after the integer run: a `.` starts the fraction, an
+/// `e` the exponent, anything else ends the prefix.
+def cb_pf_after_int (u : I64) (rest : List I64) (digits : List I64) : F64 :=
+    if I64.beq u 46i64 then cb_pf_frac_digits rest digits 0i64
+    else if Bool.or (I64.beq u 101i64) (I64.beq u 69i64) then cb_pf_exp rest digits 0i64
+    else cb_decimal_finish digits 0i64 Option.none
+
+#[terminating]
+def cb_pf_frac_digits (units : List I64) (digits : List I64) (frac : I64) : F64 :=
+    match units {
+        List.empty => cb_decimal_finish digits frac Option.none,
+        List.cons u rest =>
+            if cb_is_digit_u u then
+                cb_pf_frac_digits rest (List.cons (I64.sub u 48i64) digits) (frac + 1i64)
+            else cb_pf_after_frac u rest digits frac,
+    }
+
+def cb_pf_after_frac (u : I64) (rest : List I64) (digits : List I64) (frac : I64) : F64 :=
+    if Bool.or (I64.beq u 101i64) (I64.beq u 69i64) then cb_pf_exp rest digits frac
+    else cb_decimal_finish digits frac Option.none
+
+/// The exponent, WITH the backtrack: an `e` not followed by digits is not
+/// part of the prefix, so `parseFloat("1e")` is `1` -- the digits collected
+/// so far finish WITHOUT the exponent.
+def cb_pf_exp (units : List I64) (digits : List I64) (frac : I64) : F64 :=
+    match units {
+        List.empty => cb_decimal_finish digits frac Option.none,
+        List.cons u rest => cb_pf_exp_sign u rest digits frac,
+    }
+
+def cb_pf_exp_sign (u : I64) (rest : List I64) (digits : List I64) (frac : I64) : F64 :=
+    if I64.beq u 43i64 then cb_pf_exp_finish (cb_pf_exp_run rest 0i64 1i64 false) digits frac
+    else if I64.beq u 45i64 then cb_pf_exp_finish (cb_pf_exp_run rest 0i64 -1i64 false) digits frac
+    else if cb_is_digit_u u then
+        cb_pf_exp_finish (cb_pf_exp_run rest (I64.sub u 48i64) 1i64 true) digits frac
+    else cb_decimal_finish digits frac Option.none
+
+def cb_pf_exp_finish (exp : Option I64) (digits : List I64) (frac : I64) : F64 :=
+    match exp {
+        Option.some e => cb_decimal_finish digits frac (Option.some e),
+        Option.none => cb_decimal_finish digits frac Option.none,
+    }
+
+/// The exponent's digit run for `parseFloat`: the LONGEST run, so a trailing
+/// character ends the prefix rather than poisoning it (`"1.5e3x"` is `1500`).
+/// Answers `none` when no digit follows the optional sign -- the backtrack.
+#[terminating]
+def cb_pf_exp_run (units : List I64) (acc : I64) (sign : I64) (seen : Bool) : Option I64 :=
+    match units {
+        List.empty => cb_pf_exp_answer acc sign seen,
+        List.cons u rest =>
+            if cb_is_digit_u u then
+                cb_pf_exp_run rest
+                    (cb_exp_bound (I64.add (I64.mul acc 10i64) (I64.sub u 48i64))) sign true
+            else cb_pf_exp_answer acc sign seen,
+    }
+
+def cb_pf_exp_answer (acc : I64) (sign : I64) (seen : Bool) : Option I64 :=
+    if seen then Option.some (I64.mul acc sign) else Option.none
 
 /// Is `u` a digit in `radix`?
 def cb_digit_value (u : I64) (radix : I64) : Bool :=

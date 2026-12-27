@@ -1159,6 +1159,56 @@ def proto_array_includes : Bool :=
             (Bool.and (String.beq (val "[NaN].includes(NaN) ? 1 : 2") "1")
                 (String.beq (val "[NaN].indexOf(NaN)") "-1")))
 
+#[test]
+def proto_parse_float : Bool :=
+    Bool.and (String.beq (val "parseFloat(\"3.14\")") "3.14")
+        (Bool.and (String.beq (val "parseFloat(\"42px\")") "42")
+            (Bool.and (String.beq (val "parseFloat(\"abc\")") "NaN")
+                (String.beq (val "parseFloat(\"1e\")") "1")))
+
+#[test]
+def proto_parse_float_prefix_forms : Bool :=
+    Bool.and (String.beq (val "parseFloat(\".5\")") "0.5")
+        (Bool.and (String.beq (val "parseFloat(\"5.\")") "5")
+            (Bool.and (String.beq (val "parseFloat(\"Infinity\")") "Infinity")
+                (String.beq (val "parseFloat(\"0x10\")") "0")))
+
+#[test]
+def proto_char_code_at : Bool :=
+    Bool.and (String.beq (val "\"abc\".charCodeAt(0)") "97")
+        (Bool.and (String.beq (val "\"abc\".charCodeAt(9)") "NaN")
+            (String.beq (val "\"abc\".charCodeAt()") "97"))
+
+#[test]
+def proto_string_split : Bool :=
+    Bool.and (String.beq (val "\"a,b,c\".split(\",\").join(\"-\")") "a-b-c")
+        (Bool.and (String.beq (val "\"abc\".split(\"\").join(\"-\")") "a-b-c")
+            (Bool.and (String.beq (val "\"\".split(\"\").length") "0")
+                (String.beq (val "\"a,b,c\".split(\",\", 2).join(\"-\")") "a-b")))
+
+#[test]
+def proto_string_substring : Bool :=
+    Bool.and (String.beq (val "\"abcdef\".substring(1, 3)") "bc")
+        (Bool.and (String.beq (val "\"abcdef\".substring(3, 1)") "bc")
+            (Bool.and (String.beq (val "\"abcdef\".substring(-2)") "abcdef")
+                (String.beq (val "\"abcdef\".substring(2)") "cdef")))
+
+#[test]
+def proto_array_concat : Bool :=
+    Bool.and (String.beq (val "[1, 2].concat([3], 4).join(\"-\")") "1-2-3-4")
+        (String.beq (val "[1].concat().join(\"-\")") "1")
+
+#[test]
+def proto_array_last_index_of : Bool :=
+    Bool.and (String.beq (val "[1, 2, 1].lastIndexOf(1)") "2")
+        (Bool.and (String.beq (val "[1, 2, 3].lastIndexOf(9)") "-1")
+            (String.beq (val "[NaN].lastIndexOf(NaN)") "-1"))
+
+#[test]
+def proto_array_reverse : Bool :=
+    Bool.and (String.beq (val "var a = [1, 2, 3]; a.reverse(); a.join(\"-\")") "3-2-1")
+        (String.beq (val "[1, 2].reverse().join(\"-\")") "2-1")
+
 // ─── errors ───
 
 #[test]

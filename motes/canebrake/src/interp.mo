@@ -80,7 +80,7 @@ use lib::heap {
 use lib::coerce {
     cb_truthy, cb_to_number_prim, cb_to_string_prim, cb_number_to_text,
     cb_loose_equals_prim, cb_string_to_number, cb_primitive_or_none, cb_int_in_radix,
-    cb_radix_value, cb_trim_units,
+    cb_radix_value, cb_trim_units, cb_parse_float_text,
 }
 use lib::realm {
     CbRealm, cb_realm_new, CbRealm.store, CbRealm.global, CbRealm.obj_proto,
@@ -2924,6 +2924,9 @@ pub def cb_call_native (r : CbRun) (key : String) (this_ : CbVal) (args : List C
     else if String.beq key "string.startsWith" then cb_native_string_starts_with r this_ args
     else if String.beq key "string.endsWith" then cb_native_string_ends_with r this_ args
     else if String.beq key "string.trim" then cb_native_string_trim r this_
+    else if String.beq key "string.charCodeAt" then cb_native_char_code_at r this_ args
+    else if String.beq key "string.split" then cb_native_string_split r this_ args
+    else if String.beq key "string.substring" then cb_native_string_substring r this_ args
     else if String.beq key "array.toString" then cb_native_array_to_string r this_
     else if String.beq key "array.push" then cb_native_array_push r this_ args
     else if String.beq key "array.pop" then cb_native_array_pop r this_
@@ -2931,6 +2934,9 @@ pub def cb_call_native (r : CbRun) (key : String) (this_ : CbVal) (args : List C
     else if String.beq key "array.indexOf" then cb_native_array_index_of r this_ args
     else if String.beq key "array.slice" then cb_native_array_slice r this_ args
     else if String.beq key "array.includes" then cb_native_array_includes r this_ args
+    else if String.beq key "array.concat" then cb_native_array_concat r this_ args
+    else if String.beq key "array.lastIndexOf" then cb_native_array_last_index_of r this_ args
+    else if String.beq key "array.reverse" then cb_native_array_reverse r this_
     else if String.beq key "math.floor" then cb_native_math1 r args (cb_f64_floor unit)
     else if String.beq key "math.ceil" then cb_native_math1 r args (cb_f64_ceil unit)
     else if String.beq key "math.round" then cb_native_math1 r args (cb_f64_round unit)
@@ -2949,6 +2955,7 @@ pub def cb_call_native (r : CbRun) (key : String) (this_ : CbVal) (args : List C
     else if String.beq key "Object" then cb_native_object_ctor r args
     else if String.beq key "Array" then cb_native_array_ctor r args
     else if String.beq key "parseInt" then cb_native_parse_int r args
+    else if String.beq key "parseFloat" then cb_native_parse_float r args
     else if String.beq key "isNaN" then cb_native_is_nan r args
     else if String.beq key "number.toFixed" then cb_native_to_fixed r this_ args
     else if String.beq key "number.toString" then cb_native_number_to_string r this_ args
@@ -3181,6 +3188,22 @@ def cb_unit_list_go (s : CbStr) (i : I64) (u : Option I64) : List I64 :=
     match u {
         Option.some x => List.cons x List.empty,
         Option.none => List.empty,
+    }
+
+/// `String.prototype.charCodeAt(i)`: the code UNIT at `i` as a number, and
+/// `NaN` out of range -- where `charAt` answers `""`. A missing or `NaN`
+/// index is `0` (`ToIntegerOrInfinity`), so `"abc".charCodeAt()` is `97`.
+def cb_native_char_code_at (r : CbRun) (this_ : CbVal) (args : List CbVal) : CbValue :=
+    let n : I64 := cb_to_i64 (cb_to_number r (cb_arg args 0i64)) in
+    match this_ {
+        CbVal.cb_str s => cb_char_code_at_s r s n,
+        _ => CbValue.cb_value (cb_number F64.nan) r,
+    }
+
+def cb_char_code_at_s (r : CbRun) (s : CbStr) (n : I64) : CbValue :=
+    match CbStr.unit_at s n {
+        Option.some u => CbValue.cb_value (cb_number_of_i64 u) r,
+        Option.none => CbValue.cb_value (cb_number F64.nan) r,
     }
 
 /// `String.prototype.slice(start, end)` over code units, with the negative-index rule
@@ -5050,6 +5073,185 @@ def cb_native_string_trim (r : CbRun) (this_ : CbVal) : CbValue :=
         _ => CbValue.cb_value this_ r,
     }
 
+/// The units `[from, to)` of `s` -- shared by `split` and `substring`, and
+/// index-based so no list is ever named twice on one path.
+#[terminating]
+def cb_units_range (s : CbStr) (from : I64) (to : I64) (acc : List I64) : List I64 :=
+    if Bool.not (I64.lt from to) then List.reverse acc
+    else
+        match CbStr.unit_at s from {
+            Option.some u => cb_units_range s (from + 1i64) to (List.cons u acc),
+            Option.none => List.reverse acc,
+        }
+
+/// `String.prototype.substring(from, to)`: like `slice` but negatives clamp
+/// to `0` (not from the end) and the bounds SWAP when `from > to`.
+def cb_native_string_substring (r : CbRun) (this_ : CbVal) (args : List CbVal) : CbValue :=
+    cb_string_substring_pair r (cb_args_of args) this_
+
+def cb_string_substring_pair (r : CbRun) (pair : Pair CbVal CbVal) (this_ : CbVal) : CbValue :=
+    match pair {
+        Pair.pair a b => cb_string_substring_at r this_ a b,
+    }
+
+def cb_string_substring_at (r : CbRun) (this_ : CbVal) (a : CbVal) (b : CbVal) : CbValue :=
+    match this_ {
+        CbVal.cb_str s => cb_string_substring_s r s a b,
+        _ => CbValue.cb_value (cb_string cb_str_empty) r,
+    }
+
+def cb_string_substring_s (r : CbRun) (s : CbStr) (a : CbVal) (b : CbVal) : CbValue :=
+    let n : I64 := CbStr.length s in
+    let x : I64 := cb_substring_index (cb_to_number r a) n in
+    let y : I64 := cb_substring_end b r n in
+    cb_substring_emit r s x y
+
+/// The END bound: `undefined` (missing or explicit) means `len` -- the same
+/// default `slice`'s end keeps. Only the START defaults to `0`; routing the
+/// end through `cb_substring_index` directly made `"abcdef".substring(2)`
+/// answer `"ab"` (end `NaN` -> 0, then the swap) instead of `"cdef"`.
+def cb_substring_end (v : CbVal) (r : CbRun) (n : I64) : I64 :=
+    match v {
+        CbVal.cb_undefined => n,
+        _ => cb_substring_index (cb_to_number r v) n,
+    }
+
+/// One `substring` bound: `NaN` is `0`, an infinity clamps to the nearer end,
+/// anything else truncates and clamps into `[0, n]`.
+def cb_substring_index (v : F64) (n : I64) : I64 :=
+    if F64.is_nan v then 0i64
+    else if Bool.not (F64.is_finite v) then cb_substring_inf v n
+    else cb_substring_clamp (F64.to_i64 (F64.trunc v)) n
+
+def cb_substring_inf (v : F64) (n : I64) : I64 :=
+    // `F64.lt` is not visible in this module; `signum` is, and an infinity's
+    // sign is exactly the end it clamps to.
+    if I64.beq (F64.to_i64 (F64.signum v)) -1i64 then 0i64 else n
+
+def cb_substring_clamp (i : I64) (n : I64) : I64 :=
+    if I64.lt i 0i64 then 0i64
+    else if I64.lt n i then n
+    else i
+
+def cb_substring_emit (r : CbRun) (s : CbStr) (x : I64) (y : I64) : CbValue :=
+    if I64.lt y x then cb_substring_range r s y x
+    else cb_substring_range r s x y
+
+def cb_substring_range (r : CbRun) (s : CbStr) (from : I64) (to : I64) : CbValue :=
+    CbValue.cb_value (cb_string (cb_str_new (cb_units_range s from to List.empty))) r
+
+/// `String.prototype.split(separator, limit)`: string separator only (a regex
+/// separator waits for the regex value surface). An `undefined` separator
+/// answers the whole string as one piece; an empty one splits into single
+/// units. The scan is INDEX-based, so no unit list is named twice.
+def cb_native_string_split (r : CbRun) (this_ : CbVal) (args : List CbVal) : CbValue :=
+    cb_string_split_pair r (cb_args_of args) this_
+
+def cb_string_split_pair (r : CbRun) (pair : Pair CbVal CbVal) (this_ : CbVal) : CbValue :=
+    match pair {
+        Pair.pair sep limitv => cb_string_split_at r this_ sep limitv,
+    }
+
+def cb_string_split_at (r : CbRun) (this_ : CbVal) (sep : CbVal) (limitv : CbVal) : CbValue :=
+    match this_ {
+        CbVal.cb_str s => cb_string_split_s r s sep limitv,
+        _ => cb_split_make r List.empty,
+    }
+
+def cb_string_split_s (r : CbRun) (s : CbStr) (sep : CbVal) (limitv : CbVal) : CbValue :=
+    match sep {
+        CbVal.cb_undefined => cb_split_make r (List.cons s List.empty),
+        _ => cb_string_split_needle r s sep limitv,
+    }
+
+def cb_string_split_needle (r : CbRun) (s : CbStr) (sep : CbVal) (limitv : CbVal) : CbValue :=
+    let needle : List I64 := cb_units_of_text (cb_to_string r sep) in
+    let cap : I64 := cb_split_limit limitv r in
+    cb_split_make r (cb_split_dispatch s needle cap)
+
+/// The piece cap: `-1` unbounded (a missing limit, or a negative one --
+/// `ToUint32` wraps it to a huge count), `0` no pieces, else the maximum.
+def cb_split_limit (limitv : CbVal) (r : CbRun) : I64 :=
+    match limitv {
+        CbVal.cb_undefined => -1i64,
+        _ => cb_to_i64 (cb_to_number r limitv),
+    }
+
+def cb_split_capped (count : I64) (cap : I64) : Bool :=
+    if I64.lt cap 0i64 then false
+    else Bool.not (I64.lt count cap)
+
+/// Empty needle splits into single units; a non-empty one scans by index.
+def cb_split_dispatch (s : CbStr) (needle : List I64) (cap : I64) : List CbStr :=
+    match needle {
+        List.empty => cb_split_units s 0i64 List.empty 0i64 cap,
+        List.cons n nrest =>
+            cb_split_scan s (List.cons n nrest) (I64.add 1i64 (List.length nrest))
+                0i64 0i64 List.empty 0i64 cap,
+    }
+
+/// The empty-separator scan: one piece per code unit, so `"".split("")` is
+/// `[]` -- no units, no pieces.
+#[terminating]
+def cb_split_units (s : CbStr) (i : I64) (pieces : List CbStr) (count : I64) (cap : I64)
+    : List CbStr :=
+    if cb_split_capped count cap then List.reverse pieces
+    else if Bool.not (I64.lt i (CbStr.length s)) then List.reverse pieces
+    else
+        match CbStr.unit_at s i {
+            Option.some u => cb_split_units s (i + 1i64)
+                (List.cons (cb_str_new (List.cons u List.empty)) pieces) (count + 1i64) cap,
+            Option.none => List.reverse pieces,
+        }
+
+/// The separator scan: `i` is the cursor, `start` the current piece's first
+/// unit, `pieces` the finished pieces (reversed), `count` how many.
+#[terminating]
+def cb_split_scan (s : CbStr) (needle : List I64) (nlen : I64) (i : I64) (start : I64)
+    (pieces : List CbStr) (count : I64) (cap : I64) : List CbStr :=
+    if cb_split_capped count cap then List.reverse pieces
+    else if Bool.not (I64.lt i (CbStr.length s)) then
+        List.reverse (List.cons (cb_str_new (cb_units_range s start (CbStr.length s) List.empty))
+            pieces)
+    else
+        // `List` is not `Copy`, and in an if-chain each condition is on the
+        // path of every branch after it -- so the match test and the
+        // pass-on would name `needle` twice on one path. The clone gives
+        // each its own owner of the same immutable list.
+        match Clone.clone needle {
+            Pair.pair n_test n_pass =>
+                if cb_units_match_at s n_test i 0i64 then
+                    cb_split_scan s n_pass nlen (i + nlen) (i + nlen)
+                        (List.cons (cb_str_new (cb_units_range s start i List.empty)) pieces)
+                        (count + 1i64) cap
+                else
+                    cb_split_scan s n_pass nlen (i + 1i64) start pieces count cap,
+        }
+
+/// Does `needle` match `s` at unit offset `i`? `j` walks the needle.
+#[terminating]
+def cb_units_match_at (s : CbStr) (needle : List I64) (i : I64) (j : I64) : Bool :=
+    match needle {
+        List.empty => true,
+        List.cons n nrest =>
+            match CbStr.unit_at s (i + j) {
+                Option.some u =>
+                    if I64.beq u n then cb_units_match_at s nrest i (j + 1i64) else false,
+                Option.none => false,
+            },
+    }
+
+/// The pieces as a fresh array under `Array.prototype`.
+def cb_split_make (r : CbRun) (pieces : List CbStr) : CbValue :=
+    cb_split_make_go r pieces List.empty
+
+#[terminating]
+def cb_split_make_go (r : CbRun) (pieces : List CbStr) (acc : List CbVal) : CbValue :=
+    match pieces {
+        List.empty => cb_array_slice_make r (List.reverse acc),
+        List.cons p rest => cb_split_make_go r rest (List.cons (cb_string p) acc),
+    }
+
 def cb_native_string_lower (r : CbRun) (this_ : CbVal) (args : List CbVal) : CbValue :=
     let _a : List CbVal := args in
     CbValue.cb_value (cb_string (cb_case_map this_ false)) r
@@ -5296,6 +5498,100 @@ def cb_array_slice_make (r : CbRun) (items : List CbVal) : CbValue :=
         Pair.pair nid s1 => CbValue.cb_value (cb_object nid 0i64) (CbRun.with_store r s1),
     }
 
+/// `Array.prototype.concat(...)`: a NEW array -- the receiver's elements,
+/// then each argument, where an ARRAY argument spreads its elements and any
+/// other value appends whole. Array-ness is the prototype chain reaching
+/// `Array.prototype`, the same test `instanceof Array` walks.
+def cb_native_array_concat (r : CbRun) (this_ : CbVal) (args : List CbVal) : CbValue :=
+    match this_ {
+        CbVal.cb_obj id shape => cb_array_concat_at r id shape args,
+        _ => cb_throw_error r 1i64 "TypeError" "concat on a non-array",
+    }
+
+def cb_array_concat_at (r : CbRun) (id : I64) (shape : I64) (args : List CbVal) : CbValue :=
+    let _sh : I64 := shape in
+    // The accumulator convention is REVERSED (arguments cons onto it and it
+    // is reversed once at the end), so the receiver's items are reversed
+    // before they become the accumulator -- passing them in order would
+    // answer the receiver backwards.
+    cb_array_concat_args r (List.reverse (cb_array_items (CbRun.store r) id)) args
+
+/// `acc` builds REVERSED and is reversed once when the arguments run out.
+#[terminating]
+def cb_array_concat_args (r : CbRun) (acc : List CbVal) (args : List CbVal) : CbValue :=
+    match args {
+        List.empty => cb_array_slice_make r (List.reverse acc),
+        List.cons v rest => cb_array_concat_args r (cb_array_concat_one r v acc) rest,
+    }
+
+def cb_array_concat_one (r : CbRun) (v : CbVal) (acc : List CbVal) : List CbVal :=
+    match v {
+        CbVal.cb_obj id shape => cb_array_concat_obj r id shape acc,
+        _ => List.cons v acc,
+    }
+
+def cb_array_concat_obj (r : CbRun) (id : I64) (shape : I64) (acc : List CbVal) : List CbVal :=
+    let _sh : I64 := shape in
+    if cb_on_chain (CbRun.store r) id (CbRealm.arr_proto (CbRun.realm r)) 0i64 then
+        cb_array_concat_spread (cb_array_items (CbRun.store r) id) acc
+    else
+        List.cons (CbVal.cb_obj id shape) acc
+
+/// Spread an array argument's elements onto the reversed accumulator.
+#[terminating]
+def cb_array_concat_spread (items : List CbVal) (acc : List CbVal) : List CbVal :=
+    match items {
+        List.empty => acc,
+        List.cons v rest => cb_array_concat_spread rest (List.cons v acc),
+    }
+
+/// `Array.prototype.lastIndexOf(needle)`: the last `===` match, scanning
+/// DOWN. Like `indexOf`, the optional `fromIndex` is not honored yet
+/// (recorded deviation, the same one `indexOf` carries).
+def cb_native_array_last_index_of (r : CbRun) (this_ : CbVal) (args : List CbVal) : CbValue :=
+    let needle : CbVal := cb_arg args 0i64 in
+    match this_ {
+        CbVal.cb_obj id shape => cb_array_last_index_of_at r id shape needle,
+        _ => CbValue.cb_value (cb_number_of_i64 (-1i64)) r,
+    }
+
+def cb_array_last_index_of_at (r : CbRun) (id : I64) (shape : I64) (needle : CbVal) : CbValue :=
+    let _sh : I64 := shape in
+    let n : I64 := cb_array_length (CbRun.store r) id in
+    CbValue.cb_value (cb_number_of_i64 (cb_find_last (CbRun.store r) id needle (n - 1i64))) r
+
+#[terminating]
+def cb_find_last (s : CbStore) (id : I64) (needle : CbVal) (i : I64) : I64 :=
+    if I64.lt i 0i64 then -1i64
+    else cb_find_last_step s id needle i
+        (cb_strict_equals (cb_get_prop s id (I64.to_string i)) needle)
+
+#[terminating]
+def cb_find_last_step (s : CbStore) (id : I64) (needle : CbVal) (i : I64) (hit : Bool) : I64 :=
+    if hit then i else cb_find_last s id needle (i - 1i64)
+
+/// `Array.prototype.reverse()`: in place, and answers the receiver.
+def cb_native_array_reverse (r : CbRun) (this_ : CbVal) : CbValue :=
+    match this_ {
+        CbVal.cb_obj id shape => cb_array_reverse_at r id shape this_,
+        _ => cb_throw_error r 1i64 "TypeError" "reverse on a non-array",
+    }
+
+def cb_array_reverse_at (r : CbRun) (id : I64) (shape : I64) (this_ : CbVal) : CbValue :=
+    let _sh : I64 := shape in
+    cb_array_reverse_write r id this_ 0i64
+        (List.reverse (cb_array_items (CbRun.store r) id))
+
+#[terminating]
+def cb_array_reverse_write (r : CbRun) (id : I64) (this_ : CbVal) (i : I64)
+    (items : List CbVal) : CbValue :=
+    match items {
+        List.empty => CbValue.cb_value this_ r,
+        List.cons v rest =>
+            cb_array_reverse_write (cb_obj_put r id (I64.to_string i) v) id this_
+                (i + 1i64) rest,
+    }
+
 /// `Math.max` / `Math.min`: no arguments is `-Infinity` / `Infinity`, and any `NaN`
 /// argument makes the answer `NaN`.
 #[partial]
@@ -5406,6 +5702,13 @@ def cb_native_parse_int_pair (r : CbRun) (pair : Pair CbVal CbVal) : CbValue :=
 def cb_native_parse_int_of (r : CbRun) (v : CbVal) (radixv : CbVal) : CbValue :=
     CbValue.cb_value (cb_number (cb_parse_int_text (cb_to_string r v)
         (cb_to_i64 (cb_to_number r radixv)))) r
+
+/// `parseFloat(s)`: the longest valid decimal PREFIX, which is not the
+/// `ToNumber` grammar either -- `parseFloat("12px")` is `12` where
+/// `Number("12px")` is `NaN`. The scanner lives in `coerce.mo` beside the
+/// decimal machinery it reuses.
+def cb_native_parse_float (r : CbRun) (args : List CbVal) : CbValue :=
+    CbValue.cb_value (cb_number (cb_parse_float_text (cb_to_string r (cb_arg args 0i64)))) r
 
 /// `parseInt`'s grammar over text: trim, an optional sign, then the LONGEST run of
 /// digits valid in `radix`, and `NaN` when there are none.

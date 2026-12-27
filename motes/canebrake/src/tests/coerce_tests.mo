@@ -166,6 +166,16 @@ def test_partial_literals : Bool :=
         (Bool.and (F64.is_nan (num_of "e5"))
             (Bool.and (F64.beq (num_of ".5") 0.5) (F64.beq (num_of "5.") 5.0)))
 
+/// A malformed exponent poisons the WHOLE conversion: `Number("1e")` is
+/// `NaN`, not `1`. (This was a bug -- the failed exponent parse answered
+/// `none`, which the finish read as "no exponent seen", and a sign with no
+/// digits folded as exponent 0.)
+#[test]
+def test_a_malformed_exponent_is_nan : Bool :=
+    Bool.and (F64.is_nan (num_of "1e"))
+        (Bool.and (F64.is_nan (num_of "1e+"))
+            (Bool.and (F64.is_nan (num_of "1e5x")) (F64.beq (num_of "1e5") 100000.0)))
+
 /// A radix prefix with no digits is NaN.
 #[test]
 def test_a_bare_radix_prefix_is_nan : Bool :=
