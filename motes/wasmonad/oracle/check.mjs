@@ -3,6 +3,7 @@
 //
 // usage: check.mjs validate <file> valid|invalid
 //        check.mjs invoke  <file> <export> <expected> [args...]
+//        check.mjs trap    <file> <export>
 //        check.mjs memory  <file> <offset> <len> <hex>
 //
 // Exit 0 when the oracle agrees, 1 when it disagrees, 2 on a usage/load
@@ -28,6 +29,16 @@ try {
     const inst = new WebAssembly.Instance(new WebAssembly.Module(load()), {});
     const got = inst.exports[name](...args.map(Number));
     process.exit(String(got) === String(expected) ? 0 : 1);
+  }
+  if (mode === "trap") {
+    const [name] = rest;
+    const inst = new WebAssembly.Instance(new WebAssembly.Module(load()), {});
+    try {
+      inst.exports[name]();
+      process.exit(1);
+    } catch (e) {
+      process.exit(e instanceof WebAssembly.RuntimeError ? 0 : 2);
+    }
   }
   if (mode === "memory") {
     const [offset, len, hex] = rest;

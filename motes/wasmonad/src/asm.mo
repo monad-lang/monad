@@ -41,8 +41,9 @@ pub def wv_asm_sleb (n : I64) : List U8 := wv_asm_sleb_go n List.empty
 /// instance (`++` does not resolve for a list).
 pub def wv_cat (a : List U8) (b : List U8) : List U8 := List.append a b
 
+/// Byte-list concatenation of already-encoded items.
 #[terminating]
-def wv_concat (items : List (List U8)) : List U8 :=
+pub def wv_concat (items : List (List U8)) : List U8 :=
     match items {
         List.empty => List.empty,
         List.cons x rest => List.append x (wv_concat rest),

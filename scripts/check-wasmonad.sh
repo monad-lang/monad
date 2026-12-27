@@ -4,6 +4,10 @@
 # The wasmonad gate:
 #   * the mote's unit/differential tests (`monad test motes/wasmonad`);
 #   * the runner binary builds and its usage path exits nonzero;
+#   * the Node oracle differential over the committed fixtures in
+#     `fixtures/wasmonad/` (regenerate with `monad run fixtures/wasmonad/gen.mo`):
+#     validate agreement, invoked-export values, the trap class, and the
+#     decode/validation error classes;
 #   * the cross-target leg: `fixtures/wasm/fib.mo` compiled to
 #     wasm32-unknown-wasip1 runs under both wasmtime and `wasmonad run`,
 #     and their stdout and exit code agree (`832040`);
@@ -45,6 +49,67 @@ echo "== wasmonad: build the runner =="
 echo "== wasmonad: usage exits nonzero =="
 if "$tmp/wasmonad" >"$tmp/usage.out" 2>"$tmp/usage.err"; then
     fail "an empty invocation should be a usage error"
+fi
+
+# The Node oracle differential over the committed fixtures. Required (not
+# opt-in): the fixtures are tiny, so the leg costs a few node startups.
+# Skipped, not failed, when node is absent -- the same posture
+# scripts/check-canebrake.sh takes for its node leg.
+echo "== wasmonad: the Node oracle differential over committed fixtures =="
+if ! command -v node >/dev/null 2>&1; then
+    echo "SKIP wasmonad oracle differential (node is not installed)"
+else
+    oracle="motes/wasmonad/oracle/check.mjs"
+    fx="fixtures/wasmonad"
+
+    # Valid fixtures: the oracle validates them, wasmonad validates them, and
+    # both agree on the invoked export's value. wasmonad prints an --invoke
+    # result on STDERR (stdout stays the module's own output), so the value
+    # is compared there.
+    for spec in "const_i32 42" "add 42" "fib 55" "memory_data 42" "spin 0"; do
+        read -r f want <<< "$spec"
+        node "$oracle" validate "$fx/$f.wasm" valid \
+            || fail "node rejects $f.wasm (expected valid)"
+        "$tmp/wasmonad" validate "$fx/$f.wasm" >/dev/null 2>&1 \
+            || fail "wasmonad rejected $f.wasm (expected valid)"
+        node "$oracle" invoke "$fx/$f.wasm" main "$want" \
+            || fail "node disagrees on $f.wasm main (expected $want)"
+        "$tmp/wasmonad" run "$fx/$f.wasm" --invoke main \
+            >"$tmp/$f.out" 2>"$tmp/$f.err" \
+            || fail "wasmonad failed on $f.wasm: $(cat "$tmp/$f.err")"
+        grep -qx "$want" "$tmp/$f.err" \
+            || fail "wasmonad $f.wasm main printed '$(cat "$tmp/$f.err")', expected $want"
+    done
+
+    # The trapping fixture: node throws a RuntimeError, wasmonad exits 5.
+    node "$oracle" trap "$fx/div_zero.wasm" main \
+        || fail "node did not trap on div_zero.wasm"
+    if "$tmp/wasmonad" run "$fx/div_zero.wasm" --invoke main >/dev/null 2>&1; then
+        fail "wasmonad ran div_zero.wasm without trapping"
+    else
+        rc=$?
+        [ "$rc" -eq 5 ] || fail "wasmonad exited $rc on div_zero.wasm, expected 5 (trap)"
+    fi
+
+    # The invalid fixture: both reject it; wasmonad names the validation class.
+    node "$oracle" validate "$fx/invalid_result.wasm" invalid \
+        || fail "node accepts invalid_result.wasm (expected invalid)"
+    if "$tmp/wasmonad" validate "$fx/invalid_result.wasm" >/dev/null 2>&1; then
+        fail "wasmonad accepted invalid_result.wasm"
+    else
+        rc=$?
+        [ "$rc" -eq 3 ] || fail "wasmonad exited $rc on invalid_result.wasm, expected 3 (validation)"
+    fi
+
+    # The truncated fixture: both reject it; wasmonad names the decode class.
+    node "$oracle" validate "$fx/truncated.wasm" invalid \
+        || fail "node accepts truncated.wasm (expected invalid)"
+    if "$tmp/wasmonad" validate "$fx/truncated.wasm" >/dev/null 2>&1; then
+        fail "wasmonad accepted truncated.wasm"
+    else
+        rc=$?
+        [ "$rc" -eq 2 ] || fail "wasmonad exited $rc on truncated.wasm, expected 2 (decode)"
+    fi
 fi
 
 # The cross-target leg is OPT-IN. Measured 2026-12-02 after the linear-memory
