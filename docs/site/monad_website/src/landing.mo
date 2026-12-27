@@ -15,6 +15,7 @@ use oak::elements {
 use fmt::highlight {Span, Highlight.css_class, Highlight.spans}
 use http::uri {Uri.percent_encode}
 use acorn::config {SiteConfig}
+use lib::footer {Footer.nav}
 use lib::site {site_description}
 
 /// The one-sentence description, shared with `/llms.txt` (see `lib::site`):
@@ -226,13 +227,17 @@ def community : Oak.Node Unit :=
                     [("Zulip", "https://monad-lang.zulipchat.com/"), ("Tangled", source_url), ("GitHub", releases_url),
                         ("Reddit", "https://www.reddit.com/r/monad_lang/"), ("Discord", "https://discord.gg/b5ZJ67TE")])]
 
+/// The landing page's footer: the same navigation line the book pages carry
+/// (so `/llms.txt` is reachable from both), then the prose the page has always
+/// ended with. `Documentation` moved into the nav, so the prose no longer
+/// repeats it.
 def site_footer (cfg : SiteConfig) : Oak.Node Unit :=
     Html.footer List.empty
-        [Html.p List.empty
-            [Html.text "Monad is an open-source project hosted on ", link_to source_url "Tangled",
-                Html.text " with releases on ", link_to releases_url "GitHub",
-                Html.text ". · ", link_to (docs_href cfg "introduction") "Documentation",
-                Html.text " · ", link_to (docs_href cfg "maturity") "Maturity Matrix"]]
+        [Footer.nav cfg,
+            Html.p List.empty
+                [Html.text "Monad is an open-source project hosted on ", link_to source_url "Tangled",
+                    Html.text " with releases on ", link_to releases_url "GitHub",
+                    Html.text ". · ", link_to (docs_href cfg "maturity") "Maturity Matrix"]]
 
 def alpha_notice : Oak.Node Unit :=
     Html.div [Html.class_ ["alpha-notice"]]

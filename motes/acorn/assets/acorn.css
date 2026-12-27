@@ -241,6 +241,22 @@ pre code { font-size: 13.5px; }
   text-align: center;
 }
 
+/* The site's navigation line inside the footer, supplied by the site's own
+   `Shell` (monad-lang.org: `docs/site/monad_website/src/footer.mo`). Acorn
+   renders it and styles it here because a book page links this stylesheet and
+   nothing else -- the landing page's `landing.css` is not loaded on a chapter.
+   The rule is generic so another site's footer nav inherits it for free. */
+.footer-nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 20px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.footer-nav + p { margin-top: 12px; }
+
 /* ---- Narrow screens: the sidebar folds above the content ---- */
 @media (max-width: 860px) {
   .book { display: block; }

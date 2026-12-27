@@ -7,7 +7,7 @@
 use xml_html::html {Html.Node}
 use oak::typed {Oak.Node, Oak.to_html}
 use oak::elements {
-    Html.a, Html.class_, Html.footer, Html.header, Html.href, Html.link, Html.nav, Html.rel,
+    Html.a, Html.class_, Html.footer, Html.header, Html.href, Html.link, Html.nav, Html.p, Html.rel,
     Html.text,
 }
 use acorn::config {SiteConfig}
@@ -16,6 +16,7 @@ use acorn::site {Built, Site.build_with}
 use docgen::extract {DocExtract.extract_mote}
 use docgen::model {DocMote, DocMote.public_only}
 use docgen::render {DocRender.css_page, DocRender.hub_page, DocRender.mote_site}
+use lib::footer {Footer.nav}
 use lib::landing {Landing.page}
 use lib::llms {Llms.write}
 
@@ -35,11 +36,20 @@ pub def Website.header (cfg : SiteConfig) : List Html.Node :=
                         Html.a [Html.href "motes/docs/index.html"] [Html.text "API"],
                         Html.a [Html.href "try/"] [Html.text "Try"]]])]
 
-pub def Website.footer : List Html.Node :=
-    [Oak.to_html (Html.footer [Html.class_ ["site-footer"]] [Html.text "Built with acorn."])]
+/// The footer every book page carries: the site's navigation line (the one
+/// place `/llms.txt` is linked from the book), then the build credit.
+///
+/// The nav's hrefs are root-relative, and `Site.build_with` renders these
+/// nodes through `Layout`, which prefixes them with each page's own depth --
+/// so one list works at `docs/introduction.html`, `docs/404.html` and the
+/// root-served copy of the 404 page alike.
+pub def Website.footer (cfg : SiteConfig) : List Html.Node :=
+    [Oak.to_html
+        (Html.footer [Html.class_ ["site-footer"]]
+            [Footer.nav cfg, Html.p List.empty [Html.text "Built with acorn."]])]
 
 pub def Website.shell (cfg : SiteConfig) : Shell :=
-    { head := Website.head, header := Website.header cfg, footer := Website.footer }
+    { head := Website.head, header := Website.header cfg, footer := Website.footer cfg }
 
 /// The pages that are not part of the book: the landing page at the output
 /// root, then each mote's docs site under `motes/docs/<mote>/`. The pages come from
