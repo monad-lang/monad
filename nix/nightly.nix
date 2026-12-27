@@ -116,34 +116,37 @@
       # version` says which nightly a release was hosted by.
       pins = {
         x86_64-linux = {
-          tag = "nightly-2026-12-18-4d281977";
-          url = "https://github.com/monad-lang/monad/releases/download/nightly-2026-12-18-4d281977/monad-nightly-x86_64-linux";
-          # curl -fsSL "<url>.sha256" -> 04ec209560062b675d2179a3843cb083619c3bb22e6529a9fbcab8cd75f55447
-          sha256 = "sha256-BOwglWAGK2ddIXmjhDywg2GcO7IuZSmp+8q4zXX1VEc=";
+          tag = "nightly-2026-12-26-222dda12";
+          url = "https://github.com/monad-lang/monad/releases/download/nightly-2026-12-26-222dda12/monad-nightly-x86_64-linux";
+          # curl -fsSL "<url>.sha256" -> 53bfebe92719210cbd93d9f2bd324a5d3d9f5fe02c8f4154d2be2a8e4e0aec5b
+          sha256 = "sha256-U7/r6ScZIQy9k9nyvTJKXT2fX+Asj0FU0r4qjk4K7Fs=";
         };
         # Both entries move together: `scripts/check-nightly-pin.sh` (the
         # `compiler-checks` gate) refuses a pin whose entries disagree on a
         # tag, because the bump script rewrites every stale entry in one pass
         # and the CI self-compile compares one tag across platforms.
         #
-        # KNOWN GAP: `nightly-2026-12-18-4d281977` published no
-        # `aarch64-darwin` asset (the nightly workflow's darwin leg failed on
-        # three of the last four releases), so this URL 404s and a darwin rung
-        # 1 cannot be built from it. Accepted for now on the x86_64-linux
-        # legs. The darwin leg no longer dies on this 404: nightly.yml probes
+        # KNOWN GAP: no `aarch64-darwin` asset was published for ANY recent
+        # nightly -- measured 2026-12-27 against `0fba794d`, `2e51d353`,
+        # `1f45352a`, `a0a1658a` and the previous pin `4d281977`, none of
+        # which carries a `*darwin*` asset (the nightly workflow's darwin leg
+        # failed on every one). So this URL 404s and a darwin rung 1 cannot be
+        # built from it. Accepted for now on the x86_64-linux legs. The darwin
+        # leg no longer dies on this 404: nightly.yml probes
         # `.#monadNightlyHost` and, on a miss, builds the release from the
         # interpreted rung instead (`.#monadRustHosted`, nix/monad.nix) -- so
         # the leg publishes a darwin asset again, and `scripts/bump-nightly-pin.sh`
         # restores a working darwin entry at the next bump, after which the
         # fallback goes dormant.
         aarch64-darwin = {
-          tag = "nightly-2026-12-18-4d281977";
-          url = "https://github.com/monad-lang/monad/releases/download/nightly-2026-12-18-4d281977/monad-nightly-aarch64-darwin";
+          tag = "nightly-2026-12-26-222dda12";
+          url = "https://github.com/monad-lang/monad/releases/download/nightly-2026-12-26-222dda12/monad-nightly-aarch64-darwin";
           # NOT this tag's checksum: no `aarch64-darwin` asset was published
-          # for `4d281977`, so there is nothing to hash. This is the
-          # `nightly-2026-12-12-ec12e970` value left in place so the shape of
-          # the entry is unchanged; it will never verify against the URL
-          # above. Do not read it as a working pin.
+          # for any recent nightly (see the KNOWN GAP above), so there is
+          # nothing to hash. This is the `nightly-2026-12-12-ec12e970` value
+          # left in place so the shape of the entry is unchanged; it will
+          # never verify against the URL above. Do not read it as a working
+          # pin.
           # curl -fsSL "<url>.sha256" -> 2e938999ebc0270aca052748a3afe29fefa719e501508a8847ae17ddf61556bf
           sha256 = "sha256-LpOJmevAJwrKBSdIo6/in++nGeUBUIqIR64X3fYVVr8=";
         };
