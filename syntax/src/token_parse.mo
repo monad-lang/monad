@@ -123,7 +123,7 @@ pub def tok_opt (p : TokenStream -> TokParseResult A) (ts : TokenStream) : TokPa
 ///
 /// Termination: each iteration must consume at least one token (guaranteed
 /// by the combinators above — they all advance the stream on success).
-#[terminating]
+#[partial]
 pub def tok_many (p : TokenStream -> TokParseResult A) (ts : TokenStream) (acc : List A) : TokParseResult (List A) :=
     match p ts {
         TokParseResult.tok_success rem out =>

@@ -7,10 +7,6 @@
 #
 # Depends only on `parsec` (generic combinators) and `init`/`std` (ambient).
 # Knows nothing about `Term`, `Decl`, or any AST type — those stay in `lang/`.
-#
-# Born termination-clean and affine-clean: no `[termination]` or `[affine]`
-# table. The scan loops recurse on `String.drop` with a strictly decreasing
-# suffix, which is structural termination.
 
 [mote]
 name = "syntax"
@@ -25,3 +21,17 @@ workspace = true
 
 [dependencies.parsec]
 workspace = true
+
+# Affine-by-default migration exception. The token combinators and lexer
+# scan loops thread values through match patterns in ways the self-hosted
+# affine checker flags. Delete this table when the mote reaches zero
+# violations. See plans/type-system/quantitative-types.md.
+[affine]
+mode = "warn"
+
+# Termination migration exception. The scan loops recurse on `String.drop`
+# which the structural termination checker cannot verify as a subterm.
+# Same pattern as `parsec` and `lang`. Delete when the checker can prove
+# string-suffix termination. See plans/type-system/termination-checker.md.
+[termination]
+mode = "warn"

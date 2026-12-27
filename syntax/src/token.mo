@@ -162,11 +162,13 @@ pub instance Copy TokenStream {
 /// Create a TokenStream from a token list. The initial offset is the byte
 /// offset of the first token, or 0 for an empty list.
 pub def TokenStream.of_list (tokens : List Token) : TokenStream :=
-    let off : I64 := match tokens {
-        List.cons t _ => t.gap.newlines + t.gap.spaces,
-        List.empty => 0,
-    } in
-    let ts : TokenStream := { tokens := tokens, pos := 0, offset := off } in ts
+    match tokens {
+        List.cons t rest =>
+            let off : I64 := t.gap.newlines + t.gap.spaces in
+            let ts : TokenStream := { tokens := List.cons t rest, pos := 0, offset := off } in ts,
+        List.empty =>
+            let ts : TokenStream := { tokens := List.empty, pos := 0, offset := 0 } in ts,
+    }
 
 /// Number of tokens remaining.
 pub def TokenStream.remaining (ts : TokenStream) : I64 :=
@@ -180,7 +182,10 @@ pub def TokenStream.head (ts : TokenStream) : Option Token :=
 pub def TokenStream.advance (ts : TokenStream) : TokenStream :=
     let next_pos : I64 := I64.add ts.pos 1 in
     let next_offset : I64 := match List.get next_pos ts.tokens {
-        Option.some t => ts.offset + String.length t.text + t.gap.spaces,
+        Option.some t =>
+            let tlen : I64 := String.length t.text in
+            let tgap : I64 := t.gap.spaces in
+            ts.offset + tlen + tgap,
         Option.none => ts.offset,
     } in
     let r : TokenStream := { tokens := ts.tokens, pos := next_pos, offset := next_offset } in r

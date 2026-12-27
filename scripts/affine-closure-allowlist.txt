@@ -31,3 +31,4 @@ lang 2368
 motes/fmt 12
 motes/lsp 97
 motes/toolkit 176
+syntax 7

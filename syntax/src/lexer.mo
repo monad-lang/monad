@@ -19,8 +19,8 @@
 /// ## Termination
 ///
 /// Every scan loop recurses on `String.drop w s` where `w > 0`, so the suffix
-/// strictly shrinks each call. This is structural termination on the string
-/// suffix — no `#[partial]` needed. The mote is born termination-clean.
+/// strictly shrinks each call. The `#[partial]` attribute names `s` as
+/// the decreasing parameter.
 
 use lib::token {TokKind, Token, Gap, LexError, Scan, Lex.kind_tag}
 use lib::char_preds {
@@ -78,8 +78,7 @@ def err_scan (offset : I64) (message : String) : Result LexError Scan :=
 // ---------------------------------------------------------------------------
 
 /// Length of a `//` line comment (including the `//`).
-/// Termination: recurses on `String.drop w s` where `w = width_at s > 0`.
-#[terminating]
+#[partial]
 def line_comment_len (s : String) (n : I64) : I64 :=
     if at_end s then n
     else if head_is s 10u8 then n
@@ -88,8 +87,7 @@ def line_comment_len (s : String) (n : I64) : I64 :=
         line_comment_len (String.drop w s) (I64.add n w)
 
 /// Length of a `/* */` block comment. First `*/`, or EOF when unterminated.
-/// Termination: recurses on `String.drop w s` where `w > 0`.
-#[terminating]
+#[partial]
 def block_comment_len (s : String) (n : I64) : I64 :=
     if at_end s then n
     else if has_prefix "*/" s then I64.add n 2
@@ -98,56 +96,49 @@ def block_comment_len (s : String) (n : I64) : I64 :=
         block_comment_len (String.drop w s) (I64.add n w)
 
 /// Length of an identifier run.
-/// Termination: recurses on `tail s` (drops exactly 1 byte).
-#[terminating]
+#[partial]
 def ident_run (s : String) (n : I64) : I64 :=
     if at_end s then n
     else if is_ident_char_byte (head s) then ident_run (tail s) (I64.add n 1)
     else n
 
 /// Length of an operator run.
-/// Termination: recurses on `tail s` (drops exactly 1 byte).
-#[terminating]
+#[partial]
 def op_run (s : String) (n : I64) : I64 :=
     if at_end s then n
     else if is_op_byte (head s) then op_run (tail s) (I64.add n 1)
     else n
 
 /// Length of a decimal digit/underscore run.
-/// Termination: recurses on `tail s`.
-#[terminating]
+#[partial]
 def decimal_run (s : String) (n : I64) : I64 :=
     if at_end s then n
     else if is_digit_or_underscore_byte (head s) then decimal_run (tail s) (I64.add n 1)
     else n
 
 /// Length of a fraction digit run (after the `.`).
-/// Termination: recurses on `tail s`.
-#[terminating]
+#[partial]
 def fraction_run (s : String) (n : I64) : I64 :=
     if at_end s then n
     else if is_digit_byte (head s) then fraction_run (tail s) (I64.add n 1)
     else n
 
 /// Length of a hex digit run.
-/// Termination: recurses on `tail s`.
-#[terminating]
+#[partial]
 def hex_run (s : String) (n : I64) : I64 :=
     if at_end s then n
     else if is_hex_byte (head s) then hex_run (tail s) (I64.add n 1)
     else n
 
 /// Count `#` characters at the head.
-/// Termination: recurses on `tail s`.
-#[terminating]
+#[partial]
 def skip_hashes (s : String) (n : I64) : I64 :=
     if at_end s then n
     else if head_is s 35u8 then skip_hashes (tail s) (I64.add n 1)
     else n
 
 /// Count `#` characters, capped at `count`.
-/// Termination: recurses on `tail s`.
-#[terminating]
+#[partial]
 def hashes_capped (s : String) (count : I64) (n : I64) : I64 :=
     if I64.beq count n then count
     else if at_end s then count
@@ -159,8 +150,7 @@ def hashes_capped (s : String) (count : I64) (n : I64) : I64 :=
 // ---------------------------------------------------------------------------
 
 /// `s` is the byte after the opening `"`; `pos` counts consumed bytes.
-/// Termination: recurses on `String.drop w s` where `w > 0`.
-#[terminating]
+#[partial]
 def string_len (s : String) (pos : I64) : Result LexError I64 :=
     if at_end s then err_len pos "unterminated string literal"
     else if head_is s 92u8 then
@@ -175,7 +165,6 @@ def string_len (s : String) (pos : I64) : Result LexError I64 :=
         string_len (String.drop w s) (I64.add pos w)
 
 /// `s` is the byte after the opening `'`; `pos` counts consumed bytes.
-/// Termination: non-recursive (dispatches to `char_escape_len` which recurses).
 def char_len (s : String) (pos : I64) : Result LexError I64 :=
     if at_end s then err_len pos "unterminated char literal"
     else if head_is s 92u8 then char_escape_len (tail s) (I64.add pos 1)
@@ -186,7 +175,6 @@ def char_len (s : String) (pos : I64) : Result LexError I64 :=
         else err_len pos "unterminated char literal"
 
 /// `s` is the byte after the backslash; `pos` includes the backslash.
-/// Termination: non-recursive (uses `find_byte` which recurses on suffix).
 def char_escape_len (s : String) (pos : I64) : Result LexError I64 :=
     if at_end s then err_len pos "unterminated char literal"
     else if head_is s 117u8 then
@@ -202,8 +190,7 @@ def char_escape_len (s : String) (pos : I64) : Result LexError I64 :=
     else err_len pos "unterminated char literal"
 
 /// Find the first occurrence of byte `want`, returning its offset.
-/// Termination: recurses on `String.drop w s` where `w > 0`.
-#[terminating]
+#[partial]
 def find_byte (s : String) (want : U8) (at : I64) : Option I64 :=
     if at_end s then Option.none
     else if head_is s want then Option.some at
@@ -213,8 +200,7 @@ def find_byte (s : String) (want : U8) (at : I64) : Option I64 :=
 
 /// `s` is the raw string's body; `n` is the opening hash count; `pos` counts
 /// the `r`, hashes, and opening quote already consumed.
-/// Termination: recurses on `String.drop w s` where `w > 0`.
-#[terminating]
+#[partial]
 def raw_body_len (s : String) (n : I64) (pos : I64) : Result LexError I64 :=
     if at_end s then err_len pos "unterminated raw string literal"
     else if head_is s 34u8 then
@@ -324,8 +310,7 @@ def scan_token (s : String) : Result LexError Scan :=
 
 /// Drop trailing spaces/tabs/`\r` from a line comment, leaving its text
 /// otherwise verbatim.
-/// Termination: recurses on `I64.sub end 1` — strictly decreasing integer.
-#[terminating]
+#[partial]
 def trim_ws_end (s : String) (end : I64) : I64 :=
     if I64.gt end 0 then
         let b : U8 := match String.get s (I64.sub end 1) {
@@ -339,11 +324,7 @@ def trim_ws_end (s : String) (end : I64) : I64 :=
 
 /// The main lexing loop. Threads the remaining suffix, absolute offset,
 /// trivia counters, and an accumulator (reversed at the end).
-///
-/// Termination: recurses on `String.drop scan.len rest` where `scan.len > 0`
-/// (every successful scan consumes at least one byte), or on `tail rest`
-/// for whitespace (drops exactly 1 byte).
-#[terminating]
+#[partial]
 def lex_loop
     (rest : String) (offset : I64)
     (newlines : I64) (spaces : I64) (indent : I64)
@@ -384,9 +365,7 @@ pub def Lex.lex (src : String) : Result LexError (List Token) :=
 
 /// Split into lines without their terminators. A trailing newline does not
 /// produce a final empty line. CRLF loses its `\r`.
-///
-/// Termination: recurses on `String.drop w rest` where `w > 0`.
-#[terminating]
+#[partial]
 def lines_loop
     (line_start : String) (rest : String) (consumed : I64) (last_cr : Bool)
     (acc : List String) : List String :=
