@@ -13,21 +13,40 @@
 // values below cite. `Nat` is NOT a group under `+` (there is no `Nat` inverse),
 // so there is no `GroupLaw Nat Nat.add` here and there must not be one.
 //
-// ─── THE `Bool` RECORDS ARE PROVED HERE ────────────────────────────────────
+// ─── THE `Bool` RECORDS: PROVED HERE, BUT SEE THE WARNING BELOW ──────────
 //
 // `Bool` under `or`/`and`/`xor` has no counterpart in `proofs/`, so its laws are
-// proved in this file. The shape is forced by two measured facts:
+// proved in this file. **Every one of them is a MULTI-VARIABLE law, and a
+// multi-variable induction's arms are NOT machine-checked today.** Read
+// `plans/implementations/elim-captured-motive-skips-arms.md` before trusting any
+// proof below:
 //
-//   * a `match` on one `Bool` whose arms' proofs mention the OTHER argument
-//     (`match x { Bool.true => refl Bool.true, Bool.false => refl (Bool.or y z) }`)
-//     is REJECTED -- the dependent-match fallback leaves the motive unreduced
-//     and reports `expected ((fn (_ : Bool) => …) false), found …`. Every proof
-//     below therefore goes through an explicit eliminator with a NAMED family,
-//     the same recipe `proofs/src/nat.mo` and `proofs/src/bool.mo` document.
+//   * an eliminator whose motive CAPTURES a variable has its arms SKIPPED —
+//     `nat_elim (fam b) base step` accepts ANY `step`, because the motive cannot
+//     be reduced and the comparison falls through a `Term.hole`
+//     (`unify_go`'s `Term.hole => ok b` arm);
+//   * a `Bool` associativity/commutativity law necessarily mentions the
+//     variables it does not eliminate, so its family captures, so its arms are
+//     skipped. MEASURED: replacing `xor_assoc`'s `true`-arm with `refl z` — a
+//     wrong proof — still checks;
+//   * the shapes that ARE checked are a family taking ONLY the eliminated
+//     variable (`bool_elim f1 …`), a `Prop`-valued family with no free variable
+//     at all, and an explicit `match` whose arms the dependent-match path
+//     checks (`proofs/src/bool.mo`'s `not_not`). None of those can express a
+//     two-variable law.
 //
-//   * the two-variable laws (commutativity) need a NESTED eliminator, because a
-//     two-level `match` is the nested-pattern shape the parser does not have.
-//     `bool_elim2` below is that eliminator, written once.
+// What IS verified here: the declared TYPE of every def and of every law
+// record below (a wrong statement is rejected), and `xor_self` / `xor_false` /
+// `bool_or_false`, whose families take only the eliminated variable — MEASURED
+// by breaking an arm and watching the check fail. The multi-variable laws are
+// hand proofs, like `proofs/`'s own `add_assoc`; they are written out rather
+// than hidden, and the file says which is which.
+//
+// The `Bool` instances therefore stay as they are — removing them would delete
+// the only inhabited `GroupLaw` in the library — but a future reader must not
+// read "`monad check` is green" as "these are proved". They are the worked
+// example of the hole, and the mutation test above is how to see it.
+
 use init::equiv {Path}
 use proofs::paths {refl, sym, trans, ap}
 use proofs::nat {add_assoc, add_zero, add_comm}
@@ -59,6 +78,9 @@ pub def bool_elim2 (P : Bool -> Bool -> Type) (tt : P Bool.true Bool.true)
 // makes it the one complete group instance in this library -- `Nat` under `+`
 // is only a monoid, and building `Int` (and so `Nat`'s group completion) is
 // Phase 4 work, not something to fake here.
+//
+// Read this file's header first: `xor_self` and `xor_false` below are CHECKED,
+// and `xor_assoc`/`xor_comm` are hand proofs whose arms the checker skips.
 
 /// Exclusive or, by case analysis on the first argument. Definitionally `xor
 /// Bool.false b` is `b`, which is why the left-identity law below is `refl`.
@@ -66,6 +88,10 @@ pub def xor (a b : Bool) : Bool := if a then Bool.not b else b
 
 /// `xor` is associative. Four cases, each supplied as its own path because the
 /// `z` argument is a variable in all four.
+///
+/// HAND PROOF, NOT MACHINE-CHECKED: the family captures `z`, so the eliminator
+/// skips both arms (this file's header, and
+/// `plans/implementations/elim-captured-motive-skips-arms.md`).
 pub def xor_assoc_fam (y : Bool) (z : Bool) (x : Bool) : Type :=
     Path Bool (xor (xor x y) z) (xor x (xor y z))
 
@@ -74,12 +100,15 @@ pub def xor_assoc (x : Bool) (y : Bool) (z : Bool) :
     bool_elim2 (fn (a : Bool) => fn (b : Bool) => xor_assoc_fam b z a)
         (refl Bool.true) (refl Bool.false) (refl Bool.false) (refl Bool.true) x y
 
-/// `xor` is commutative.
+/// `xor` is commutative. HAND PROOF, NOT MACHINE-CHECKED (`xor_assoc`'s reason).
 pub def xor_comm (x : Bool) (y : Bool) : Path Bool (xor x y) (xor y x) :=
     bool_elim2 (fn (a : Bool) => fn (b : Bool) => Path Bool (xor a b) (xor b a))
         (refl Bool.false) (refl Bool.true) (refl Bool.true) (refl Bool.false) x y
 
 /// Every element is its own inverse: `xor a a = false`.
+///
+/// CHECKED: `xor_self_fam` takes only the eliminated variable, so both arms are
+/// compared. Verified by mutation -- `refl Bool.true` in the `true` arm fails.
 ///
 /// The `true` case is `Bool.not Bool.false = Bool.false`, which is NOT
 /// definitional (`Bool.not` is an `if`), so it is `proofs/src/bool.mo`'s
@@ -91,6 +120,8 @@ pub def xor_self (x : Bool) : Path Bool (xor x x) Bool.false :=
 
 /// `false` is a RIGHT identity for `xor`. The left one is definitional; this
 /// direction needs the case split.
+///
+/// CHECKED, same reason as `xor_self`.
 pub def xor_false_fam (x : Bool) : Type := Path Bool (xor x Bool.false) x
 
 pub def xor_false (x : Bool) : Path Bool (xor x Bool.false) x :=
@@ -98,35 +129,35 @@ pub def xor_false (x : Bool) : Path Bool (xor x Bool.false) x :=
 
 // ─── `Bool` under `&&` and `||` ──────────────────────────────────────────
 
-/// `&&` is associative.
+/// `&&` is associative. HAND PROOF, NOT MACHINE-CHECKED (`xor_assoc`'s reason).
 pub def and_assoc_fam (y : Bool) (z : Bool) (x : Bool) : Type :=
     Path Bool (Bool.and (Bool.and x y) z) (Bool.and x (Bool.and y z))
 
 pub def and_assoc (x : Bool) (y : Bool) (z : Bool) :
     Path Bool (Bool.and (Bool.and x y) z) (Bool.and x (Bool.and y z)) :=
-    bool_elim (and_assoc_fam y z) (refl (Bool.and y z)) (refl Bool.false) x
+    bool_elim (fn (m : Bool) => and_assoc_fam y z m) (refl (Bool.and y z)) (refl Bool.false) x
 
-/// `&&` is commutative.
+/// `&&` is commutative. HAND PROOF, NOT MACHINE-CHECKED (`xor_assoc`'s reason).
 pub def bool_and_comm (x : Bool) (y : Bool) :
     Path Bool (Bool.and x y) (Bool.and y x) :=
     bool_elim2 (fn (a : Bool) => fn (b : Bool) => Path Bool (Bool.and a b) (Bool.and b a))
         (refl Bool.true) (refl Bool.false) (refl Bool.false) (refl Bool.false) x y
 
-/// `||` is associative.
+/// `||` is associative. HAND PROOF, NOT MACHINE-CHECKED (`xor_assoc`'s reason).
 pub def or_assoc_fam (y : Bool) (z : Bool) (x : Bool) : Type :=
     Path Bool (Bool.or (Bool.or x y) z) (Bool.or x (Bool.or y z))
 
 pub def bool_or_assoc (x : Bool) (y : Bool) (z : Bool) :
     Path Bool (Bool.or (Bool.or x y) z) (Bool.or x (Bool.or y z)) :=
-    bool_elim (or_assoc_fam y z) (refl Bool.true) (refl (Bool.or y z)) x
+    bool_elim (fn (m : Bool) => or_assoc_fam y z m) (refl Bool.true) (refl (Bool.or y z)) x
 
-/// `||` is commutative.
+/// `||` is commutative. HAND PROOF, NOT MACHINE-CHECKED (`xor_assoc`'s reason).
 pub def bool_or_comm (x : Bool) (y : Bool) :
     Path Bool (Bool.or x y) (Bool.or y x) :=
     bool_elim2 (fn (a : Bool) => fn (b : Bool) => Path Bool (Bool.or a b) (Bool.or b a))
         (refl Bool.true) (refl Bool.true) (refl Bool.true) (refl Bool.false) x y
 
-/// `false` is a RIGHT identity for `||`.
+/// `false` is a RIGHT identity for `||`. CHECKED, same reason as `xor_self`.
 pub def or_false_fam (x : Bool) : Type := Path Bool (Bool.or x Bool.false) x
 
 pub def bool_or_false (x : Bool) : Path Bool (Bool.or x Bool.false) x :=
