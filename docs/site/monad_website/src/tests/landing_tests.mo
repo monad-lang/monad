@@ -25,11 +25,22 @@ def test_landing_links_the_book_and_try : Bool :=
 #[test]
 def test_landing_icons_use_the_sprite : Bool :=
     String.contains html "<svg width=\"24\" height=\"24\"><use href=\"icons.svg#icon-zap\"></use></svg>"
-        && String.contains html "<svg><use href=\"icons.svg#icon-discord\"></use></svg>Discord"
+        && String.contains html "<svg><use href=\"icons.svg#icon-github\"></use></svg>GitHub"
 
 #[test]
 def test_landing_example_is_highlighted : Bool :=
     String.contains html "<span class=\"kw\">def</span> <span class=\"fn\">factorial</span>"
+
+/// The community list is Zulip, Tangled, GitHub and Reddit. The Discord invite
+/// that used to be here is gone: the invite expired, so a link to it is worse
+/// than no link. Pinned in both directions -- the surviving four are present,
+/// and neither the name nor its href comes back by accident.
+#[test]
+def test_landing_community_links_drop_the_dead_discord_invite : Bool :=
+    String.contains html "https://monad-lang.zulipchat.com/"
+        && String.contains html "https://www.reddit.com/r/monad_lang/"
+        && Bool.not (String.contains html "Discord")
+        && Bool.not (String.contains html "discord")
 
 /// The showcase's button carries the example itself: the /try page reads
 /// `?src=` back out of the URL, so the href must embed the percent-encoded

@@ -161,8 +161,7 @@ def optional_lines : List String :=
         "- [Blog](https://blog.monad-lang.org/) and",
         "  [Links](https://links.monad-lang.org): project news and a link index.",
         "- [Zulip](https://monad-lang.zulipchat.com/): the main forum. Also",
-        "  [Reddit](https://www.reddit.com/r/monad_lang/) and",
-        "  [Discord](https://discord.gg/b5ZJ67TE).",
+        "  [Reddit](https://www.reddit.com/r/monad_lang/).",
     ]
 
 /// The file's opening: the name, then the one-line summary as a blockquote.

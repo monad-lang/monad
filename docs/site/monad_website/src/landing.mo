@@ -225,7 +225,7 @@ def community : Oak.Node Unit :=
             Html.div [Html.class_ ["community-links"]]
                 (List.map community_link
                     [("Zulip", "https://monad-lang.zulipchat.com/"), ("Tangled", source_url), ("GitHub", releases_url),
-                        ("Reddit", "https://www.reddit.com/r/monad_lang/"), ("Discord", "https://discord.gg/b5ZJ67TE")])]
+                        ("Reddit", "https://www.reddit.com/r/monad_lang/")])]
 
 /// The landing page's footer: the same navigation line the book pages carry
 /// (so `/llms.txt` is reachable from both), then the prose the page has always
