@@ -44,6 +44,7 @@
 use std::path {Path}
 use lib::decls {elim_inductives, extract_classes, filter_reachable_decls}
 open IO {get_env}
+use lib::static_dispatch {maybe_fold_static_dicts}
 use lib::qualify {qualified_def_name_str, qualify_modules}
 use lang::types {
     Attribute, Class, DebugName, Decl, Def, ModulePath, NamePath, Term, has_attr, i64, id, no_attrs, num, package_private,
@@ -740,9 +741,10 @@ def compile_test_driver_with (loaded : LoadedModules) (driver_decls : List DeclS
                                 if ownership_mode_on own_mode
                                 then Option.some (classify_program input.scope input.checked)
                                 else Option.none;
+                            let emit_reachable <- maybe_fold_static_dicts reachable;
                             let mod_ : LLVMModule := match ownership {
-                                Option.none => compile_db_module_with_debug reachable Option.none List.empty triple,
-                                Option.some tables => compile_db_module_with_ownership reachable tables Option.none List.empty triple,
+                                Option.none => compile_db_module_with_debug emit_reachable Option.none List.empty triple,
+                                Option.some tables => compile_db_module_with_ownership emit_reachable tables Option.none List.empty triple,
                             };
                             let result : TestIrResult := { mod_ := mod_, total_tests := total_tests };
                             return (Result.ok result)
