@@ -68,3 +68,12 @@ pub use lib::algebra::group {GroupLaw, AbelianGroupLaw}
 pub use lib::data::nat {add_zero_recheck, zero_add_recheck}
 pub use lib::data::list {map_id, append_nil}
 pub use lib::data::option {map_id as option_map_id, map_map as option_map_map}
+
+// ─── Number theory ────────────────────────────────────────────────────────
+//
+// The DEFINITIONS only. `Divides` and `Prime` are `Prop`-valued defs, and they are
+// what a specification needs. The lemmas about them are absent, and
+// `number_theory/basic.mo` records why one by one -- the short version is that
+// number theory is two-variable, which is the one shape the checker does not
+// verify (`plans/implementations/elim-captured-motive-skips-arms.md`).
+pub use lib::number_theory::basic {Divides, Prime, mul_one}
