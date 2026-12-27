@@ -31,6 +31,7 @@
 - [Web and Oak](./web-and-oak.md)
 - [Windows (experimental)](./windows.md)
 - [The Standard Library](./stdlib.md)
+- [wasmonad: Running WebAssembly](./wasmonad.md)
 
 # Reference
 
