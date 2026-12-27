@@ -21,12 +21,20 @@
 // ambient hub collides with `std::path`'s (the 12-file regression
 // `slow_tests/src/path_elaboration_tests.mo` records). Consumers of a MoMath
 // module that mentions `Path` get it through that module's signature.
+//
+// `Exists` is NOT re-exported: it is the PRELUDE's (`Sigma` at `Prop`), so it is
+// already ambient, and a brace item can only name a declaration that lives in
+// the module it is written against.
 pub use lib::logic::props {And, Or, Not}
 pub use lib::logic::equality {
     congr, congr_l, congr_r, eq_refl, eq_sym, eq_trans, eq_trans3,
 }
 pub use lib::logic::quantifiers {forall_elim, exists_intro, exists_elim}
-// `Exists` is NOT re-exported: it is the PRELUDE's (`Sigma` at `Prop`), so it is
-// already ambient. Naming it here would fail with "declares no `Exists`" --
-// a brace item can only name a declaration that lives in the module it is
-// written against.
+
+// ─── Sets ────────────────────────────────────────────────────────────────
+//
+// The definitions a consumer builds on, not every lemma. The lemmas are reached
+// as `use momath::sets::sets {...}`.
+pub use lib::sets::sets {Set, mem, subset, set_eq, union, inter, compl}
+pub use lib::sets::relations {Rel, Endo, reflexive, symmetric, transitive, equivalence, partial_order}
+pub use lib::sets::functions {comp, id_fn, Injective, Surjective}
