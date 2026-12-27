@@ -127,7 +127,7 @@ jobs:
             | grep -q 'try_run'
           # `try/sources.json` + one served module: the page hands the engine
           # the real prelude sources, so a deploy missing them breaks every run.
-          for asset in index.html 404.html docs/introduction.html docs/404.html favicon.svg \
+          for asset in index.html 404.html llms.txt docs/introduction.html docs/404.html favicon.svg \
                        try/ try/try_ui.wasm try/web.js try/web_runtime.js \
                        try/float_format.js try/worker.js try/sources.js \
                        try/sources.json try/sources/init/src/prelude.mo; do
