@@ -77,3 +77,13 @@ pub use lib::data::option {map_id as option_map_id, map_map as option_map_map}
 // number theory is two-variable, which is the one shape the checker does not
 // verify (`plans/implementations/elim-captured-motive-skips-arms.md`).
 pub use lib::number_theory::basic {Divides, Prime, mul_one}
+
+// ─── Tactics ──────────────────────────────────────────────────────────────
+//
+// The proof-term CONSTRUCTORS, not a tactic engine. `TacticResult` is the shape a
+// tactic returns (a proof or nothing), and the `simp_*` lemmas are the rule set an
+// engine would consume. `omega`'s own gate is NOT met and
+// `tactics/basic.mo` records why: an `omega` for a two-variable goal must emit the
+// captured-family induction the checker does not verify.
+pub use lib::tactics::basic {TacticResult, try_refl, tactic_fail}
+pub use lib::tactics::basic {simp_add_left, simp_add_right, simp_chain, simp_succ}
