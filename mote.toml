@@ -256,6 +256,9 @@ path = "motes/zlib"
 [workspace.dependencies.canebrake]
 path = "motes/canebrake"
 
+[workspace.dependencies.wasmonad]
+path = "motes/wasmonad"
+
 [workspace.dependencies.regex]
 path = "motes/regex"
 

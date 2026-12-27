@@ -33,6 +33,11 @@ workspace = true
 [dependencies.css]
 workspace = true
 
+# `bench/src/wasmonad_step.mo` times the wasmonad step loop on the committed
+# fixtures in `fixtures/wasmonad/` (plans/library-ideas/wasmonad.md).
+[dependencies.wasmonad]
+workspace = true
+
 # Affine-by-default migration exception (measured 2026-10-22).
 # Delete this table when the mote reaches zero violations; the default
 # (no table) is `mode = "error"`. See plans/type-system/quantitative-types.md.
