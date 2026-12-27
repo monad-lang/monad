@@ -38,3 +38,18 @@ pub use lib::logic::quantifiers {forall_elim, exists_intro, exists_elim}
 pub use lib::sets::sets {Set, mem, subset, set_eq, union, inter, compl}
 pub use lib::sets::relations {Rel, Endo, reflexive, symmetric, transitive, equivalence, partial_order}
 pub use lib::sets::functions {comp, id_fn, Injective, Surjective}
+
+// ─── Algebra ──────────────────────────────────────────────────────────────
+//
+// The LAW RECORDS and the operations they are stated over. NOT the projections
+// and NOT the theorems: a consumer names `use momath::algebra::group
+// {cancel_l, ...}` for those, which keeps a name like `id_unique_l` (there is
+// one in `monoid.mo` and another in `group.mo`) from colliding at the hub.
+//
+// The concrete VALUES (`nat_add_comm_monoid`, `bool_xor_abelian`, ...) are in
+// `algebra/instances.mo` and are not re-exported either: a caller who wants a
+// group instance names the one it wants, because "there is a group here" is a
+// claim about a SPECIFIC carrier and operations.
+pub use lib::algebra::semigroup {SemigroupLaw, CommSemigroupLaw}
+pub use lib::algebra::monoid {MonoidLaw, CommMonoidLaw}
+pub use lib::algebra::group {GroupLaw, AbelianGroupLaw}
