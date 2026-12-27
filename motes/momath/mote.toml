@@ -1,0 +1,57 @@
+# MoMath — the propositional mathematics library for Monad.
+#
+# The scope is deliberately narrow and stated up front, because `momath`'s
+# predecessor plan (plans/library-ideas/momath.md) proposed a Mathlib-scale
+# ambition that this language cannot yet express. What THIS mote is:
+#
+#   src/logic/       And/Or/Not, quantifier elimination, equality combinators
+#   src/sets/        Set A := A -> Prop, relations, functions
+#   src/algebra/     law RECORDS (SemigroupLaw ... GroupLaw) and their theorems
+#   src/data/        Nat/List/Vec lemmas beyond what `proofs/` carries
+#
+# What it is NOT, each for a measured reason (see plans/library-ideas/
+# momath-review.md):
+#
+#   * No type-class algebraic hierarchy. A class METHOD may not return a
+#     `Prop`-valued record (`def laws : GroupLaw A op e inv` is rejected with
+#     `expected (A -> A -> A), found Prop`), and a method whose type nests two
+#     function-typed class parameters (`Path A (op (inv a) a) e`) is rejected
+#     with `expected A, found Prop`. So laws are plain `Prop`-valued defs over
+#     EXPLICIT operations, and theorems take the law record as a hypothesis.
+#
+#   * No tactics yet. `omega`/`simp`/`ring` need to CONSTRUCT proof terms; over
+#     `Nat` that is feasible through `proofs/src/nat.mo`'s `nat_elim`, over an
+#     abstract `CommRing` it is not.
+#
+# DEPENDENCIES. `proofs` is inherited with `workspace = true`: it was a workspace
+# MEMBER with no `[workspace.dependencies]` entry, so an inherited reference had
+# no name to resolve against until one was added to the root manifest (in the
+# same change as this mote).
+#
+# The Rust bootstrap host is pointed at `proofs` with
+# `[host] verify = "declarations"`, because it cannot type a cubical `Path`
+# body. MoMath deliberately declares NO such table: the whole point is that the
+# SELF-HOSTED checker verifies it, so declaring the policy would make
+# `monad-rs check motes/momath` pass vacuously -- the
+# acceptance-not-verification anti-pattern AGENTS.md names. `monad check
+# motes/momath` is this mote's gate.
+#
+# NO `[affine]` TABLE either: a new mote is born affine-clean (AGENTS.md), so
+# the usage rule is enforced as an ERROR here. That is why every proof-carrying
+# inductive declares a `Copy` instance -- a proof value is NOT `Copy` for free
+# (`init/src/equiv.mo` grants `Copy (Path A a b)` as a deliberate library
+# instance and nothing covers a general `Prop` inductive), and a `Prop`-sorted
+# payload is erased, so sharing one costs nothing.
+[mote]
+name = "momath"
+version = "0.1.0"
+edition = "2026"
+
+[lib]
+path = "src/lib.mo"
+
+[dependencies.init]
+workspace = true
+
+[dependencies.proofs]
+workspace = true

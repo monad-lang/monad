@@ -115,6 +115,7 @@ members = [
   "motes/docgen",
   "motes/ply",
   "motes/mon",
+  "motes/momath",
   "motes/system",
   "motes/trellis_ui",
   "motes/trellis",
@@ -274,6 +275,17 @@ path = "motes/shuttle"
 
 [workspace.dependencies.mon]
 path = "motes/mon"
+
+# The propositional mathematics library (plans/library-ideas/momath.md, as
+# re-scoped by momath-review.md). Declared here so `momath` can inherit `proofs`
+# with `workspace = true` rather than a `../proofs` path: `proofs` was a
+# workspace MEMBER with no `[workspace.dependencies]` entry, so before this
+# there was no inherited name for it at all.
+[workspace.dependencies.momath]
+path = "motes/momath"
+
+[workspace.dependencies.proofs]
+path = "proofs"
 
 # The interactive coding agent (plans/implementations/weaver.md). Its plan
 # repo, session store and process registry ARE the coordination substrate
