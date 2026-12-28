@@ -1,0 +1,35 @@
+# Formal ISA models -- Track A of
+# plans/bootstrapping/isa-formalization-and-verified-compiler.md.
+#
+# A0 lands the scaffold and the pure word model (`src/word.mo`): every
+# operation has a body over ordinary inductive data, because the native
+# bitops (`U32.and/or/xor/shl/shr`, ...) are opaque and laws about them do
+# not reduce (measured in plans/library-ideas/pure-tls-verification.md).
+# The same defs are meant to serve three roles -- proof object, reference
+# interpreter, differential oracle -- so the model itself touches NO
+# native. The differential tests against the `U32` natives live in
+# `src/word_tests.mo`, which is the trusted boundary the claims ledger
+# (docs/src/verification.md) records for these rows.
+#
+# Scope notes, recorded as decisions rather than discovered later:
+#   - Words are little-endian `List Bool` of a fixed width, not Peano
+#     `Nat`: 2^64 is unrepresentable as a unary chain, and masking is
+#     free at fixed width. `Nat` appears only for widths, shift amounts
+#     and small-value conversions.
+#   - `List` is affine (no `Copy`/`Clone` instance), so every op is a
+#     single traversal that consumes its inputs once. `mul`/`div`/`rem`
+#     need to re-read an operand per bit and are deferred to when the M
+#     extension is in scope (RV64I base, A1's target, has neither).
+[mote]
+name = "isa"
+version = "0.1.0"
+edition = "2026"
+
+[lib]
+path = "src/lib.mo"
+
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true

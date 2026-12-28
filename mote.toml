@@ -120,6 +120,7 @@ members = [
   "motes/trellis",
   "motes/lean",
   "motes/understory",
+  "motes/isa",
 ]
 
 # Shared dependency sources, inherited by members with `workspace = true`.
@@ -392,6 +393,15 @@ path = "motes/yaml"
 # consumer mote joins them only when it becomes a compiler input.
 [workspace.dependencies.understory]
 path = "motes/understory"
+
+# Formal ISA models -- Track A of
+# plans/bootstrapping/isa-formalization-and-verified-compiler.md. A pure
+# leaf over `init` (the model touches no native; the differential tests
+# against `U32` are the trusted boundary). `proofs/src/isa/` (A3) will be
+# its first consumer; like `understory`, nothing in the compiler imports
+# it yet, so the bootstrap scan is untouched.
+[workspace.dependencies.isa]
+path = "motes/isa"
 
 # The two-rung bootstrap for a feature-gated native -- see
 # scripts/bootstrap_next.mo's header and bootstrap/next-features.txt.
