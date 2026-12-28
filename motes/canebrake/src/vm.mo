@@ -38,6 +38,7 @@ use lib::op {
     cb_op_jump, cb_op_jump_if_false, cb_op_jump_if_true, cb_op_jump_if_not_nullish,
     cb_op_get_prop, cb_op_get_prop_static, cb_op_set_prop, cb_op_set_prop_static,
     cb_op_call, cb_op_call_method, cb_op_make_fn, cb_op_return,
+    cb_op_mark, cb_op_unmark, cb_op_unwind_jump,
     cb_op_enter_block, cb_op_leave_block, cb_op_inc, cb_op_dec,
     cb_op_make_array, cb_op_make_object, cb_op_strict_eq, cb_op_strict_ne,
     cb_op_keep,
@@ -74,6 +75,9 @@ pub struct CbFrame {
     pc : I64,
     env : I64,
     stack : List CbVal,
+    /// The caller's loop marks, saved so a `return` from inside a callee
+    /// loop cannot leave a stale mark for the caller's next break.
+    marks : List (Pair I64 I64),
     r : CbRun,
 }
 
@@ -90,6 +94,10 @@ pub struct CbVm {
     chunk : CbChunk,
     pc : I64,
     stack : List CbVal,
+    /// Loop marks: (stack depth, env) pairs a break/continue unwinds to.
+    /// Saved in the frame on call and restored on return, so each chunk's
+    /// marks are its own.
+    marks : List (Pair I64 I64),
     frames : List CbFrame,
     functions : List (Pair I64 CbChunk),
 }
@@ -290,6 +298,9 @@ def cb_vm_dispatch (vm : CbVm) (w : I64) : CbVmStep :=
     else if I64.beq w cb_op_make_array then cb_vm_op_make_array vm
     else if I64.beq w cb_op_make_object then cb_vm_op_make_object vm
     else if I64.beq w cb_op_keep then cb_vm_op_keep vm
+    else if I64.beq w cb_op_mark then cb_vm_op_mark vm
+    else if I64.beq w cb_op_unmark then cb_vm_op_unmark vm
+    else if I64.beq w cb_op_unwind_jump then cb_vm_op_unwind_jump vm
     else cb_vm_trap "unknown opcode" vm
 
 // ─── constants ───
@@ -502,6 +513,49 @@ def cb_vm_jump_take (kind : I64) (c : CbVal) : Bool :=
     else if I64.beq kind 1i64 then cb_truthy c
     else Bool.not (CbVal.is_nullish c)
 
+// ─── loop marks: break and continue ───
+
+/// Push the loop mark: the stack depth and env a break/continue unwinds to.
+def cb_vm_op_mark (vm : CbVm) : CbVmStep :=
+    CbVmStep.cb_vm_go
+        { vm with marks := List.cons (Pair.pair (List.length vm.stack) vm.env) vm.marks,
+            pc := vm.pc + 1i64 }
+
+/// Pop the loop mark at a loop's end label.
+def cb_vm_op_unmark (vm : CbVm) : CbVmStep :=
+    match vm.marks {
+        List.empty => cb_vm_trap "unmark with no mark" vm,
+        List.cons _ rest =>
+            CbVmStep.cb_vm_go { vm with marks := rest, pc := vm.pc + 1i64 },
+    }
+
+/// `break`/`continue`: truncate the stack to the top mark's depth, restore
+/// its env (a jump out of a block skips the block's `leave_block`), and
+/// jump. The mark stays -- the `unmark` at the loop's end label pops it.
+def cb_vm_op_unwind_jump (vm : CbVm) : CbVmStep :=
+    let target : I64 := cb_vm_operand vm 1i64 in
+    match vm.marks {
+        List.empty => cb_vm_trap "unwind with no mark" vm,
+        List.cons m _ =>
+            match m {
+                Pair.pair depth env =>
+                    CbVmStep.cb_vm_go
+                        { vm with stack := cb_vm_drop vm.stack (List.length vm.stack - depth),
+                            env := env, pc := target },
+            },
+    }
+
+/// Drop `n` values from the top of the stack; `n < 1` answers the stack
+/// unchanged, so an over-deep mark is safe rather than a trap.
+#[terminating]
+def cb_vm_drop (stack : List CbVal) (n : I64) : List CbVal :=
+    if I64.lt n 1i64 then stack
+    else
+        match stack {
+            List.empty => List.empty,
+            List.cons _ rest => cb_vm_drop rest (n - 1i64),
+        }
+
 // ─── members ───
 
 def cb_vm_op_get_prop (vm : CbVm) : CbVmStep :=
@@ -702,11 +756,15 @@ def cb_vm_enter_at (vm : CbVm) (clo : CbFn) (chunk : CbChunk) (this_ : CbVal)
     let body_this : CbVal := cb_this_of clo this_ in
     let frame : CbFrame :=
         { chunk := vm.chunk, pc := vm.pc + 2i64, env := vm.env,
-            stack := vm.stack, r := vm.r } in
+            stack := vm.stack, marks := vm.marks, r := vm.r } in
     let r3 : CbRun := CbRun.with_var_env (CbRun.with_this r2 body_this) cid in
+    // The callee chunk starts with NO marks: its loops mark their own, and
+    // a `return` from inside a callee loop would otherwise leave a stale
+    // mark that the caller's next break would unwind to.
     let vm1 : CbVm :=
         { vm with r := r3, env := cid, chunk := chunk, pc := 0i64,
-            stack := List.empty, frames := List.cons frame vm.frames } in
+            stack := List.empty, marks := List.empty,
+            frames := List.cons frame vm.frames } in
     CbVmStep.cb_vm_go vm1
 
 /// Bind each parameter to its argument; a missing argument is `undefined`,
@@ -788,7 +846,7 @@ def cb_vm_return_to (vm : CbVm) (v : CbVal) (f : CbFrame) (rest : List CbFrame)
     let r1 : CbRun := CbRun.with_var_env vm.r (CbRun.var_env f.r) in
     let vm1 : CbVm :=
         { vm with r := r1, env := f.env, chunk := f.chunk, pc := f.pc,
-            stack := List.cons v f.stack, frames := rest } in
+            stack := List.cons v f.stack, marks := f.marks, frames := rest } in
     CbVmStep.cb_vm_go vm1
 
 def cb_vm_op_enter_block (vm : CbVm) : CbVmStep :=
@@ -920,7 +978,7 @@ pub def cb_vm_script (compiled : CbCompiled) (fuel : I64) : CbExit :=
             let r1 : CbRun := CbRun.with_var_env r0 g in
             let vm : CbVm :=
                 { r := r1, env := g, chunk := top, pc := 0i64, stack := List.empty,
-                    frames := List.empty, functions := functions } in
+                    marks := List.empty, frames := List.empty, functions := functions } in
             cb_vm_exit (cb_vm_loop vm),
     }
 

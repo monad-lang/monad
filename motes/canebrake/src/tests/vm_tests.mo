@@ -321,3 +321,53 @@ def agree_not_callable : Bool := String.beq (agree "var x = 1; x()") "agree"
 
 #[test]
 def fallback_for_loop : Bool := String.beq (agree "var s = 0; for (var i = 0; i < 3; i++) { s = s + i; } s") "uncompiled"
+
+// ─── agreement: do-while, break, continue (Phase 4 increment 2) ───
+
+#[test]
+def agree_do_while : Bool := String.beq (agree "var i = 0; do { i = i + 1; } while (i < 3); i") "agree"
+
+#[test]
+def agree_do_while_runs_once : Bool := String.beq (agree "var i = 0; do { i = i + 1; } while (false); i") "agree"
+
+#[test]
+def agree_do_nonblock_body : Bool := String.beq (agree "var i = 0; do i = i + 1; while (i < 2); i") "agree"
+
+#[test]
+def agree_break : Bool := String.beq (agree "var i = 0; while (true) { i = i + 1; if (i === 3) break; } i") "agree"
+
+/// The break sits in the SECOND statement of the body, so the first
+/// statement's folded value is still on the stack -- the unwind must drop
+/// it, which is what the mark's depth is for.
+#[test]
+def agree_break_unwinds_stack : Bool := String.beq (agree "var i = 0; while (true) { i = i + 1; if (i === 2) break; } i") "agree"
+
+#[test]
+def agree_continue : Bool := String.beq (agree "var s = 0; var i = 0; while (i < 5) { i = i + 1; if (i === 3) continue; s = s + i; } s") "agree"
+
+#[test]
+def agree_do_continue_retests : Bool := String.beq (agree "var i = 0; do { i = i + 1; if (i === 2) continue; } while (i < 3); i") "agree"
+
+#[test]
+def agree_nested_loop_break : Bool := String.beq (agree "var n = 0; var i = 0; while (i < 3) { var j = 0; while (j < 3) { j = j + 1; if (j === 2) break; n = n + 1; } i = i + 1; } n") "agree"
+
+/// A break out of a nested block skips the block's leave_block; the unwind
+/// restores the mark's env, so the block's `let` must NOT be readable after.
+#[test]
+def agree_break_restores_env : Bool := String.beq (agree "var i = 0; while (true) { { let y = 7; i = i + 1; break; } } y") "agree"
+
+/// A callee that returns from inside its own loop must not leave a stale
+/// mark for the caller's break -- the frame saves and restores marks.
+#[test]
+def agree_return_inside_loop_then_break : Bool := String.beq (agree "function f() { var k = 0; while (true) { k = k + 1; return k; } } var i = 0; while (true) { f(); i = i + 1; if (i === 2) break; } i") "agree"
+
+// ─── refusal: what increment 2 still does not compile ───
+
+#[test]
+def fallback_labeled_break : Bool := String.beq (agree "var i = 0; outer: while (true) { i = i + 1; break outer; } i") "uncompiled"
+
+#[test]
+def fallback_break_outside_loop : Bool := String.beq (agree "var i = 0; if (i === 0) break; i") "uncompiled"
+
+#[test]
+def fallback_switch : Bool := String.beq (agree "var x = 1; switch (x) { case 1: x = 2; } x") "uncompiled"

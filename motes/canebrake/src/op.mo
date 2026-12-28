@@ -121,6 +121,21 @@ pub def cb_op_strict_ne : I64 := 45i64
 /// statement-list completion fold, mirroring the interpreter's `cb_exec_rest`.
 pub def cb_op_keep : I64 := 46i64
 
+/// Push the machine's loop mark: the current stack depth and env. A
+/// `break`/`continue` unwinds to the top mark -- the statement-list fold
+/// leaves intermediate values on the stack, so the depth at a jump site is
+/// not knowable at compile time, and a jump out of a block skips its
+/// `leave_block`, so the env has to come back too.
+pub def cb_op_mark : I64 := 47i64
+/// Pop the loop mark. Every loop exit -- test-false or break -- lands on the
+/// `unmark` at the loop's end label, so marks stay balanced within a chunk.
+pub def cb_op_unmark : I64 := 48i64
+/// +1 word: the target pc. Truncate the stack to the top mark's depth,
+/// restore the top mark's env, and jump. The mark itself stays: a
+/// `continue` jumps back into the loop, and the `unmark` at the end label
+/// is what pops it.
+pub def cb_op_unwind_jump : I64 := 49i64
+
 // ─── the chunk format ───
 
 /// A compiled function body: the word stream plus the tables its operands

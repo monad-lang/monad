@@ -37,7 +37,7 @@ use lib::op {
     cb_op_call, cb_op_call_method, cb_op_make_fn, cb_op_return,
     cb_op_enter_block, cb_op_leave_block, cb_op_inc, cb_op_dec,
     cb_op_make_array, cb_op_make_object, cb_op_strict_eq, cb_op_strict_ne,
-    cb_op_keep,
+    cb_op_keep, cb_op_mark, cb_op_unmark, cb_op_unwind_jump,
 }
 use lib::string {CbStr, cb_units_of_text, cb_str_new}
 use lib::idmap {CbIdMap, cb_idmap_empty, cb_idmap_insert, cb_idmap_lookup}
@@ -66,6 +66,10 @@ pub struct CbCx {
     next_label : I64,
     labels : List (Pair I64 I64),
     fixups : List (Pair I64 I64),
+    /// Loop contexts: (break label, continue label) pairs, innermost first.
+    /// A function body compiles with this EMPTY -- a break inside a function
+    /// is not the enclosing loop's break.
+    loops : List (Pair I64 I64),
 }
 
 /// Region-classified, the same argument `op.mo` makes for `CbChunk`: the
@@ -79,7 +83,8 @@ def cx_new : CbCx :=
     { code := cb_idmap_empty, len := 0i64, names := List.empty, name_count := 0i64,
         strings := List.empty, string_count := 0i64, functions := List.empty,
         fn_count := 0i64, vars := List.empty, hoisted := List.empty,
-        next_label := 0i64, labels := List.empty, fixups := List.empty }
+        next_label := 0i64, labels := List.empty, fixups := List.empty,
+        loops := List.empty }
 
 // ─── emission ───
 
@@ -103,6 +108,25 @@ def cx_emit_jump (cx : CbCx) (op : I64) (label : I64) : CbCx :=
     let pos : I64 := cx1.len in
     let cx2 : CbCx := cx_emit cx1 0i64 in
     { cx2 with fixups := List.cons (Pair.pair pos label) cx2.fixups }
+
+/// Emit an unwind-jump (`break`/`continue`) whose target is `label`,
+/// recording the operand's position as a fixup like any other jump.
+def cx_emit_unwind_jump (cx : CbCx) (label : I64) : CbCx :=
+    let cx1 : CbCx := cx_emit cx cb_op_unwind_jump in
+    let pos : I64 := cx1.len in
+    let cx2 : CbCx := cx_emit cx1 0i64 in
+    { cx2 with fixups := List.cons (Pair.pair pos label) cx2.fixups }
+
+/// Push a loop context: the labels a break/continue inside the body unwinds
+/// to. The mark opcode at the loop's entry is what makes those jumps safe.
+def cx_push_loop (cx : CbCx) (l_break : I64) (l_continue : I64) : CbCx :=
+    { cx with loops := List.cons (Pair.pair l_break l_continue) cx.loops }
+
+def cx_pop_loop (cx : CbCx) : CbCx :=
+    match cx.loops {
+        List.empty => cx,
+        List.cons _ rest => { cx with loops := rest },
+    }
 
 def cx_define_label (cx : CbCx) (label : I64) : CbCx :=
     { cx with labels := List.cons (Pair.pair label cx.len) cx.labels }
@@ -294,6 +318,9 @@ def cx_collect_one (cx : CbCx) (s : CbStmt) : Result String CbCx :=
                     },
             },
         CbStmtNode.st_while _c body => cx_collect cx [body],
+        CbStmtNode.st_do body _c => cx_collect cx [body],
+        CbStmtNode.st_break _l => Result.ok cx,
+        CbStmtNode.st_continue _l => Result.ok cx,
         CbStmtNode.st_expr _e _d => Result.ok cx,
         CbStmtNode.st_return _v => Result.ok cx,
         CbStmtNode.st_empty => Result.ok (cx_emit cx cb_op_const_undefined),
@@ -404,7 +431,8 @@ def cx_function_go (cx : CbCx) (name : String) (params : List CbParam)
         { cx with code := cb_idmap_empty, len := 0i64, names := List.empty,
             name_count := 0i64, strings := List.empty, string_count := 0i64,
             vars := List.empty, hoisted := List.empty, next_label := 0i64,
-            labels := List.empty, fixups := List.empty, fn_count := cx.fn_count + 1i64 } in
+            labels := List.empty, fixups := List.empty, loops := List.empty,
+            fn_count := cx.fn_count + 1i64 } in
     match Clone.clone body {
         Pair.pair b_run b_keep =>
             match cx_body sub b_run {
@@ -473,6 +501,9 @@ def cx_stmt (cx : CbCx) (s : CbStmt) : Result String CbCx :=
             },
         CbStmtNode.st_if c t f => cx_stmt_if cx c t f,
         CbStmtNode.st_while c body => cx_stmt_while cx c body,
+        CbStmtNode.st_do b c2 => cx_stmt_do cx b c2,
+        CbStmtNode.st_break label => cx_stmt_break cx label,
+        CbStmtNode.st_continue label => cx_stmt_continue cx label,
         CbStmtNode.st_return v =>
             match v {
                 Option.some e =>
@@ -592,26 +623,99 @@ def cx_stmt_while (cx : CbCx) (c : CbExpr) (body : CbStmt) : Result String CbCx 
     }
 
 /// The loop proper, with the labels as parameters (the match-binder rule).
+/// The mark goes down BEFORE the top label: it records the stack depth and
+/// env a break/continue unwinds to, and every exit -- test-false or break --
+/// lands on the `unmark` at the end label, so marks balance per loop entry.
 def cx_stmt_while_go (cx : CbCx) (c : CbExpr) (body : CbStmt) (l_top : I64) (l_end : I64)
     : Result String CbCx :=
-    let cx3 : CbCx := cx_define_label cx l_top in
-    match cx_expr cx3 c {
+    let cx3 : CbCx := cx_emit cx cb_op_mark in
+    let cx4 : CbCx := cx_define_label cx3 l_top in
+    match cx_expr cx4 c {
         Result.err e => Result.err e,
-        Result.ok cx4 =>
-            let cx5 : CbCx := cx_emit_jump cx4 cb_op_jump_if_false l_end in
-            match cx_stmt cx5 body {
+        Result.ok cx5 =>
+            let cx6 : CbCx := cx_emit_jump cx5 cb_op_jump_if_false l_end in
+            match cx_stmt (cx_push_loop cx6 l_end l_top) body {
                 Result.err err => Result.err err,
-                Result.ok cx6 =>
+                Result.ok cx7 =>
+                    let cx8 : CbCx := cx_pop_loop cx7 in
                     // a `while` discards its body's value every iteration and
                     // answers `undefined` (interp's `cb_while_go_gate`)
-                    let cx7 : CbCx :=
-                        cx_emit_jump (cx_emit cx6 cb_op_pop) cb_op_jump l_top in
-                    // l_end points AT the `undefined` push, not past it: the
-                    // exit jump is the only way into the loop's answer, so it
-                    // must land on the push itself. (An `if` without `else`
-                    // is the opposite shape -- its then-path jumps PAST the
-                    // else code -- which is why the two define differently.)
-                    Result.ok (cx_emit (cx_define_label cx7 l_end) cb_op_const_undefined),
+                    let cx9 : CbCx :=
+                        cx_emit_jump (cx_emit cx8 cb_op_pop) cb_op_jump l_top in
+                    // l_end points AT the `unmark`, which the `undefined`
+                    // push follows: every exit -- test-false or break --
+                    // lands there, so the mark pops exactly once per entry.
+                    // (An `if` without `else` is the opposite shape -- its
+                    // then-path jumps PAST the else code.)
+                    Result.ok (cx_emit (cx_emit (cx_define_label cx9 l_end) cb_op_unmark)
+                        cb_op_const_undefined),
+            },
+    }
+
+/// `do body while (c)`: the body runs once before the test, and the
+/// continue target is the TEST, not the body top -- the interpreter's
+/// unlabeled `continue` re-tests (`cb_do_continue` -> `cb_do_test_mine`).
+#[terminating]
+def cx_stmt_do (cx : CbCx) (body : CbStmt) (c : CbExpr) : Result String CbCx :=
+    match cx_new_label cx {
+        Pair.pair l_body cx1 =>
+            match cx_new_label cx1 {
+                Pair.pair l_test cx2 =>
+                    match cx_new_label cx2 {
+                        Pair.pair l_end cx3 => cx_stmt_do_go cx3 body c l_body l_test l_end,
+                    },
+            },
+    }
+
+def cx_stmt_do_go (cx : CbCx) (body : CbStmt) (c : CbExpr) (l_body : I64) (l_test : I64)
+    (l_end : I64) : Result String CbCx :=
+    let cx4 : CbCx := cx_emit cx cb_op_mark in
+    let cx5 : CbCx := cx_define_label cx4 l_body in
+    match cx_stmt (cx_push_loop cx5 l_end l_test) body {
+        Result.err e => Result.err e,
+        Result.ok cx6 =>
+            let cx7 : CbCx := cx_pop_loop cx6 in
+            // the body's value is discarded, as the interpreter discards it
+            let cx8 : CbCx := cx_define_label (cx_emit cx7 cb_op_pop) l_test in
+            match cx_expr cx8 c {
+                Result.err err => Result.err err,
+                Result.ok cx9 =>
+                    let cx10 : CbCx := cx_emit_jump cx9 cb_op_jump_if_true l_body in
+                    // the fallthrough lands on the unmark at l_end, which the
+                    // `undefined` push follows -- the loop answers `undefined`
+                    // (interp's `cb_do_again`)
+                    Result.ok (cx_emit (cx_emit (cx_define_label cx10 l_end) cb_op_unmark)
+                        cb_op_const_undefined),
+            },
+    }
+
+/// `break`/`continue` out of the innermost loop. Labeled forms stay refused
+/// (labeled statements are not compilable yet); a bare break with no
+/// enclosing loop is a compile error, which the all-or-nothing rule turns
+/// into an interpreter fallback.
+def cx_stmt_break (cx : CbCx) (label : Option String) : Result String CbCx :=
+    match label {
+        Option.some _ => Result.err "a labeled break is not compilable yet",
+        Option.none => cx_loop_unwind cx 0i64,
+    }
+
+def cx_stmt_continue (cx : CbCx) (label : Option String) : Result String CbCx :=
+    match label {
+        Option.some _ => Result.err "a labeled continue is not compilable yet",
+        Option.none => cx_loop_unwind cx 1i64,
+    }
+
+/// Emit the unwind-jump to the innermost loop's break (kind 0) or continue
+/// (kind 1) label.
+def cx_loop_unwind (cx : CbCx) (kind : I64) : Result String CbCx :=
+    match cx.loops {
+        List.empty =>
+            Result.err "a break or continue outside a loop is not compilable yet",
+        List.cons p _ =>
+            match p {
+                Pair.pair l_break l_continue =>
+                    Result.ok (cx_emit_unwind_jump cx
+                        (if I64.beq kind 0i64 then l_break else l_continue)),
             },
     }
 
