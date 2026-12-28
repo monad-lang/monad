@@ -74,7 +74,7 @@ pure model, with the refinement to natives still assumed.
 | A3 | step determinism | blocked | captured-motive hole: induction over steps captures the state |
 | A3 | small-program correctness (sum 1..n) | blocked | same; needs MoMath vocabulary (on the `momath` branch) |
 | A4 | x86-64 emitted-subset model matches hardware | differential | scoped to what `codegen/src/emit.mo` emits; ledger says so |
-| A5 | "the bytes print what the interpreter returns" | assumed | needs A4 + process model; stated, not claimed |
+| A5 | "the bytes print what the interpreter returns" | differential | PARTIAL 2026-12-28: process model with write/exit syscalls + output channel landed; harness compares stdout bytes + exit code, five fixtures agree (hello: 17 stdout bytes + exit 7 reproduced exactly). ELF loading via motes/elf not landed (buf-feature question untested) |
 | B1 | the interpreter agrees with the small-step semantics on the pinned corpus | blocked | captured-motive hole; semantics defs themselves are A/B1 work |
 | B2 | parser round-trip, elaboration soundness | blocked | removes the frontend from the TCB; gated on compiler-core-verification |
 | B3 | exprc capstone: model-run bytes equal the interpreter's result | blocked | the template theorem; needs A1-A3 + the hole fix |
