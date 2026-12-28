@@ -69,8 +69,8 @@ pure model, with the refinement to natives still assumed.
 |---|---|---|---|
 | A0 | word-model ops (`U32`/`U64` over `Nat`) match the native bitops | assumed → differential | refinement theorems planned; KAT-style vectors against the natives today |
 | A1 | RV64 decode is total on well-formed encodings | blocked | captured-motive hole (below) bars the induction |
-| A1 | the step function executes RV64I per the unprivileged spec | differential | QEMU (`qemu-riscv64`) comparison, A2 harness |
-| A2 | model and QEMU agree on the fixture programs | differential | `scripts/check-isa-differential.sh` (planned) |
+| A1 | the step function executes RV64I per the unprivileged spec | differential | 17 hand-assembled program tests (2026-12-28); QEMU comparison is A2 |
+| A2 | model and QEMU agree on the fixture programs | differential | `scripts/check-isa-differential.sh` (planned; llvm-mc + ld.lld + qemu-riscv64 pipeline verified feasible 2026-12-28, exit code as observation channel) |
 | A3 | step determinism | blocked | captured-motive hole: induction over steps captures the state |
 | A3 | small-program correctness (sum 1..n) | blocked | same; needs MoMath vocabulary (on the `momath` branch) |
 | A4 | x86-64 emitted-subset model matches hardware | differential | scoped to what `codegen/src/emit.mo` emits; ledger says so |
