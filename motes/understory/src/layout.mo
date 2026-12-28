@@ -488,7 +488,7 @@ def box_height_of (env : LayoutEnv) (node : StyledNode) (available : F64) : F64 
         }
 
 /// An element's outer height: its content, plus padding, border and margin.
-#[terminating]
+#[partial]
 def element_height (env : LayoutEnv) (node : StyledNode) (available : F64) : F64 :=
     let cs : ComputedStyle := style_of_node env node in
     let outer_edges : F64 := vertical_edges (ComputedStyle.padding cs) (ComputedStyle.border cs) in
@@ -515,7 +515,7 @@ def element_height (env : LayoutEnv) (node : StyledNode) (available : F64) : F64
 /// and are measured by the inline path. A mixed run is handled by the same fold the arrange
 /// pass uses, so measure and arrange cannot disagree about where a line breaks -- which is
 /// the one invariant that keeps the two passes honest.
-#[terminating]
+#[partial]
 def children_height (env : LayoutEnv) (children : List NodeKey) (available : F64) : F64 :=
     flow_height env children available 0.0 0.0
 
@@ -543,7 +543,7 @@ def flow_height (env : LayoutEnv) (children : List NodeKey) (available : F64) (l
 /// line's height (`line_tallest`) to the new line's: the first version returned the new
 /// line alone, which measured a two-line paragraph as one line -- a bug the gate caught
 /// (`test_a_run_that_does_not_fit_starts_a_new_line`).
-#[terminating]
+#[partial]
 def item_height (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (available : F64)
     (line_used : F64) (line_tallest : F64) : F64 :=
     // `display: none` costs no height and does not disturb the open line, so it is checked
@@ -564,7 +564,7 @@ def item_height (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (ava
 /// charging it a line would add a blank line per inter-element run in a pretty-printed document.
 /// `StyledNode.is_blank_run` is the shared statement of that rule, and `box_height_of` applies
 /// the same one to a run measured on its own.
-#[terminating]
+#[partial]
 def wrap_measured (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (text : String)
     (available : F64) (line_used : F64) (line_tallest : F64) : F64 :=
     if StyledNode.is_blank_run text
@@ -576,7 +576,7 @@ def wrap_measured (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (t
 /// A run wider than the line wraps at WORD boundaries (A3): `plan_lines` breaks it into lines, and
 /// the height is the closed lines' heights plus the last line's. When the whole run fits on one
 /// line the plan holds exactly one line and this reduces to the single-line case.
-#[terminating]
+#[partial]
 def wrap_nonblank (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (text : String)
     (available : F64) (line_used : F64) (line_tallest : F64) : F64 :=
     let font : F64 := inherited_font_size_at env node in
@@ -602,7 +602,7 @@ def wrap_nonblank (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (t
 /// The first planned line CONTINUES the open line rather than starting a new one, which is why the
 /// plan is seeded with `line_used`: a run whose first word does not fit in the remaining space
 /// closes the open line "empty" and starts at the box's left edge.
-#[terminating]
+#[partial]
 def wrap_by_words (env : LayoutEnv) (rest : List NodeKey) (text : String) (font : F64)
     (line : F64) (available : F64) (line_used : F64) (line_tallest : F64) : F64 :=
     let pieces : List WordPiece := words_of text in
@@ -631,7 +631,7 @@ def wrap_height (env : LayoutEnv) (rest : List NodeKey) (available : F64) (line_
                 else f_add line (flow_height env rest available 0.0 0.0))
 
 /// The text/element split of the measure fold.
-#[terminating]
+#[partial]
 def item_height_of (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (available : F64)
     (line_used : F64) (line_tallest : F64) : F64 :=
     match StyledNode.text node {
@@ -670,7 +670,7 @@ def fits (_m : LayoutMetrics) (width : F64) (available : F64) (used : F64) : Boo
     Bool.not (f_lt available (f_add used width))
 
 /// An inline element's content width: its children's wanted width, or its declared one.
-#[terminating]
+#[partial]
 def inline_width (env : LayoutEnv) (node : StyledNode) (available : F64) : F64 :=
     let cs : ComputedStyle := style_of_node env node in
     if CssLength.is_auto (ComputedStyle.width cs)
@@ -683,7 +683,7 @@ def inline_width (env : LayoutEnv) (node : StyledNode) (available : F64) : F64 :
     else resolve_length (ComputedStyle.width cs) available 0.0
 
 /// The wanted width of `children`: the sum of their inline widths on one line.
-#[terminating]
+#[partial]
 def children_width (env : LayoutEnv) (children : List NodeKey) (available : F64) : F64 :=
     match children {
         List.empty => 0.0,
@@ -696,7 +696,7 @@ def children_width (env : LayoutEnv) (children : List NodeKey) (available : F64)
     }
 
 /// One node's wanted width.
-#[terminating]
+#[partial]
 def item_width (env : LayoutEnv) (node : StyledNode) (available : F64) : F64 :=
     match StyledNode.text node {
         Option.some text =>
@@ -824,7 +824,7 @@ def content_box_of (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64)
 /// Built on `content_box_of` so this path and M4's `bands_run` cannot disagree about the inset
 /// or the available width -- the divergence the header calls out as the thing two copies of
 /// this arithmetic would reintroduce.
-#[terminating]
+#[partial]
 def block_box (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64) (depth : I64)
     (available : F64) : Placed :=
     // `available` is the CONTAINING BLOCK's content width, threaded from the caller -- not
@@ -846,7 +846,7 @@ def block_box (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64) (depth :
 ///
 /// The simplification is that an inline element does not split across lines: v1 puts it on
 /// one line or pushes it to the next. S6's inline flow is about TEXT runs, which do wrap.
-#[terminating]
+#[partial]
 def inline_box (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64) (depth : I64)
     (available : F64) : Placed :=
     let cs : ComputedStyle := style_of_node env node in
@@ -902,7 +902,7 @@ def block_width (cs : ComputedStyle) (available : F64) : F64 :=
 /// This is `flow_height`'s fold with the positions materialised instead of summed, and the
 /// two must agree on where a line breaks -- they call the same `fits` and the same
 /// `LayoutMetrics` questions, which is what keeps measure and arrange one machine.
-#[terminating]
+#[partial]
 def arrange_children (env : LayoutEnv) (children : List NodeKey) (x : F64) (y : F64)
     (available : F64) (depth : I64) : Placed :=
     arrange_flow env children x y available depth Placed.empty 0.0 0.0
@@ -933,7 +933,7 @@ def arrange_flow (env : LayoutEnv) (children : List NodeKey) (x : F64) (y : F64)
 /// push the inline line either. Skipping it here (rather than only in `arrange_node`) is what
 /// makes the CHILD path honour it -- `arrange_flow` reaches this def directly, never through
 /// `arrange_node`, which is the bug `test_a_none_child_produces_no_box` caught.
-#[terminating]
+#[partial]
 def arrange_item (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (x : F64) (y : F64)
     (available : F64) (depth : I64) (acc : Placed) (line_used : F64) (line_tallest : F64)
     : Placed :=
@@ -942,7 +942,7 @@ def arrange_item (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (x 
     else arrange_item_of env rest node x y available depth acc line_used line_tallest
 
 /// The text/element split of the arrange fold.
-#[terminating]
+#[partial]
 def arrange_item_of (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (x : F64) (y : F64)
     (available : F64) (depth : I64) (acc : Placed) (line_used : F64) (line_tallest : F64)
     : Placed :=
@@ -987,7 +987,7 @@ def arrange_item_of (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) 
 /// A BLANK run emits nothing and advances nothing -- the same rule `item_height_of` applies, and
 /// the reason measure and arrange still agree after A2: a run that measure charges no line must
 /// not be placed either, or a pretty-printed document would measure short and arrange tall.
-#[terminating]
+#[partial]
 def arrange_text_run (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (text : String)
     (x : F64) (y : F64) (available : F64) (depth : I64) (acc : Placed) (line_used : F64)
     (line_tallest : F64) : Placed :=
@@ -1007,7 +1007,7 @@ def arrange_text_run (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode)
 /// first continuing the open line and the rest starting at the box's left edge on successive
 /// lines. Measure and arrange therefore call the SAME planner, which is the invariant
 /// `layout.mo`'s header states.
-#[terminating]
+#[partial]
 def arrange_run_on_line (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (text : String)
     (x : F64) (y : F64) (available : F64) (depth : I64) (acc : Placed) (line_used : F64)
     (line_tallest : F64) (font : F64) (width : F64) (line : F64) : Placed :=
@@ -1091,7 +1091,7 @@ def text_run_at (x : F64) (y : F64) (text : String) (font : F64) (node : StyledN
 /// inherits, and only the chain knows the value. `color_is_set` distinguishes "declared" from
 /// "declared as nothing", so `color: transparent` on a parent does not become black for a child
 /// that declares nothing -- it stays unset all the way up, which is what CSS's inheritance does.
-#[terminating]
+#[partial]
 pub def inherited_color_at (env : LayoutEnv) (node : StyledNode) : I64 :=
     match StyledNode.parent node {
         Option.none => own_color env node default_text_color,
@@ -1138,7 +1138,7 @@ def style_of_node (env : LayoutEnv) (node : StyledNode) : ComputedStyle :=
 /// Recursive over PARENT links, which costs the node's depth rather than the document's
 /// size. `option_chain` cannot be used (it would need the parent's `StyledNode`, and this
 /// walk only needs a number), and a memo would be a cache in a pure stage.
-#[terminating]
+#[partial]
 def inherited_font_size_at (env : LayoutEnv) (node : StyledNode) : F64 :=
     match StyledNode.parent node {
         Option.none => own_font_size node default_font_size,
@@ -1182,7 +1182,7 @@ def line_height_at (env : LayoutEnv) (node : StyledNode) : F64 :=
     }
 
 /// `node`'s own or inherited `line-height`, or `none` when nothing on the chain declares one.
-#[terminating]
+#[partial]
 def declared_line_height (env : LayoutEnv) (node : StyledNode) : Option F64 :=
     match declared_line_height_here env node (inherited_font_size_at env node) {
         Option.some px => Option.some px,

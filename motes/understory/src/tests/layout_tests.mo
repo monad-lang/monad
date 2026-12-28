@@ -65,6 +65,16 @@ def ident_decl (prop : String) (value : String) : List CssDecl :=
 def shorthand (prop : String) (values : List String) : List CssDecl :=
     List.cons (CssDecl.plain prop (numbers values)) List.empty
 
+/// `prop` with `values` already built as components -- the form a test needs when it
+/// mixes a keyword with a number (`border-top: 2px solid`), which `shorthand`'s
+/// `List String` cannot express because it turns every element into a NUMBER.
+///
+/// Distinct from `shorthand` on purpose: passing a `List Component` to that one is a
+/// type error the self-hosted checker does not report but the Rust host does, so a
+/// caller that reaches for it here gets the right def rather than a silent mismatch.
+def with_components (prop : String) (values : List Component) : List CssDecl :=
+    List.cons (CssDecl.plain prop values) List.empty
+
 /// Source spellings as number components, in order.
 #[terminating]
 def numbers (values : List String) : List Component :=
@@ -109,7 +119,7 @@ def root_node_of (child_count : I64) (decls : List CssDecl) : StyledNode :=
         parent := Option.none }
 
 /// `count` keys starting at slot `from`.
-#[terminating]
+#[partial]
 def keys_from (from : I64) (count : I64) : List NodeKey :=
     if I64.lt count 1i64
     then List.empty
@@ -121,7 +131,7 @@ def keys_from (from : I64) (count : I64) : List NodeKey :=
 /// behind a handle because a list is affine, and each element is consed straight onto the
 /// new list (`StyledNode` is `Copy`, so the element is duplicated by the compiler). This is
 /// the same shape `style.mo`'s `duplicate_decls` uses for `CssDecl`.
-#[terminating]
+#[partial]
 def copy_nodes (handle : Shared (List StyledNode)) (acc : List StyledNode) : List StyledNode :=
     Shared.read handle (fn nodes =>
         match nodes {
@@ -166,7 +176,7 @@ def leaf_from (index : I64) (handle : Shared (List CssDecl)) : StyledNode :=
 /// it is read in.
 
 /// An owned copy of the declarations behind `handle`, consed onto `acc` in order.
-#[terminating]
+#[partial]
 def copy_decls (handle : Shared (List CssDecl)) (acc : List CssDecl) : List CssDecl :=
     Shared.read handle (fn decls =>
         match decls {
@@ -390,7 +400,7 @@ def test_an_auto_longhand_margin_leaves_the_edge_alone : Bool :=
     // which would silently un-centre a page whose author wrote `margin-left: auto`.
     let decls : List CssDecl :=
         List.append (one "margin" (List.cons "0" (List.cons "8px" List.empty)))
-            (shorthand "margin-left" (List.cons (Component.ident "auto") List.empty)) in
+            (with_components "margin-left" (List.cons (Component.ident "auto") List.empty)) in
     let m : Edges := ComputedStyle.margin (ComputedStyle.of_decls decls) in
     F64.beq m.left 8.0
 
@@ -444,7 +454,7 @@ def test_a_unitless_line_height_multiplies_the_font_size : Bool :=
 def test_line_height_normal_is_auto : Bool :=
     // `normal` leaves the height to the measurer -- collapsing it to a number here would bake
     // one measurer's answer into the cascade.
-    CssLength.is_auto (ComputedStyle.line_height (ComputedStyle.of_decls (shorthand "line-height" (List.cons (Component.ident "normal") List.empty))))
+    CssLength.is_auto (ComputedStyle.line_height (ComputedStyle.of_decls (with_components "line-height" (List.cons (Component.ident "normal") List.empty))))
 
 #[test]
 def test_a_px_line_height_is_its_value : Bool :=
@@ -507,7 +517,7 @@ def test_max_width_lowers_a_wider_declared_width : Bool :=
 def test_max_width_auto_leaves_the_width_alone : Bool :=
     let decls : List CssDecl :=
         List.append (one "width" (List.cons "300px" List.empty))
-            (shorthand "max-width" (List.cons (Component.ident "auto") List.empty)) in
+            (with_components "max-width" (List.cons (Component.ident "auto") List.empty)) in
     F64.beq (CssLength.px_or (ComputedStyle.width (ComputedStyle.of_decls decls)) 0.0) 300.0
 
 // WHAT IS *NOT* HERE, and why: `font-weight` and `text-align`.

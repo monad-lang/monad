@@ -45,13 +45,13 @@ def block_decl (h : String) : List CssDecl :=
     List.cons (CssDecl.plain "display" (List.cons (Component.ident "block") List.empty))
         (num_decl "height" h)
 
-#[terminating]
+#[partial]
 def keys_from (from : I64) (count : I64) : List NodeKey :=
     if I64.lt count 1i64
     then List.empty
     else List.cons (NodeKey.of 0i64 from) (keys_from (I64.add from 1i64) (I64.sub count 1i64))
 
-#[terminating]
+#[partial]
 def copy_nodes (handle : Shared (List StyledNode)) (acc : List StyledNode) : List StyledNode :=
     Shared.read handle (fn nodes =>
         match nodes {

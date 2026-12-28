@@ -158,7 +158,7 @@ def parse_ops (lines : List String) (acc : List DomOp) : Result ScriptError Scri
 /// not handle a `match` on one type variable's `Result` inside another's (AGENTS.md's
 /// "match on two different type variables"), and flattening is also the shape that reads
 /// best -- a blank line, an error, and an op are three answers, not a two-level test.
-#[terminating]
+#[partial]
 def parse_step (line : String) (rest : List String) (acc : List DomOp)
     : Result ScriptError ScriptEffect :=
     match parse_line line {
@@ -168,7 +168,7 @@ def parse_step (line : String) (rest : List String) (acc : List DomOp)
 
 /// `parsed` is `none` for a blank line (neither an op nor an error: a `console.log ""` is an
 /// ordinary thing for a script to do).
-#[terminating]
+#[partial]
 def parse_parsed (parsed : Option DomOp) (rest : List String) (acc : List DomOp)
     : Result ScriptError ScriptEffect :=
     match parsed {
@@ -339,13 +339,13 @@ def attr_of_split (pair : Split) : Attr :=
         { name, value } => Attr.of_value name value,
     }
 
-#[terminating]
+#[partial]
 def split_at_eq (s : String) (i : I64) : Split :=
     if I64.beq i (String.length s)
     then { name := s, value := Option.none }
     else split_at_eq_at s i (String.beq (String.slice s i 1i64) "=")
 
-#[terminating]
+#[partial]
 def split_at_eq_at (s : String) (i : I64) (is_eq : Bool) : Split :=
     if is_eq
     then
@@ -371,7 +371,7 @@ pub struct SplitKey {
     index_text : String,
 }
 
-#[terminating]
+#[partial]
 def split_at_colon (text : String) (i : I64) : Option SplitKey :=
     if I64.beq i (String.length text)
     then Option.none

@@ -223,14 +223,24 @@ pub def style_cascade (sheets : List Sheet) (doc : Document) : StyledTree :=
 pub def style_document (sheets : List Sheet) (doc : Document) : StyledTree :=
     style_ranked (List.cons ua_ranked (author_ranked sheets)) doc
 
+/// One sheet as an `author`-origin `RankedSheet`.
+///
+/// Its own def rather than a literal inside `author_ranked`'s `List.cons`, because a
+/// BARE struct literal in ARGUMENT position mis-infers in the Rust host: `monad-rs
+/// check motes/understory` reported `` `List.cons` has no field named `origin` `` at the
+/// `author_ranked` arm -- the literal's fields were resolving against `List.cons`
+/// itself. It did not surface from a plain load, only from the meta re-check
+/// `#[derive BEq]` performs, so it reached CI (`pre-commit-checks`) while
+/// `monad check` stayed green. A declared return type is the shape both hosts accept.
+def rank_author (sheet : Sheet) : RankedSheet :=
+    { origin := Origin.origin_author, parsed := parse_sheet_selectors sheet }
+
 /// Every sheet ranked as an AUTHOR sheet, with its selectors parsed once.
 #[terminating]
 def author_ranked (sheets : List Sheet) : List RankedSheet :=
     match sheets {
         List.empty => List.empty,
-        List.cons head tail =>
-            List.cons { origin := Origin.origin_author, parsed := parse_sheet_selectors head }
-                (author_ranked tail),
+        List.cons head tail => List.cons (rank_author head) (author_ranked tail),
     }
 
 /// The user-agent sheet, ranked as such.
@@ -530,7 +540,7 @@ def custom_chain (parsed : Shared (List RankedSheet)) (arena : Shared (List Node
     List.append parents (bindings_of (slot_decls parsed arena slot) List.empty)
 
 /// The custom properties of the element at `link` and every ancestor of it, oldest first.
-#[terminating]
+#[partial]
 def custom_chain_at (parsed : Shared (List RankedSheet)) (arena : Shared (List Node))
     (link : Option NodeKey) : List Binding :=
     match link {
@@ -539,7 +549,7 @@ def custom_chain_at (parsed : Shared (List RankedSheet)) (arena : Shared (List N
     }
 
 /// `custom_chain_at` at arena position `p`.
-#[terminating]
+#[partial]
 def custom_chain_linked (parsed : Shared (List RankedSheet)) (arena : Shared (List Node))
     (p : I64) : List Binding :=
     match element_slot arena p {
@@ -549,6 +559,7 @@ def custom_chain_linked (parsed : Shared (List RankedSheet)) (arena : Shared (Li
 
 /// `custom_chain_linked`'s element arm, named so `slot` may be read twice (`ArenaSlot` is `Copy`,
 /// a `match` binder is not).
+#[partial]
 def chain_linked (parsed : Shared (List RankedSheet)) (arena : Shared (List Node))
     (slot : ArenaSlot) : List Binding :=
     let parents : List Binding := custom_chain_at parsed arena slot.parent in
@@ -579,7 +590,7 @@ def collect_all (parsed : Shared (List RankedSheet)) (element : CssElement) : Li
     number_from 0i64 (gather parsed element)
 
 /// Every sheet's matches, concatenated in input order.
-#[terminating]
+#[partial]
 def gather (parsed : Shared (List RankedSheet)) (element : CssElement) : List Matched :=
     Shared.read parsed (fn sheets =>
         match sheets {
@@ -594,7 +605,7 @@ def ranked_matches (r : RankedSheet) (element : CssElement) : List Matched :=
     matched_declarations_parsed r.parsed element r.origin
 
 /// `ms` with order indices assigned from `from`, in list order.
-#[terminating]
+#[partial]
 def number_from (from : I64) (ms : List Matched) : List Matched :=
     match ms {
         List.empty => List.empty,
@@ -877,7 +888,7 @@ pub instance Copy StylePlan {
 /// `workers` below 1 clamps to 1: a batch of ZERO slots would fork a fiber that does nothing, and
 /// the same clamp `layout.mo`'s `clamp_workers` makes. `slots <= 0` gives NO batches rather than
 /// one empty one, so an empty document forks nothing.
-#[terminating]
+#[partial]
 def split_slots (slots : I64) (first : I64) (left : I64)
     (acc : List StyleBatch) : List StyleBatch :=
     if I64.lt slots 1i64 then List.reverse acc
@@ -921,7 +932,7 @@ def clamp_style_workers (n : I64) : I64 :=
 /// for the reason `layout.mo`'s `run_fold` records: an affine list cannot be a `match` scrutinee
 /// and its arm's argument, the pattern that would do both in one step (`as whole`) is miscompiled
 /// as of 2026-12-15, and an `I64` counter dodges both problems for free.
-#[terminating]
+#[partial]
 def batch_nodes (plan : StylePlan) (slot : I64) (left : I64) (acc : List StyledNode)
     : List StyledNode :=
     if I64.lt left 1i64 then List.reverse acc
@@ -1049,7 +1060,7 @@ pub def style_reference (node_count : I64) (sheets : List Sheet) : StyledTree :=
 /// resolve here -- the bare class method is selected and a compiled binary then reports
 /// "no instance found" at RUNTIME, which cost a debugging round; a hand-written walk is
 /// both clearer and checkable.)
-#[terminating]
+#[partial]
 def repeat_node (node_count : I64) (decls : Shared (List CssDecl)) : List StyledNode :=
     if I64.lt node_count 1i64 then List.empty
     else
@@ -1063,7 +1074,7 @@ def repeat_node (node_count : I64) (decls : Shared (List CssDecl)) : List Styled
 /// `CssDecl` is `Copy`, so each element is duplicated by the compiler; the list spine is
 /// what is rebuilt here. `acc` is the reverse accumulator that keeps this self-recursive
 /// (and therefore a loop once `#[terminating]` is honoured).
-#[terminating]
+#[partial]
 def duplicate_decls (ds : Shared (List CssDecl)) (acc : List CssDecl) : List CssDecl :=
     Shared.read ds (fn decls =>
         match decls {

@@ -114,7 +114,7 @@ def apply_ops (d : Document) (ops : List DomOp) : Result DomOpError Document :=
     }
 
 /// One op, then the rest: a fold whose step can fail.
-#[terminating]
+#[partial]
 def apply_one (d : Document) (op : DomOp) (rest : List DomOp)
     : Result DomOpError Document :=
     match op {

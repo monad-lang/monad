@@ -233,7 +233,7 @@ def styled_at (styles : List StyledNode) (index : I64) : Option StyledNode :=
 /// reuse it because a `LayoutEnv` is not part of `Placed` and rebuilding one would be geometry
 /// paint is not allowed to consult. The walk is over `StyledNode.parent` links, so it costs a
 /// node's depth.
-#[terminating]
+#[partial]
 def font_size_of (env : PaintEnv) (node : StyledNode) : F64 :=
     match StyledNode.parent node {
         Option.none => own_font_size node default_font_size,
@@ -247,7 +247,7 @@ def font_size_of (env : PaintEnv) (node : StyledNode) : F64 :=
 /// `LayoutEnv`'s `Array`, and a `LayoutEnv` is not part of `Placed` -- rebuilding one would be
 /// exactly the geometry paint is not allowed to consult. `own_font_size` IS shared, so the two
 /// stages cannot disagree about what a declaration block says.
-#[terminating]
+#[partial]
 def inherited_through (env : PaintEnv) (node : StyledNode) (parent_key : NodeKey) : F64 :=
     match styled_at env.styles (NodeKey.index parent_key) {
         Option.none => own_font_size node default_font_size,

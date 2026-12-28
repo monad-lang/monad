@@ -84,14 +84,14 @@ def doc_of (n : I64) : Document :=
         Document.of_roots nodes roots 1i64
 
 /// Keys `[from, from + count)`. `count < 1` is empty: `I64` has `lt`/`gt` and no `le`.
-#[terminating]
+#[partial]
 def key_list (from : I64) (count : I64) : List NodeKey :=
     if I64.lt count 1i64 then List.empty
     else List.cons (NodeKey.of 0i64 from) (key_list (I64.add from 1i64) (I64.sub count 1i64))
 
 /// `count` leaf nodes. The index is not carried in the node, so the whole list is the
 /// same value repeated -- which is all the reference layout reads.
-#[terminating]
+#[partial]
 def leaf_nodes (from : I64) (count : I64) : List Node :=
     if I64.lt count 1i64 then List.empty
     else List.cons (node_leaf "div" List.empty) (leaf_nodes (I64.add from 1i64) (I64.sub count 1i64))

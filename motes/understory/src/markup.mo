@@ -141,7 +141,7 @@ def html_error_render (e : Html.ParseError) (source : String) : String :=
     String.concat_list [at, ": ", message]
 
 /// How many newlines `s` holds.
-#[terminating]
+#[partial]
 def count_newlines (s : String) : I64 :=
     if String.is_empty s then 0i64
     else
@@ -157,7 +157,7 @@ def count_newlines (s : String) : I64 :=
 #[terminating]
 def last_line_start (s : String) : I64 := last_line_start_go s 0i64 0i64
 
-#[terminating]
+#[partial]
 def last_line_start_go (s : String) (i : I64) (last : I64) : I64 :=
     if String.is_empty s then last
     else
@@ -451,7 +451,7 @@ def convert_children (kids : List Html.Node) (link : Link) (built : Build)
 ///
 /// A sibling the arena drops (a comment) contributes no key and no slot, and the rest continue in
 /// the SAME build -- which is why the `none` arm does not have to thread a "nothing happened" build.
-#[terminating]
+#[partial]
 def convert_step (child : Html.Node) (rest : List Html.Node) (link : Link) (built : Build)
     : Option (Pair (List NodeKey) Build) :=
     match convert_one child link built {

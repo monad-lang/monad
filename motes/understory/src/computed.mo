@@ -291,7 +291,7 @@ def split_dimension (text : String) : Pair String String :=
     split_at_longest_number text (String.length text)
 
 /// Split `text` at `at`, descending while the head is not a number.
-#[terminating]
+#[partial]
 def split_at_longest_number (text : String) (at : I64) : Pair String String :=
     if I64.lt at 1i64 then
         // Nothing numeric at all: the whole text is the "unit" of an unparseable value.
@@ -894,7 +894,7 @@ def hex_value (b : U8) : I64 :=
 ///
 /// A compiled `String.get s i` for `i != 0` pays a `strlen` (`init/src/string.mo:57`), and a
 /// colour literal is at most six bytes, so the drop-walk is both exact and cheap.
-#[terminating]
+#[partial]
 def byte_of (s : String) (at : I64) : Option U8 :=
     if I64.lt at 0i64 then Option.none
     else if String.is_empty s then Option.none

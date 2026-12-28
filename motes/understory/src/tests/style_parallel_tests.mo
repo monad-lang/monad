@@ -396,7 +396,7 @@ def test_the_partition_is_contiguous_and_complete_over_a_grid : Bool :=
     check_slots 0i64 0i64
 
 /// The outer loop of the grid: `slots` from 0 to 20.
-#[terminating]
+#[partial]
 def check_slots (slots : I64) (workers : I64) : Bool :=
     if I64.gt slots 20i64 then Bool.true
     else
@@ -404,7 +404,7 @@ def check_slots (slots : I64) (workers : I64) : Bool :=
             (check_slots (I64.add slots 1i64) workers)
 
 /// The inner loop of the grid: `workers` from 0 to 9, then the next `slots`.
-#[terminating]
+#[partial]
 def check_workers (slots : I64) (workers : I64) : Bool :=
     if I64.gt workers 9i64 then Bool.true
     else

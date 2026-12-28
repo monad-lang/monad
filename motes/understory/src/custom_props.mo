@@ -93,7 +93,7 @@ pub def bindings_of (decls : List CssDecl) (acc : List Binding) : List Binding :
 /// Searched to the END because the chain is ancestor-first: the nearest declaration is the one that
 /// wins, which is CSS's inheritance rule and the reason the caller concatenates instead of
 /// prepending.
-#[terminating]
+#[partial]
 pub def lookup (chain : Shared (List Binding)) (name : String) (found : Option (List Component))
     : Option (List Component) :=
     Shared.read chain (fn bindings =>
