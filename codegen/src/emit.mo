@@ -54,6 +54,7 @@ use lib::decls {
 }
 use lib::tco {apply_self_tco}
 use lib::static_dispatch {maybe_fold_static_dicts}
+use lib::inline_embed {maybe_embed_inline}
 use lib::qualify {qualified_def_name_str, qualify_modules}
 use lib::free_names {collect_referenced_names, free_names_of_term}
 use lang::typecheck::traverse {term_map_children}
@@ -7834,8 +7835,9 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
                                         // so kernel bodies keep dictionary dispatch; the
                                         // fold only covers the plain defs emitted here.
                                         let emit_decls <- maybe_fold_static_dicts reachable_decls;
+                                        let emit_decls_inline <- maybe_embed_inline emit_decls;
                                         let mod_raw : LLVMModule :=
-                                            compile_db_module_ownership emit_decls ownership
+                                            compile_db_module_ownership emit_decls_inline ownership
                                                 (List.map (fn (k : CompiledKernel) => CompiledKernel.entry k) kernels)
                                                 source_path debug_files triple;
                                         // The thunks an exporter names: the SAME two

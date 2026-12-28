@@ -43,6 +43,20 @@ def direct_ops_loop (n : I64) (acc : F64) : F64 :=
     then acc
     else direct_ops_loop (I64.sub n 1) (F64.sub (F64.add acc (F64.mul 1.5 2.0)) 0.25)
 
+/// M3/A2 leg: the same accumulate body as a small helper called per
+/// iteration. With MONAD_INLINE unset this is one direct call per iteration
+/// (the emitter's existing static-call path -- plan A1, already present);
+/// with MONAD_INLINE=1 the helper's body embeds at the call site and the
+/// call disappears. Compare this arm across the two runs.
+#[inline]
+def accumulate_step (acc : F64) : F64 := F64.sub (F64.add acc (F64.mul 1.5 2.0)) 0.25
+
+#[partial]
+def inline_helper_loop (n : I64) (acc : F64) : F64 :=
+    if I64.lt n 1
+    then acc
+    else inline_helper_loop (I64.sub n 1) (accumulate_step acc)
+
 def bench_enabled : IO Bool := do {
     let v <- get_env "MONAD_BENCH";
     return (match v { Option.some _ => true, Option.none => false })
@@ -63,9 +77,13 @@ def bench_class_ops_against_direct_prims : IO Bool := do {
         let t2 <- Bench.now;
         let b := direct_ops_loop n 0.0;
         let t3 <- Bench.now;
+        let t4 <- Bench.now;
+        let c := inline_helper_loop n 0.0;
+        let t5 <- Bench.now;
         let _ <- ms "class ops:    " (I64.sub t1 t0);
         let _ <- ms "direct prims: " (I64.sub t3 t2);
+        let _ <- ms "inline helper:" (I64.sub t5 t4);
         println (String.concat "checksum: " (F64.to_string a));
-        return (F64.beq a b)
+        return (F64.beq a b && F64.beq b c)
     }
 }
