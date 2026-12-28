@@ -99,11 +99,15 @@ pub def Rope.slice (r : Rope) (start : I64) (len : I64) : String :=
 /// WHO PAYS THIS: every save (`commands.mo`'s `cmd_write_buffer`), every
 /// `publishDiagnostics` placement (`LspSession.diagnostics_against` builds
 /// its `LineIndex` from the whole text) and every LSP `didChange`.
+/// The `leaf` fast path `Rope.slice` used to have is deliberately GONE rather
+/// than kept behind a second constructor pattern: it can only fire for a rope
+/// that is a single leaf (a file under `Rope.chunk_bytes`), and keeping it
+/// would cost a `Rope.node` destructuring whose only job is to answer "is this
+/// a leaf" -- a wide positional pattern on a sum, which the style ratchet
+/// counts. One `leaf_texts` walk answers the same question for every shape,
+/// and for the single-leaf case `concat_list` allocates once and copies once.
 pub def Rope.to_string (r : Rope) : String :=
-    match r {
-        Rope.leaf t => t,
-        Rope.node _ _ _ _ _ => String.concat_list (Rope.leaf_texts r)
-    }
+    String.concat_list (Rope.leaf_texts r)
 
 // ── Building ────────────────────────────────────────────────────────────
 //

@@ -21,6 +21,7 @@
 /// not have to learn about panes at all.
 use init::shared {Shared}
 use lib::types {Selections, Pane, SplitTree}
+use lib::instances {}
 use lib::model {EditorState, EditorState.active_of, EditorState.with_active,
     EditorState.selections_of, EditorState.with_selections}
 use lib::selection {Selections.cursor}

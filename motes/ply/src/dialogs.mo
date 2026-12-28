@@ -19,6 +19,9 @@
 
 use init::shared {Shared}
 use lib::types {ConfirmKind}
+
+// The mote's `Copy` instances, so `ConfirmKind` resolves as one HERE too.
+use lib::instances {}
 use lib::keymap {Continuation, Continuation.keys_of, Continuation.command_of}
 use tui::widgets::dialog
     {DialogModel, DialogOption, Dialog.make, Dialog.with_default}

@@ -44,6 +44,7 @@ use toolkit::position {PositionEncoding, LineIndex, LineInfo, WirePosition,
     line_index_of_source, line_at, position_encoding_from_string,
     wire_of_location, offset_of_wire, wire_position_mk}
 use lib::types {Rope, Selections}
+use lib::instances {}
 use lib::rope {Rope.to_string, Rope.of_string}
 
 // ── The features gd/gr/K name ────────────────────────────────────────────

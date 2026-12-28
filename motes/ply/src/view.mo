@@ -63,6 +63,10 @@ use lib::config {Config, Options, Options.gutter_of}
 use lib::pane {panes_of, pane_at, pane_from_state, pane_selections, pane_scroll,
     pane_hscroll, split_single}
 use lib::types {Pane, SplitTree}
+
+// The mote's `Copy` instances, so `Pane`/`SplitTree` resolve as ones HERE too
+// (`instances.mo` carries them; a file that uses a value twice must see them).
+use lib::instances {}
 use lib::highlight {Highlight.config_for, Highlight.config_from, Highlight.lex, Highlight.segments, LanguageConfig}
 use tui::types {LayoutSize, TextStyle, TextSegment, Key, Rect}
 use tui::layout {layout_row, layout_column}

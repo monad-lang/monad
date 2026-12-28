@@ -17,6 +17,7 @@ use lib::commands {ply_walk, ply_walk_skip, ply_relative, ply_walk_max_depth,
 use lib::model {Document, Document.of_text, EditorState, EditorState.init,
     EditorState.with_mode, EditorState.with_picker_files}
 use lib::types {Mode}
+use lib::instances {}
 use lib::view {View.view, ply_dialog_width, ply_dialog_height}
 use tui::types {Screen, Cell}
 use tui::core {mk_screen, mk_rect, screen_get_cell}

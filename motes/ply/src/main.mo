@@ -46,7 +46,7 @@ use lib::languages {Languages, LoadedLanguages, Languages.empty, Languages.merge
     Languages.parse, ParseProblems, ParseProblems.show}
 use tui::tui {App, run_app}
 use tui::terminal {Terminal.size}
-use std::stream {StreamError}
+use std::stream {StreamError, StreamError.is_not_found}
 
 // ── argv ─────────────────────────────────────────────────────────────────
 
@@ -297,22 +297,22 @@ def read_languages_nothing : IO LoadedLanguages := do {
     return (LoadedLanguages.mk Languages.empty List.empty)
 }
 
-/// The existing/missing/broken cases.
+/// The existing/missing/broken cases, decided by the READ rather than by a
+/// `file_exists` probe first.
+///
+/// One syscall, not two, and no TOCTOU window between them: `read_file` answers
+/// `StreamError.is_not_found` for the case the probe was there to detect, and
+/// "absent" is exactly "not found" -- a PERMISSION error on an existing file is
+/// a mistake the user made and gets its problem line, which the probe's answer
+/// could not distinguish from absence.
 def read_languages_file (p : String) : IO LoadedLanguages := do {
-    let exists <- IO.file_exists (Path.path p);
-    if exists
-    then read_languages_present p
-    else read_languages_nothing
-}
-
-/// A file that exists: parse it. The `Result`'s error is a problem line, and a
-/// successful parse is the registry.
-def read_languages_present (p : String) : IO LoadedLanguages := do {
-    let r <- IO.read_file (Path.path p);
+    let r <- IO.read_file (Path.unsafe p);
     match r {
         Result.ok text => return languages_parsed p text,
         Result.err e =>
-            return (LoadedLanguages.mk Languages.empty
+            if StreamError.is_not_found e
+            then read_languages_nothing
+            else return (LoadedLanguages.mk Languages.empty
                 (List.cons (String.concat label_languages e.message) List.empty))
     }
 }
@@ -351,19 +351,21 @@ def read_config_nothing : IO Config := do {
 /// One config file: the empty config when it does not exist (most users have
 /// no `config.toml`), the parsed config when it does, one problem line when it
 /// exists but will not read.
+///
+/// ONE READ, not a `file_exists` probe followed by one. The probe was two
+/// syscalls and a TOCTOU window for an answer the read already carries:
+/// `StreamError.is_not_found` IS "this file does not exist", and every other
+/// error is a file the user wrote wrong and wants to hear about. `Path.unsafe`
+/// is the boundary constructor for a string that came from an env var or a
+/// constant -- `std::path`'s own rule (see `Path.unsafe`'s doc).
 def read_config_file (p : String) (label : String) : IO Config := do {
-    let exists <- IO.file_exists (Path.path p);
-    if exists
-    then read_config_existing p label
-    else read_config_nothing
-}
-
-/// The existing-file case.
-def read_config_existing (p : String) (label : String) : IO Config := do {
-    let r <- IO.read_file (Path.path p);
+    let r <- IO.read_file (Path.unsafe p);
     match r {
         Result.ok text => return Config.parse text label,
-        Result.err e => return config_read_problem p e
+        Result.err e =>
+            if StreamError.is_not_found e
+            then read_config_nothing
+            else return config_read_problem p e
     }
 }
 
