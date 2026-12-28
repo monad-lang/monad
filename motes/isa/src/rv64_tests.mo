@@ -280,3 +280,72 @@ def test_lb_sign_extends : Bool :=
         Option.none => false,
         Option.some s => rv64_expect [Pair.pair n2 (word_not (w64c 127))] (w64c 12) s
     }
+
+// ── Process model tests (A5) ─────────────────────────────────────────
+
+use lib::rv64 {
+    RV64Process, rv64_proc_mk, rv64_proc_step, rv64_proc_run_halt,
+    rv64_proc_expect, rv64_set_reg, rv64_load_bytes, rv64_set_pc,
+}
+
+def n10t : Nat := Nat.of_i64 10
+def n11t : Nat := Nat.of_i64 11
+def n12t : Nat := Nat.of_i64 12
+def n17t : Nat := Nat.of_i64 17
+
+def base1k : Word := w64c 4096
+def buf_addr : Word := w64c 256
+
+/// A process with one ECALL at 0x1000, pc there, a7 and a0 set.
+def proc_setup (a7 : I64) (a0 : I64) : RV64Process :=
+    let m1 : RV64State := rv64_load base1k [w32c 0x73] rv64_state_zero in
+    let m2 : RV64State := rv64_set_pc base1k m1 in
+    let m3 : RV64State := rv64_set_reg n17t (w64c a7) m2 in
+    let m4 : RV64State := rv64_set_reg n10t (w64c a0) m3 in
+    rv64_proc_mk m4 List.empty
+
+/// write(1, buf, 2) with "AB" at buf: output gains both bytes, a0
+/// returns the count 2, and the process keeps running.
+#[test]
+def test_proc_write_appends_output : Bool :=
+    let m1 : RV64State := rv64_load base1k [w32c 0x73] rv64_state_zero in
+    let m2 : RV64State := rv64_load_bytes buf_addr [w8c 0x41, w8c 0x42] m1 in
+    let m3 : RV64State := rv64_set_pc base1k m2 in
+    let m4 : RV64State := rv64_set_reg n17t (w64c 64) m3 in
+    let m5 : RV64State := rv64_set_reg n10t (w64c 1) m4 in
+    let m6 : RV64State := rv64_set_reg n11t buf_addr m5 in
+    let m7 : RV64State := rv64_set_reg n12t (w64c 2) m6 in
+    let p0 : RV64Process := rv64_proc_mk m7 List.empty in
+    match rv64_proc_step p0 {
+        Pair.pair halted p =>
+            Bool.and (Bool.not halted)
+                (rv64_proc_expect [w8c 0x41, w8c 0x42] (w8c 2) p)
+    }
+
+/// exit(7) halts the process with the code left in a0.
+#[test]
+def test_proc_exit_halts_with_code : Bool :=
+    match rv64_proc_run_halt (Nat.of_i64 8) (proc_setup 93 7) {
+        Pair.pair halted p =>
+            Bool.and halted (rv64_proc_expect List.empty (w8c 7) p)
+    }
+
+/// An unknown syscall number halts (recorded A5 scope decision).
+#[test]
+def test_proc_unknown_syscall_halts : Bool :=
+    match rv64_proc_run_halt (Nat.of_i64 8) (proc_setup 999 0) {
+        Pair.pair halted p =>
+            Bool.and halted (rv64_proc_expect List.empty (w8c 0) p)
+    }
+
+/// EBREAK halts the process without syscall dispatch.
+#[test]
+def test_proc_ebreak_halts : Bool :=
+    let ebreak : Word := word_or (w32c 0x73) (wsh 20 (w32c 1)) in
+    let m1 : RV64State := rv64_load base1k [ebreak] rv64_state_zero in
+    let m2 : RV64State := rv64_set_pc base1k m1 in
+    let p0 : RV64Process := rv64_proc_mk m2 List.empty in
+    match rv64_proc_run_halt (Nat.of_i64 8) p0 {
+        Pair.pair halted p =>
+            Bool.and halted (rv64_proc_expect List.empty (w8c 0) p)
+    }

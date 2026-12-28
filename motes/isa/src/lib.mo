@@ -16,9 +16,11 @@ pub use lib::word {
 
 // A1: the RV64 machine model. Exported for the tests and the A2 harness.
 pub use lib::rv64 {
-    RV64State, RV64Inst,
+    RV64State, RV64Inst, RV64Halt, RV64Process,
     rv64_state_mk, rv64_state_zero,
     rv64_decode, rv64_step, rv64_run, rv64_run_halt,
     rv64_reg, rv64_pc, rv64_mem_read, rv64_expect,
-    rv64_load, rv64_load_bytes, rv64_set_pc,
+    rv64_load, rv64_load_bytes, rv64_set_pc, rv64_set_reg,
+    rv64_proc_mk, rv64_proc_zero, rv64_proc_step, rv64_proc_run_halt,
+    rv64_proc_reg, rv64_proc_output, rv64_proc_output_beq, rv64_proc_expect,
 }
