@@ -1226,6 +1226,19 @@ jobs:
             --profile "$HOME/.monad-ci-devshell" \
             -c scripts/check-mlir-differential.sh --require "$MONAD_CI_BIN"
 
+      # ISA differential (A2 of plans/bootstrapping/isa-formalization-and-
+      # verified-compiler.md): the RV64 model in motes/isa runs the same
+      # fixture programs as qemu-riscv64 and the exit codes must agree.
+      # SKIP-CLEAN on purpose (no --require): the CI devshell does not
+      # carry qemu-riscv64, so this step runs where the toolchain exists
+      # and skips cleanly where it does not. Promote to --require when the
+      # devshell gains qemu + llvm-mc.
+      - name: ISA differential (RV64 model vs qemu-riscv64)
+        run: |
+          nix develop --no-pure-eval --accept-flake-config \
+            --profile "$HOME/.monad-ci-devshell" \
+            -c scripts/check-isa-differential.sh "$MONAD_CI_BIN"
+
       # Phase 6: the linalg front door. Builds one binary containing the
       # naive and the structured forms of the same 192x192 matmul, asserts
       # the structured kernel really took the tiled `linalg.matmul` path (a

@@ -18,6 +18,7 @@ pub use lib::word {
 pub use lib::rv64 {
     RV64State, RV64Inst,
     rv64_state_mk, rv64_state_zero,
-    rv64_decode, rv64_step, rv64_run,
-    rv64_reg, rv64_pc, rv64_mem_read, rv64_expect, rv64_load,
+    rv64_decode, rv64_step, rv64_run, rv64_run_halt,
+    rv64_reg, rv64_pc, rv64_mem_read, rv64_expect,
+    rv64_load, rv64_load_bytes, rv64_set_pc,
 }

@@ -444,19 +444,19 @@ def bool_word (b : Bool) : Word :=
         false => wconst 0
     }
 
-def rv64_exec (inst : RV64Inst) (xregs : List Word) (pc : Word) (memory : List (Pair Word Word)) : Option RV64State :=
+def rv64_exec (inst : RV64Inst) (xregs : List Word) (pc : Word) (memory : List (Pair Word Word)) : Pair Bool RV64State :=
     match inst {
         RV64Inst.rv_lui rd imm =>
-            Option.some (rv64_state_mk (regs_write_rd rd imm xregs) (pc4 pc) memory),
+            Pair.pair false (rv64_state_mk (regs_write_rd rd imm xregs) (pc4 pc) memory),
         RV64Inst.rv_auipc rd imm =>
-            Option.some (rv64_state_mk (regs_write_rd rd (word_add pc imm) xregs) (pc4 pc) memory),
+            Pair.pair false (rv64_state_mk (regs_write_rd rd (word_add pc imm) xregs) (pc4 pc) memory),
         RV64Inst.rv_jal rd imm =>
-            Option.some (rv64_state_mk (regs_write_rd rd (pc4 pc) xregs) (word_add pc imm) memory),
+            Pair.pair false (rv64_state_mk (regs_write_rd rd (pc4 pc) xregs) (word_add pc imm) memory),
         RV64Inst.rv_jalr rd rs1 imm =>
             match regs_read1 rs1 xregs {
                 Pair.pair v1 x1 =>
                     let target : Word := word_and (word_add v1 imm) (word_not (wconst 1)) in
-                    Option.some (rv64_state_mk (regs_write_rd rd (pc4 pc) x1) target memory)
+                    Pair.pair false (rv64_state_mk (regs_write_rd rd (pc4 pc) x1) target memory)
             },
         RV64Inst.rv_beq rs1 rs2 imm => exec_branch rs1 rs2 imm xregs pc memory word_beq,
         RV64Inst.rv_bne rs1 rs2 imm => exec_branch rs1 rs2 imm xregs pc memory (fn a b => Bool.not (word_beq a b)),
@@ -495,9 +495,9 @@ def rv64_exec (inst : RV64Inst) (xregs : List Word) (pc : Word) (memory : List (
         RV64Inst.rv_srl rd rs1 rs2 => exec_shift_reg rd rs1 rs2 xregs pc memory word_shr,
         RV64Inst.rv_sra rd rs1 rs2 => exec_shift_reg rd rs1 rs2 xregs pc memory word_sar,
         RV64Inst.rv_fence =>
-            Option.some (rv64_state_mk xregs (pc4 pc) memory),
-        RV64Inst.rv_ecall => Option.none,
-        RV64Inst.rv_ebreak => Option.none
+            Pair.pair false (rv64_state_mk xregs (pc4 pc) memory),
+        RV64Inst.rv_ecall => Pair.pair true (rv64_state_mk xregs pc memory),
+        RV64Inst.rv_ebreak => Pair.pair true (rv64_state_mk xregs pc memory)
     }
 
 // ── Exec shape helpers ─────────────────────────────────────────────────
@@ -508,87 +508,87 @@ def rv64_exec (inst : RV64Inst) (xregs : List Word) (pc : Word) (memory : List (
 
 def exec_branch (rs1 : Nat) (rs2 : Nat) (imm : Word)
     (xregs : List Word) (pc : Word) (memory : List (Pair Word Word))
-    (cmp : Word -> Word -> Bool) : Option RV64State :=
+    (cmp : Word -> Word -> Bool) : Pair Bool RV64State :=
     match regs_read2 rs1 rs2 xregs {
         Pair.pair vs x1 => match vs {
             Pair.pair v1 v2 =>
-                Option.some (rv64_state_mk x1 (branch_target pc imm (cmp v1 v2)) memory)
+                Pair.pair false (rv64_state_mk x1 (branch_target pc imm (cmp v1 v2)) memory)
         }
     }
 
 def exec_load (rd : Nat) (rs1 : Nat) (imm : Word) (nbytes : Nat) (nbits : Nat)
     (xregs : List Word) (pc : Word) (memory : List (Pair Word Word))
-    (ext : Nat -> Word -> Word) : Option RV64State :=
+    (ext : Nat -> Word -> Word) : Pair Bool RV64State :=
     match regs_read1 rs1 xregs {
         Pair.pair base x1 =>
             match mem_read_n nbytes (word_add base imm) memory {
                 Pair.pair raw mem1 =>
-                    Option.some (rv64_state_mk (regs_write_rd rd (ext nbits raw) x1) (pc4 pc) mem1)
+                    Pair.pair false (rv64_state_mk (regs_write_rd rd (ext nbits raw) x1) (pc4 pc) mem1)
             }
     }
 
 def exec_store (rs1 : Nat) (rs2 : Nat) (imm : Word) (nbytes : Nat)
-    (xregs : List Word) (pc : Word) (memory : List (Pair Word Word)) : Option RV64State :=
+    (xregs : List Word) (pc : Word) (memory : List (Pair Word Word)) : Pair Bool RV64State :=
     match regs_read2 rs1 rs2 xregs {
         Pair.pair vs x1 => match vs {
             Pair.pair v1 v2 =>
                 let mem1 : List (Pair Word Word) := mem_write_n nbytes (word_add v1 imm) v2 memory in
-                Option.some (rv64_state_mk x1 (pc4 pc) mem1)
+                Pair.pair false (rv64_state_mk x1 (pc4 pc) mem1)
         }
     }
 
 def exec_opimm (rd : Nat) (rs1 : Nat) (imm : Word)
     (xregs : List Word) (pc : Word) (memory : List (Pair Word Word))
-    (op : Word -> Word -> Word) : Option RV64State :=
+    (op : Word -> Word -> Word) : Pair Bool RV64State :=
     match regs_read1 rs1 xregs {
         Pair.pair v1 x1 =>
-            Option.some (rv64_state_mk (regs_write_rd rd (op v1 imm) x1) (pc4 pc) memory)
+            Pair.pair false (rv64_state_mk (regs_write_rd rd (op v1 imm) x1) (pc4 pc) memory)
     }
 
 def exec_opimm_cmp (rd : Nat) (rs1 : Nat) (imm : Word)
     (xregs : List Word) (pc : Word) (memory : List (Pair Word Word))
-    (cmp : Word -> Word -> Bool) : Option RV64State :=
+    (cmp : Word -> Word -> Bool) : Pair Bool RV64State :=
     match regs_read1 rs1 xregs {
         Pair.pair v1 x1 =>
-            Option.some (rv64_state_mk (regs_write_rd rd (bool_word (cmp v1 imm)) x1) (pc4 pc) memory)
+            Pair.pair false (rv64_state_mk (regs_write_rd rd (bool_word (cmp v1 imm)) x1) (pc4 pc) memory)
     }
 
 def exec_shift_imm (rd : Nat) (rs1 : Nat) (shamt : Nat)
     (xregs : List Word) (pc : Word) (memory : List (Pair Word Word))
-    (shift : Nat -> Word -> Word) : Option RV64State :=
+    (shift : Nat -> Word -> Word) : Pair Bool RV64State :=
     match regs_read1 rs1 xregs {
         Pair.pair v1 x1 =>
-            Option.some (rv64_state_mk (regs_write_rd rd (shift shamt v1) x1) (pc4 pc) memory)
+            Pair.pair false (rv64_state_mk (regs_write_rd rd (shift shamt v1) x1) (pc4 pc) memory)
     }
 
 def exec_op (rd : Nat) (rs1 : Nat) (rs2 : Nat)
     (xregs : List Word) (pc : Word) (memory : List (Pair Word Word))
-    (op : Word -> Word -> Word) : Option RV64State :=
+    (op : Word -> Word -> Word) : Pair Bool RV64State :=
     match regs_read2 rs1 rs2 xregs {
         Pair.pair vs x1 => match vs {
             Pair.pair v1 v2 =>
-                Option.some (rv64_state_mk (regs_write_rd rd (op v1 v2) x1) (pc4 pc) memory)
+                Pair.pair false (rv64_state_mk (regs_write_rd rd (op v1 v2) x1) (pc4 pc) memory)
         }
     }
 
 def exec_op_cmp (rd : Nat) (rs1 : Nat) (rs2 : Nat)
     (xregs : List Word) (pc : Word) (memory : List (Pair Word Word))
-    (cmp : Word -> Word -> Bool) : Option RV64State :=
+    (cmp : Word -> Word -> Bool) : Pair Bool RV64State :=
     match regs_read2 rs1 rs2 xregs {
         Pair.pair vs x1 => match vs {
             Pair.pair v1 v2 =>
-                Option.some (rv64_state_mk (regs_write_rd rd (bool_word (cmp v1 v2)) x1) (pc4 pc) memory)
+                Pair.pair false (rv64_state_mk (regs_write_rd rd (bool_word (cmp v1 v2)) x1) (pc4 pc) memory)
         }
     }
 
 def exec_shift_reg (rd : Nat) (rs1 : Nat) (rs2 : Nat)
     (xregs : List Word) (pc : Word) (memory : List (Pair Word Word))
-    (shift : Nat -> Word -> Word) : Option RV64State :=
+    (shift : Nat -> Word -> Word) : Pair Bool RV64State :=
     match regs_read2 rs1 rs2 xregs {
         Pair.pair vs x1 => match vs {
             Pair.pair v1 v2 =>
                 let sh : Nat := word_to_nat (word_take (Nat.of_i64 6) v2) in
-                Option.some (rv64_state_mk (regs_write_rd rd (shift sh v1) x1) (pc4 pc) memory)
+                Pair.pair false (rv64_state_mk (regs_write_rd rd (shift sh v1) x1) (pc4 pc) memory)
         }
     }
 
@@ -597,18 +597,22 @@ def exec_shift_reg (rd : Nat) (rs1 : Nat) (rs2 : Nat)
 def rv64_fetch (pc : Word) (memory : List (Pair Word Word)) : Pair Word (List (Pair Word Word)) :=
     mem_read_n n4 pc memory
 
-def rv64_step_parts (xregs : List Word) (pc : Word) (memory : List (Pair Word Word)) : Option RV64State :=
+def rv64_step_parts (xregs : List Word) (pc : Word) (memory : List (Pair Word Word)) : Pair Bool RV64State :=
     match rv64_fetch pc memory {
         Pair.pair inst mem1 =>
             match rv64_decode inst {
-                Option.none => Option.none,
+                Option.none => Pair.pair true (rv64_state_mk xregs pc mem1),
                 Option.some decoded => rv64_exec decoded xregs pc mem1
             }
     }
 
-/// One step: fetch, decode, execute. `Option.none` means halted --
-/// ECALL, EBREAK, or an illegal encoding (A5 will separate these).
-pub def rv64_step (s : RV64State) : Option RV64State :=
+/// One step: fetch, decode, execute. The result pairs the next state
+/// with whether the machine HALTED -- ECALL, EBREAK, or an illegal
+/// encoding (A5 will separate these). The pair shape (rather than
+/// Option) is what lets a runner inspect the state AT the halt; the
+/// halting instruction changes no state, so the halted state is the
+/// pre-instruction state with the fetch's (content-identical) memory.
+pub def rv64_step (s : RV64State) : Pair Bool RV64State :=
     match s {
         { xregs, pc, memory } => rv64_step_parts xregs pc memory
     }
@@ -618,8 +622,24 @@ pub def rv64_run (n : Nat) (s : RV64State) : Option RV64State :=
     match n {
         Nat.zero => Option.some s,
         Nat.succ k => match rv64_step s {
-            Option.none => Option.none,
-            Option.some s1 => rv64_run k s1
+            Pair.pair halted s1 => match halted {
+                true => Option.none,
+                false => rv64_run k s1
+            }
+        }
+    }
+
+/// Run until the machine halts or `n` steps elapse, returning the final
+/// state and whether it halted -- what the A2 harness compares against
+/// QEMU. Fuel exhaustion reads as `false`.
+pub def rv64_run_halt (n : Nat) (s : RV64State) : Pair Bool RV64State :=
+    match n {
+        Nat.zero => Pair.pair false s,
+        Nat.succ k => match rv64_step s {
+            Pair.pair halted s1 => match halted {
+                true => Pair.pair true s1,
+                false => rv64_run_halt k s1
+            }
         }
     }
 
@@ -672,6 +692,32 @@ pub def rv64_load (base : Word) (prog : List Word) (s : RV64State) : RV64State :
     match s {
         { xregs, pc, memory } =>
             rv64_state_mk xregs pc (load_into base prog memory)
+    }
+
+/// Set the pc. For the A2 harness, which loads a program at a chosen base.
+pub def rv64_set_pc (pc : Word) (s : RV64State) : RV64State :=
+    match s {
+        { xregs, memory, .. } => rv64_state_mk xregs pc memory
+    }
+
+/// Load byte words (8 bits each) at `base`, `base + 1`, ... For the A2
+/// harness, which receives raw .text bytes from the toolchain; the
+/// generated fixture converts each byte to a word at the trusted boundary.
+pub def rv64_load_bytes (base : Word) (bytes : List Word) (s : RV64State) : RV64State :=
+    match s {
+        { xregs, pc, memory } =>
+            rv64_state_mk xregs pc (load_bytes_into base bytes memory)
+    }
+
+/// `#[terminating bytes]`: same transformed-sibling shape as `load_into`
+/// above (address advanced, memory accumulated); the measure names the
+/// parameter that structurally descends, and it holds.
+#[terminating bytes]
+def load_bytes_into (addr : Word) (bytes : List Word) (mem : List (Pair Word Word)) : List (Pair Word Word) :=
+    match bytes {
+        List.empty => mem,
+        List.cons b rest =>
+            load_bytes_into (word_add addr (wconst 1)) rest (mem_write addr b mem)
     }
 
 /// `#[terminating prog]`: the address and memory arguments are TRANSFORMED
