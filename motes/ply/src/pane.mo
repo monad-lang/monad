@@ -335,16 +335,26 @@ pub def state_follows_pane (st : EditorState) (tree : SplitTree) (i : I64) : Edi
     match pane_at tree i {
         Option.none => st,
         Option.some pane =>
-            // THE PANE IS READ FOUR TIMES (which buffer, which caret, which
-            // scroll, which column). `Pane` is `Copy`, so the reads need no
-            // handle.
-            let focused : EditorState :=
-                EditorState.with_active st (pane_doc pane) in
-            let with_sel : EditorState :=
-                EditorState.with_selections focused (pane_selections pane) in
-            let with_line : EditorState :=
-                EditorState.with_scroll with_sel (pane_scroll pane) in
-            EditorState.with_hscroll with_line (pane_hscroll pane)
+            // THE PANE IS DESTRUCTURED ONCE, not read four times through its
+            // accessors. `Pane` carries a `Copy` instance, but the checker
+            // attributes a binder bound from a GENERIC constructor field with
+            // the constructor's DECLARED field type (`A`) rather than the
+            // scrutinee's instantiated one, so `Option Pane`'s payload is
+            // judged affine no matter what instance `Pane` has
+            // (`plans/type-system/univalence.md`'s "the affine walk cannot see
+            // a match binder's real type"). One destructuring is one read of
+            // the binder and gives the four fields as ordinary locals, which
+            // no rule counts.
+            match pane {
+                { doc, selections, scroll, hscroll } =>
+                    let focused : EditorState :=
+                        EditorState.with_active st doc in
+                    let with_sel : EditorState :=
+                        EditorState.with_selections focused selections in
+                    let with_line : EditorState :=
+                        EditorState.with_scroll with_sel scroll in
+                    EditorState.with_hscroll with_line hscroll
+            }
     }
 
 /// The FOCUSED pane's window, as `(line, col)` -- what a scroll command moves, and
@@ -356,7 +366,11 @@ pub def state_follows_pane (st : EditorState) (tree : SplitTree) (i : I64) : Edi
 pub def focused_scroll (tree : SplitTree) (i : I64) : Option (Pair I64 I64) :=
     match pane_at tree i {
         Option.none => Option.none,
+        // DESTRUCTURED ONCE for the reason `state_follows_pane` states: two
+        // accessor reads of a `Pane` bound out of `Option` are two uses of an
+        // affine binder as far as the checker can tell.
         Option.some pane =>
-            Option.some (Pair.pair (pane_scroll pane)
-                (pane_hscroll pane))
+            match pane {
+                { scroll, hscroll, .. } => Option.some (Pair.pair scroll hscroll)
+            }
     }

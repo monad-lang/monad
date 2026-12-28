@@ -309,12 +309,26 @@ def read_languages_file (p : String) : IO LoadedLanguages := do {
     let r <- IO.read_file (Path.unsafe p);
     match r {
         Result.ok text => return languages_parsed p text,
-        Result.err e =>
-            if StreamError.is_not_found e
-            then read_languages_nothing
-            else return (LoadedLanguages.mk Languages.empty
-                (List.cons (String.concat label_languages e.message) List.empty))
+        Result.err e => read_languages_problem e
     }
+}
+
+/// A `languages.toml` that will not read: absent is not a problem (most users
+/// have no `languages.toml`), and anything else is one.
+///
+/// A PLAIN DEF, not a `do` body: a `let` followed by a bare `if` as the last
+/// step of a `do` block is reported as `expected '('` at the `do` (the defect
+/// `plans/library-ideas/code-editor.md` records among ply's bug patterns), so
+/// the branch is the def's whole expression and each side is its own small def.
+def read_languages_problem (e : StreamError) : IO LoadedLanguages :=
+    if StreamError.is_not_found e
+    then read_languages_nothing
+    else read_languages_broken e
+
+/// The one problem line a broken `languages.toml` earns.
+def read_languages_broken (e : StreamError) : IO LoadedLanguages := do {
+    return (LoadedLanguages.mk Languages.empty
+        (List.cons (String.concat label_languages e.message) List.empty))
 }
 
 /// A parsed file: its registry, plus the sentence for a parse failure.
@@ -362,12 +376,28 @@ def read_config_file (p : String) (label : String) : IO Config := do {
     let r <- IO.read_file (Path.unsafe p);
     match r {
         Result.ok text => return Config.parse text label,
-        Result.err e =>
-            if StreamError.is_not_found e
-            then read_config_nothing
-            else return config_read_problem p e
+        Result.err e => read_config_problem e
     }
 }
+
+/// A `config.toml` that will not read: absent is the empty config, anything
+/// else is one problem line naming the path. A plain def for the reason
+/// `read_languages_problem` states.
+def read_config_problem (e : StreamError) : IO Config :=
+    if StreamError.is_not_found e
+    then read_config_nothing
+    else write_config_problem e
+
+/// The problem line for a config that exists but will not read, as an `IO`
+/// action so `read_config_problem`'s two arms have one type.
+def write_config_problem (e : StreamError) : IO Config := do {
+    return config_read_problem_from e
+}
+
+/// The same problem line, as the value.
+def config_read_problem_from (e : StreamError) : Config :=
+    Config.parse (String.concat "# " (String.concat label_config
+        (String.concat ": " e.message))) label_problem
 
 /// The config for a file that exists but will not read: one problem line.
 ///
@@ -534,14 +564,24 @@ def lsp_attach_result (st : EditorState) (t : Shared Child) (got : Result String
         },
         Result.ok session => do {
             let with_transport : EditorState := EditorState.with_transport st t;
-            let attached : EditorState := EditorState.with_lsp_session with_transport session;
-            // THE SESSION GOES TO BOTH the state and the buffer notice, so one
-            // `Shared` handle serves the two reads (`LspSession` is `Copy`, but
-            // the payload's type is not inferred from a match pattern here).
-            let sh := session;
-            lsp_open_buffers attached t (sh)
+            // THE SESSION GOES TO AN ANNOTATED DEF, which is where its type is
+            // written: a binder out of `Result`'s GENERIC field is attributed
+            // with the DECLARED type variable, so `LspSession`'s own `Copy`
+            // instance cannot match it here (`plans/type-system/univalence.md`).
+            // As a written-type parameter it can, and the two reads below are
+            // then ordinary shared reads.
+            lsp_attach_session with_transport t session
         }
     }
+}
+
+/// Attach a handshaked session: record it on the state, then tell the server
+/// about the first buffer. Split out so `session` carries a WRITTEN type and
+/// `Copy LspSession` resolves -- which is what lets the two reads below share it.
+def lsp_attach_session (st : EditorState) (t : Shared Child) (session : LspSession)
+    : IO EditorState := do {
+    let attached : EditorState := EditorState.with_lsp_session st session;
+    lsp_open_buffers attached t session
 }
 
 /// TELL THE SERVER ABOUT THE FIRST BUFFER, or it has nothing to have an opinion

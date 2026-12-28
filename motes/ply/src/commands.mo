@@ -1000,11 +1000,15 @@ def pane_direction (st : EditorState) (delta_row : I64) (delta_col : I64) (none_
     match ply_pane_direction st tree from delta_row delta_col {
         Option.none => Pair.pair (EditorState.with_status st none_msg) Cmd.none,
         Option.some next =>
-            // The index is read twice (the focus write, then the caret bridge);
-            // `I64` is `Copy`, so the reads need no handle.
+            // THE INDEX IS COPIED OUT FIRST. `I64` has a `Copy` instance, but a
+            // binder out of `Option`'s generic field is attributed with the
+            // field's DECLARED type `A`, so no instance matches it and two
+            // reads are two affine uses (`plans/type-system/univalence.md`).
+            // Binding it to a written `I64` local is what licenses the reuse.
+            let to : I64 := next in
             Pair.pair
-                (state_follows_pane (EditorState.with_focus st next) tree
-                    next)
+                (state_follows_pane (EditorState.with_focus st to) tree
+                    to)
                 Cmd.none
     }
 
@@ -1020,19 +1024,31 @@ def cmd_pane_close (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
         Option.none =>
             Pair.pair (EditorState.with_status st "cannot close the last pane") Cmd.none,
         Option.some fewer =>
-            // THE TREE IS READ TWICE (the count, then the focus change);
-            // `SplitTree` is `Copy`, so the reads need no handle.
-            if I64.beq (List.length (panes_of fewer)) 1
-            then
-                // ONE PANE LEFT: collapse to the plain editor, so the frames and
-                // the motions are the unsplit ones again -- not a one-leaf tree
-                // pretending to be a split.
-                Pair.pair (EditorState.without_split st) Cmd.none
-            else
-                let next : I64 := if I64.beq focus 0 then 0 else focus - 1 in
-                let focused : EditorState := EditorState.with_focus st next in
-                Pair.pair (state_follows_pane focused fewer next) Cmd.none
+            // ROUTED THROUGH AN ANNOTATED DEF, which is the documented remedy
+            // (`plans/type-system/view-migration-state.md`: "match binders
+            // routed through an annotated def ... because a match binder on an
+            // unresolved `Result` type is an anonymous `A` where no instance can
+            // be found"). As a PARAMETER with a written type, `tree` picks up
+            // `Copy SplitTree` normally, so the count and the focus bridge can
+            // both read it.
+            pane_closed st focus fewer
     }
+
+/// The pane-close body, split out so its tree is a written-type parameter and
+/// not a binder the checker cannot attribute.
+def pane_closed (st : EditorState) (focus : I64) (fewer : SplitTree)
+    : Pair EditorState (Cmd EditorMsg) :=
+    let remaining : I64 := List.length (panes_of fewer) in
+    if I64.beq remaining 1
+    then
+        // ONE PANE LEFT: collapse to the plain editor, so the frames and the
+        // motions are the unsplit ones again -- not a one-leaf tree pretending
+        // to be a split.
+        Pair.pair (EditorState.without_split st) Cmd.none
+    else
+        let next : I64 := if I64.beq focus 0 then 0 else focus - 1 in
+        let focused : EditorState := EditorState.with_focus st next in
+        Pair.pair (state_follows_pane focused fewer next) Cmd.none
 
 /// `Ctrl-w o` / `:only`: collapse everything but the focused pane.
 def cmd_pane_only (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
@@ -1325,18 +1341,28 @@ def line_step (st : EditorState) (delta : I64) : I64 :=
 def is_word_byte (b : Option U8) : Bool :=
     match b {
         Option.none => false,
-        Option.some c =>
-            // ASCII letters, digits and underscore; a multi-byte
-            // character's lead byte is above 0x7f and reads as a word
-            // byte, which is the right call for an identifier-bearing
-            // language and harmless for prose. `U8` is `Copy`, so the
-            // five range tests read it directly.
-            word_digit c
-                || word_upper c
-                || word_lower c
-                || word_underscore c
-                || U8.gt c 127u8
+        // THE BINDER IS PASSED ONCE, to a named def. ASCII letters, digits and
+        // underscore; a multi-byte character's lead byte is above 0x7f and
+        // reads as a word byte, which is the right call for an
+        // identifier-bearing language and harmless for prose.
+        //
+        // Why not the five range tests inline: `c` is a binder bound from a
+        // GENERIC constructor field (`Option A`), and the checker attributes
+        // it with the constructor's DECLARED field type (`A`) rather than the
+        // scrutinee's instantiated one (`U8`), so no `Copy U8` can match it
+        // and every further read is an affine second use
+        // (`plans/type-system/univalence.md`). One call is one use.
+        Option.some c => word_byte_five c
     }
+
+/// The five tests `is_word_byte` used to inline, in a def whose parameter
+/// carries a WRITTEN type -- which is what makes `Copy U8` resolve.
+def word_byte_five (c : U8) : Bool :=
+    word_digit c
+        || word_upper c
+        || word_lower c
+        || word_underscore c
+        || U8.gt c 127u8
 
 /// A digit: `0x30..=0x39`.
 def word_digit (c : U8) : Bool := U8.gt c 47u8 && Bool.not (U8.gt c 57u8)
@@ -1467,22 +1493,35 @@ def cmd_extend_line (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
 /// line's end. A bare cursor (empty span) selects its own line.
 def extend_line_sel (rope : Rope) (sel : Selections) (head : I64) : Selections :=
     match Selections.primary_sel sel {
+        // DESTRUCTURED ONCE, not read through two accessors: `Selection` is a
+        // `Copy` record, but a binder bound out of `Option`'s generic field is
+        // attributed with the field's DECLARED type (`A`), so `Copy` cannot
+        // match it and each accessor call is an affine second use
+        // (`plans/type-system/univalence.md`). One destructuring is one read.
         Option.some one =>
-            let lo : I64 := Selection.start one in
-            let hi : I64 := Selection.stop one in
-            let first_line : I64 := Rope.line_of rope lo in
-            // THE FIRST PRESS selects the head's line; A REPEAT
-            // extends by one: an empty span covers its own line and
-            // stops there, a non-empty span covers ONE PAST its last
-            // covered line. (`hi - 1` underflows on an empty span, so
-            // the guard reads the span's start instead.)
-            let last_covered : I64 :=
-                if I64.beq lo hi
-                then Rope.line_of rope lo
-                else Rope.line_of rope (hi - 1) + 1 in
-            let span_lo : I64 := Rope.line_start rope first_line in
-            let span_hi : I64 := Rope.line_content_end rope last_covered in
-            sel_from span_lo span_hi,
+            match one {
+                // ONE READ of the binder: the two fields come out of the
+                // destructuring as ordinary locals, and the ORDER is restated
+                // here because `anchor`/`head` are in drag order while every
+                // offset comparison wants the span's ends (`Selection.span`'s
+                // rule: `anchor > head` costs one swap, not a second path).
+                { anchor, head } =>
+                    let lo : I64 := if head < anchor then head else anchor in
+                    let hi : I64 := if head < anchor then anchor else head in
+                    let first_line : I64 := Rope.line_of rope lo in
+                    // THE FIRST PRESS selects the head's line; A REPEAT
+                    // extends by one: an empty span covers its own line and
+                    // stops there, a non-empty span covers ONE PAST its last
+                    // covered line. (`hi - 1` underflows on an empty span, so
+                    // the guard reads the span's start instead.)
+                    let last_covered : I64 :=
+                        if I64.beq lo hi
+                        then Rope.line_of rope lo
+                        else Rope.line_of rope (hi - 1) + 1 in
+                    let span_lo : I64 := Rope.line_start rope first_line in
+                    let span_hi : I64 := Rope.line_content_end rope last_covered in
+                    sel_from span_lo span_hi
+            },
         Option.none => sel_from head head
     }
 
@@ -2841,19 +2880,20 @@ def cmd_write_quit (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
 /// wrapped (that is the shape a write issues); anything else -- `Cmd.none` for
 /// the no-path refusal -- passes through untouched.
 def quit_on_save (cmd : Cmd EditorMsg) : Cmd EditorMsg :=
-    // The command is read twice (the arm's test, then the untouched answer),
-    // so it goes through one `Shared` handle -- the affine rule's own remedy
-    // for a value with no `Copy` instance.
-    let shared := cmd in
-    match shared {
+    // EVERY ARM REBUILDS. A `Cmd` carries three function payloads, so it has
+    // no `Copy` instance and no way to duplicate it: a match spends it once,
+    // and the arm's own sub-binders are the only copy of each payload there
+    // is. The five untouched arms therefore re-apply their own constructor
+    // rather than answering `cmd` -- which is also why the `Shared` handle
+    // that used to sit here is unnecessary (`Shared.get`'s view may not be
+    // returned as an owner anyway).
+    match cmd {
         Cmd.perform action => Cmd.perform (fn (_ : Unit) => write_then_quit action),
-        // The untouched arms return the OWNER. Returning `shared`
-        // here stores a view of `cmd` (`borrowed_value_escapes`).
-        Cmd.none => cmd,
-        Cmd.quit => cmd,
-        Cmd.dispatch _ => cmd,
-        Cmd.inspect _ => cmd,
-        Cmd.perform_async _ _ => cmd
+        Cmd.none => Cmd.none,
+        Cmd.quit => Cmd.quit,
+        Cmd.dispatch msg => Cmd.dispatch msg,
+        Cmd.inspect action => Cmd.inspect action,
+        Cmd.perform_async action on_error => Cmd.perform_async action on_error
     }
 
 /// Run the save and decide: success answers `EditorMsg.quit` (carrying the
@@ -2868,29 +2908,34 @@ def write_then_quit (action : Unit -> IO EditorMsg) : IO EditorMsg := do {
 /// The save's answer as the message to fold: the quit on success, the report
 /// on failure.
 def quit_msg_or (msg : EditorMsg) : EditorMsg :=
-    // The message is read twice in the failure arm (the test, then the
-    // answer), so one `Shared` handle serves both.
-    let shared := msg in
-    match shared {
-        EditorMsg.save_result ok _ =>
-            if ok then ply_quit_msg else msg,
-        // Untouched arms return the owner, not `shared` (a view).
-        EditorMsg.key _ => msg,
-        EditorMsg.resize _ _ => msg,
-        EditorMsg.tick => msg,
-        EditorMsg.lsp_idle => msg,
-        EditorMsg.quit => msg,
-        EditorMsg.lsp_frame _ => msg,
-        EditorMsg.lsp_chunk _ => msg,
-        EditorMsg.picker_files _ _ => msg,
-        EditorMsg.file_opened _ _ => msg,
-        EditorMsg.did_open _ _ _ => msg,
-        EditorMsg.wheel_notches _ => msg,
-        EditorMsg.click _ _ => msg,
-        EditorMsg.drag _ _ => msg,
-        EditorMsg.release _ _ => msg,
-        EditorMsg.pasted _ => msg
+    // EVERY ARM REBUILDS, for the reason `quit_on_save` states: a match spends
+    // its scrutinee, so the arm's own sub-binders are the only copy of the
+    // payload there is. `EditorMsg`'s payloads include lists and `Cmd`s, so it
+    // has no `Copy` instance either -- an untouched arm re-applies its own
+    // constructor instead of answering `msg`.
+    match msg {
+        EditorMsg.save_result ok _ => quit_msg_after_save ok,
+        EditorMsg.key ev => EditorMsg.key ev,
+        EditorMsg.resize rows cols => EditorMsg.resize rows cols,
+        EditorMsg.tick => EditorMsg.tick,
+        EditorMsg.lsp_idle => EditorMsg.lsp_idle,
+        EditorMsg.quit => EditorMsg.quit,
+        EditorMsg.lsp_frame frame => EditorMsg.lsp_frame frame,
+        EditorMsg.lsp_chunk chunk => EditorMsg.lsp_chunk chunk,
+        EditorMsg.picker_files files query => EditorMsg.picker_files files query,
+        EditorMsg.file_opened outcome path => EditorMsg.file_opened outcome path,
+        EditorMsg.did_open doc error => EditorMsg.did_open doc error,
+        EditorMsg.wheel_notches n => EditorMsg.wheel_notches n,
+        EditorMsg.click row col => EditorMsg.click row col,
+        EditorMsg.drag row col => EditorMsg.drag row col,
+        EditorMsg.release row col => EditorMsg.release row col,
+        EditorMsg.pasted text => EditorMsg.pasted text
     }
+
+/// A save that succeeded means the quit may proceed; one that failed leaves the
+/// quit message as it was. `ok` is the binder, read once.
+def quit_msg_after_save (ok : Bool) : EditorMsg :=
+    if ok then ply_quit_msg else EditorMsg.quit
 
 /// The quit message, built in its own def so the constructor is never
 /// spelled inline in a match arm (the constructor-shadowing risk).
@@ -4651,24 +4696,36 @@ def chord_dropped_status : String := "chord timed out -- keys cleared"
 /// THE SPELLING IS `keymap.mo`'s, so the title and the title-derived prefix keys
 /// cannot disagree.
 pub def pending_prefix_of (st : EditorState) : Option String :=
-    // THE SEQUENCE IS READ TWICE (the emptiness test, then the spelling), and a
-    // `List` is not `Copy`, so one handle serves both.
+    // THE SEQUENCE IS DUPLICATED ONCE, deliberately: the emptiness test needs a
+    // `List Key` and so does the spelling, and a `List` is not `Copy`. This is
+    // the affine rule's own sanctioned remedy (`Clone.clone` gives two owners
+    // out of one), and it is cheap -- the list is at most a chord's length.
     let keys := (EditorState.pending_of st) in
-    if List.is_empty keys
-    then Option.none
-    else pending_spelled st keys
+    match Clone.clone keys {
+        Pair.pair tested spelled =>
+            let empty : Bool := I64.beq (List.length tested) 0 in
+            if empty
+            then Option.none
+            else pending_spelled st spelled
+    }
 
 /// The spelled form when the sequence is really a prefix, else `none`.
 def pending_spelled (st : EditorState) (keys : (List Key)) : Option String :=
-    match Keymap.resolve (EditorState.bindings_of st) "normal" keys {
-
-        // A COMPLETE BINDING IS NOT A PREFIX: `g` alone starts `g g`, but a
-        // sequence that already matches has been acted on and `pending` is empty.
-        // Answering it here would flash a box for a key that just did something.
-        KeyResult.matched _ => Option.none,
-        KeyResult.prefix => Option.some (ply_keys_name keys),
-
-        KeyResult.unbound => Option.none
+    // THE SEQUENCE IS DUPLICATED ONCE, exactly as `pending_prefix_of` states:
+    // the resolver spends one owner and the spelling needs the other. A `List
+    // Key` has no `Copy` instance, and `Clone.clone` is the sanctioned way to
+    // ask for two owners rather than the affine rule's escape hatch.
+    match Clone.clone keys {
+        Pair.pair resolved spelled =>
+            match Keymap.resolve (EditorState.bindings_of st) "normal" resolved {
+                // A COMPLETE BINDING IS NOT A PREFIX: `g` alone starts `g g`, but
+                // a sequence that already matches has been acted on and `pending`
+                // is empty. Answering it here would flash a box for a key that
+                // just did something.
+                KeyResult.matched _ => Option.none,
+                KeyResult.prefix => Option.some (ply_keys_name spelled),
+                KeyResult.unbound => Option.none
+            }
     }
 
 /// The tick arm's guide step: open the box when the pending chord has been idle for
@@ -5163,22 +5220,34 @@ def insert_and_ask (st : EditorState) (char_cmd : Cmd EditorMsg) (session : LspS
 /// redundant `didChange` the request supersedes.
 def insert_command_pair (asked : EditorState) (char_cmd : Cmd EditorMsg) (ask_cmd : Cmd EditorMsg)
     : Pair EditorState (Cmd EditorMsg) :=
-    // ONE TEST, NOT A MATCH ON BOTH: matching `ask_cmd` and returning it in a
-    // second arm reads it twice. A bare alias is exempt from the affine
-    // multi-read rule, so the test reads the alias and the original is what
-    // leaves.
-    let ask2 := ask_cmd in
-    if cmd_is_none ask2
-    then
-        // NOTHING TO SEND (no server, or a request that could not be built): the
-        // insertion's own command stands, so a buffer never stops syncing because a
-        // completion could not be asked for.
-        Pair.pair asked char_cmd
-    else Pair.pair asked ask_cmd
+    // ONE MATCH, EVERY ARM REBUILDS. Testing `ask_cmd` and then answering it in
+    // a second position is two uses of a value with no `Copy` instance (a `Cmd`
+    // carries three function payloads). A single match spends the scrutinee
+    // once, and each arm re-applies its own constructor, so no arm names the
+    // outer binding twice.
+    match ask_cmd {
+        Cmd.none =>
+            // NOTHING TO SEND (no server, or a request that could not be
+            // built): the insertion's own command stands, so a buffer never
+            // stops syncing because a completion could not be asked for.
+            Pair.pair asked char_cmd,
+        Cmd.quit => Pair.pair asked Cmd.quit,
+        Cmd.dispatch msg => Pair.pair asked (Cmd.dispatch msg),
+        Cmd.inspect action => Pair.pair asked (Cmd.inspect action),
+        Cmd.perform action => Pair.pair asked (Cmd.perform action),
+        Cmd.perform_async action on_error => Pair.pair asked (Cmd.perform_async action on_error)
+    }
 
 /// Is `c` `Cmd.none`?
+///
+/// ONE BARE ALIAS, deliberately: `let t := c in match t { ... }` would spend
+/// `t` in the match and again in the second arm, and a `Cmd` has no `Copy`
+/// instance (three function payloads). A bare alias is exempt from the affine
+/// multi-read rule, so `t` is the name the test reads and `c` is the owner
+/// handed back.
 def cmd_is_none (c : Cmd EditorMsg) : Bool :=
-    match c {
+    let t := c in
+    match t {
         Cmd.none => true,
         _ => false
     }

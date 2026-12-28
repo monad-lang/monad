@@ -21,6 +21,7 @@ use lib::instances {}
 use lib::view {View.view, ply_dialog_width, ply_dialog_height}
 use tui::types {Screen, Cell}
 use tui::core {mk_screen, mk_rect, screen_get_cell}
+use init::shared {Shared, Shared.read, Shared.of}
 use tui::render {render}
 
 // ── The recursive walk ───────────────────────────────────────────────────
@@ -227,39 +228,58 @@ pub struct DialogBounds {
 }
 
 /// The column of the first `ch` at or after `from` on `row`, or -1.
-#[terminating]
-def first_of (screen : Screen) (row : I64) (from : I64) (cols : I64) (ch : String) : I64 :=
+///
+/// `screen` IS COPIED OUT ONCE, into a `Shared` handle, before the recursion.
+/// `Frame`/`Screen` has no `Copy` instance, so passing one to a recursive call
+/// and then reading it again is two uses of an affine binder -- and this is the
+/// shape every `Screen`-walking helper in this file would otherwise need. One
+/// handle, taken by every recursive call, is the affine rule's own remedy and
+/// costs one allocation for the whole test.
+def first_of_go (frame : Shared Screen) (row : I64) (from : I64) (cols : I64) (ch : String) : I64 :=
     if from >= cols
     then 0 - 1
-    else if cell_char screen row from == ch then from else first_of screen row (from + 1) cols ch
+    else if Shared.read frame (fn s => cell_char s row from == ch)
+    then from
+    else first_of_go frame row (from + 1) cols ch
+
+#[terminating]
+def first_of (screen : Screen) (row : I64) (from : I64) (cols : I64) (ch : String) : I64 :=
+    first_of_go (Shared.of screen) row from cols ch
 
 /// The row holding the top border, or -1. Each row is scanned across its whole
 /// width, so the box's horizontal position is not assumed.
 #[terminating]
-def find_top (screen : Screen) (row : I64) (rows : I64) (cols : I64) : I64 :=
+def find_top_go (frame : Shared Screen) (row : I64) (rows : I64) (cols : I64) : I64 :=
     if row >= rows
     then 0 - 1
-    else if first_of screen row 0 cols "\u{256d}" >= 0
+    else if Shared.read frame (fn s => first_of s row 0 cols "\u{256d}") >= 0
     then row
-    else find_top screen (row + 1) rows cols
+    else find_top_go frame (row + 1) rows cols
+
+def find_top (screen : Screen) (row : I64) (rows : I64) (cols : I64) : I64 :=
+    find_top_go (Shared.of screen) row rows cols
 
 /// The row holding the bottom border, searching up from the last row.
 #[terminating]
-def find_bottom (screen : Screen) (row : I64) (cols : I64) : I64 :=
+def find_bottom_go (frame : Shared Screen) (row : I64) (cols : I64) : I64 :=
     if row < 0
     then 0 - 1
-    else if first_of screen row 0 cols "\u{2570}" >= 0
+    else if Shared.read frame (fn s => first_of s row 0 cols "\u{2570}") >= 0
     then row
-    else find_bottom screen (row - 1) cols
+    else find_bottom_go frame (row - 1) cols
+
+def find_bottom (screen : Screen) (row : I64) (cols : I64) : I64 :=
+    find_bottom_go (Shared.of screen) row cols
 
 /// The dialog's bounds, found by scanning: the top edge's row and column, the
 /// bottom edge's row, and the right edge's column. Found rather than computed
 /// from the expressions `view.mo` uses, so the tests fail when those
 /// expressions are wrong.
 def dialog_bounds (screen : Screen) (rows : I64) (cols : I64) : DialogBounds :=
-    let top : I64 := find_top screen 0 rows cols in
-    let left : I64 := first_of screen top 0 cols "\u{256d}" in
-    let bottom : I64 := find_bottom screen (rows - 1) cols in
-    let right : I64 := first_of screen top 0 cols "\u{256e}" in
+    let frame : Shared Screen := Shared.of screen in
+    let top : I64 := Shared.read frame (fn s => find_top s 0 rows cols) in
+    let left : I64 := Shared.read frame (fn s => first_of s top 0 cols "\u{256d}") in
+    let bottom : I64 := Shared.read frame (fn s => find_bottom s (rows - 1) cols) in
+    let right : I64 := Shared.read frame (fn s => first_of s top 0 cols "\u{256e}") in
     let bounds : DialogBounds := { top := top, bottom := bottom, left := left, right := right } in
     bounds

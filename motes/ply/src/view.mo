@@ -1435,17 +1435,26 @@ def ply_rule_row : String := String.repeat "─" 240
 def ply_pane_widget (st : EditorState) (tree : SplitTree) (index : I64) : Widget :=
     match pane_at tree index {
         Option.none => ply_buffer_widget st,
+        // THE PANE IS DESTRUCTURED ONCE. Reading it through four accessors is
+        // four uses of one affine binder, because the checker attributes a
+        // binder bound from a GENERIC constructor field with the constructor's
+        // DECLARED field type (`A`) and not the scrutinee's instantiated one --
+        // so `Option Pane`'s payload never picks up `Pane`'s `Copy` instance
+        // (`plans/type-system/univalence.md`, "the affine walk cannot see a
+        // match binder's real type"). One destructuring reads the binder once
+        // and binds the four fields as ordinary locals.
         Option.some pane =>
-            // THE PANE IS READ FOUR TIMES (which caret, which scroll, which column,
-            // and `pane_index` for the buffer). `Pane` is `Copy`.
-            let sel : Selections :=
-                if I64.beq index (EditorState.focus_of st)
-                then EditorState.selections_of st
-                else pane_selections pane in
-            let window : Pair I64 I64 :=
-                Pair.pair (pane_scroll pane) (pane_hscroll pane) in
-            let doc : Option Document := ply_doc_by_index st (pane_index pane) in
-            ply_pane_doc_widget st doc sel window
+            match pane {
+                { selections, scroll, hscroll, doc, .. } =>
+                    let sel : Selections :=
+                        if I64.beq index (EditorState.focus_of st)
+                        then EditorState.selections_of st
+                        else selections in
+                    let window : Pair I64 I64 :=
+                        Pair.pair scroll hscroll in
+                    let chosen : Option Document := ply_doc_by_index st doc in
+                    ply_pane_doc_widget st chosen sel window
+            }
     }
 
 /// One pane's buffer, drawn from that PANE's caret and window.

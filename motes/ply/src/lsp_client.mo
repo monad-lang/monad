@@ -1221,15 +1221,17 @@ def lsp_place_diagnostic (enc : PositionEncoding) (text : String) (ix : LineInde
 
 /// The placed diagnostic: `d` with its two offsets replaced.
 ///
-/// BUILT FIELD-WISE: `LspDiagnostic` carries no `Copy` instance, so every field
-/// is named here -- the shape `instances.mo`'s hand-written copies already use.
+/// The placed diagnostic: `d` with its two offsets replaced.
+///
+/// ONE DESTRUCTURING, not four accessor calls: `d` is a written-type parameter,
+/// so its five fields are ordinary locals and the value is read a single time.
+/// Four `LspDiagnostic.*_of` reads would be four uses of a binder with no
+/// `Copy` instance.
 def lsp_placed (d : LspDiagnostic) (lo : I64) (hi : I64) : LspDiagnostic :=
-    LspDiagnostic.mk
-        (LspDiagnostic.line_of d)
-        lo
-        hi
-        (LspDiagnostic.severity_of d)
-        (LspDiagnostic.message_of d)
+    match d {
+        { line, severity, message, .. } =>
+            LspDiagnostic.mk line lo hi severity message
+    }
 
 /// The byte offset of wire character `character` on 0-based `wire_line`, or
 /// `start` when it does not map (a line past the document's end).
