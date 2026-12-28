@@ -228,7 +228,7 @@ def is_none (o : Option A) : Bool :=
 
 /// Prove `goal` (an indexed proposition) by building any constructor whose
 /// declared return matches, recursively proving its proof-typed fields.
-#[terminating]
+#[partial]
 def prove (goal : Term) (fuel : I64) (scope : Scope) (locals : LocalScope) : ProofResult :=
     if I64.lt fuel 0 then ProofResult.undecided
     else
@@ -266,7 +266,7 @@ def try_ctors
 /// is the only usable one; its fields split into proof premises (recursed)
 /// and data parameters the solution fixed (a constructor field the index
 /// pattern did not name cannot be built from the goal).
-#[terminating]
+#[partial]
 def ctor_result
     (ind : Inductive)
     (c : InductConstructor)

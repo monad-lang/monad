@@ -55,7 +55,7 @@ pub def nat_literal_deep (t : Term) : Term :=
 
 /// `t` as an `I64` when it is a small integer literal, `Nat.of_i64` of one,
 /// or a `Nat` constructor chain.
-#[terminating]
+#[partial]
 pub def small_nat_literal (t : Term) : Option I64 :=
     match term_peel t {
         Term.lit l =>
@@ -121,7 +121,7 @@ pub def nat_of_i64_unary_app (t : Term) : Option Term :=
 /// `Nat` is a `Term.con` chain, not a var-headed one. The CALLER reduces
 /// first (this module must not import `whnf`); the chain is all this
 /// needs to count.
-#[terminating]
+#[partial]
 pub def nat_value_of (t : Term) : Option I64 :=
     match term_peel t {
         Term.lit l =>

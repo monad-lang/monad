@@ -636,7 +636,7 @@ def ctor_names_from_ctors (ind_name : String) (ctors : List InductConstructor) (
 def last_dotted_segment (s : String) : String :=
     last_dotted_segment_go s (String.length s - 1)
 
-#[terminating]
+#[partial]
 def last_dotted_segment_go (s : String) (idx : I64) : String :=
     if I64.lt idx 0 then s
     else
@@ -1363,7 +1363,7 @@ def view_at (idx : I64) (e : ViewEnv) : Bool :=
 /// as a structural subterm of `t` -- the same weak-check case the attribute
 /// documents. The walk is well-founded: each recursion strips a constructor
 /// node or a list cell.
-#[terminating]
+#[partial]
 pub def expr_is_view (shareds : HashMap String Bool) (e : ViewEnv) (t : Term) : Bool :=
     match t {
         Term.var idx _dbg => view_at idx e,

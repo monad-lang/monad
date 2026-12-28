@@ -91,7 +91,7 @@ def cfg_parse_group (items : List AttrArg) : Option CfgPred :=
         List.empty => Option.none,
     }
 
-#[terminating]
+#[partial]
 def cfg_group_ident (h : AttrArg) (rest : List AttrArg) : Option CfgPred :=
     match h {
         AttrArg.ident head => cfg_group_head (cfg_id head) (cfg_parse_list rest),
@@ -252,7 +252,7 @@ def cfg_split_spec (spec : Option String) : List String :=
         Option.some s => cfg_split_go s 0 0 (String.length s) List.empty,
     }
 
-#[terminating]
+#[partial]
 def cfg_split_go (s : String) (i : I64) (start : I64) (n : I64) (acc : List String) : List String :=
     if I64.lt i n
     then

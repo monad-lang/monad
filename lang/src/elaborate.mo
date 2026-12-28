@@ -523,7 +523,7 @@ pub def names_of_decls (decl_list : List Decl) : List Identifier :=
 // step consumes one name and each `names_of_decls_go` step one decl, so
 // the pair always terminates -- the checker just can't see it across
 // the mutual edge.
-#[terminating]
+#[partial]
 def names_of_decls_go (decl_list : List Decl) (seen : HashMap String Identifier) : List Identifier :=
     match decl_list {
         List.cons hd rest => keep_new_names (names_of_decl hd) seen rest,
@@ -577,7 +577,7 @@ def names_of_checked_decl (decl : Checked.Decl) : List Identifier :=
 pub def names_of_checked_decls (decl_list : List Checked.Decl) : List Identifier :=
     names_of_checked_decls_go decl_list str_map_empty
 
-#[terminating]
+#[partial]
 def names_of_checked_decls_go (decl_list : List Checked.Decl)
     (seen : HashMap String Identifier) : List Identifier :=
     match decl_list {

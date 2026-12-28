@@ -87,7 +87,7 @@ def whnf_fuel : I64 := 64
 /// reductions directly, not only through `type_check` -- the
 /// constant-family/variable-family distinction lives here and nowhere
 /// else.
-#[terminating]
+#[partial]
 pub def whnf (scope : Scope) (locals : LocalScope) (t : Term) : Term :=
     whnf_go whnf_fuel scope locals t
 
@@ -228,7 +228,7 @@ def normalize_path_endpoints_binder (b : Binder) (typ : Term)
         DebugName.unnamed => locals,
     }
 
-#[terminating]
+#[partial]
 def normalize_path_endpoints_go (scope : Scope) (locals : LocalScope)
     (t0 : Term) : Term :=
     let t : Term := term_peel t0 in

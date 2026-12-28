@@ -55,7 +55,7 @@ use lib::surface {
 
 // ─── Term-level walk ─────────────────────────────────────────────────
 
-#[terminating]
+#[partial]
 pub def name_subst_term (target : Identifier) (replacement : Term) (t : Term) : Term :=
     match t {
         // The ONLY node this walk treats specially: a free, named
@@ -336,7 +336,7 @@ def name_subst_decls (target : Identifier) (replacement : Term) (decl_list : Lis
 // `DefS.params` and `ClassS.sort`/`determined` are passed through
 // unchanged, exactly as `def_name_subst`/`class_name_subst` do.
 
-#[terminating]
+#[partial]
 pub def surface_name_subst_term (target : Identifier) (replacement : Surface) (s : Surface) : Surface :=
     match s {
         Surface.var idx dbg =>

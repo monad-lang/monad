@@ -753,7 +753,7 @@ def identifier_to_string (id : Identifier) : String :=
     }
 
 /// Convert a ModulePath to a file path string (without .mo extension)
-#[terminating]
+#[partial]
 def module_path_to_file (mp : ModulePath) : String :=
     match mp {
         ModulePath.mk ids =>
@@ -791,7 +791,7 @@ def string_find_last_slash (s : String) : I64 :=
 /// '/' character as U8
 def slash_byte : U8 := 47u8
 
-#[terminating]
+#[partial]
 def string_find_last_slash_go (s : String) (idx : I64) : I64 :=
     if I64.lt 0 idx then
         match (String.get s (idx - 1) : Option U8) {

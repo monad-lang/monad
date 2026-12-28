@@ -252,7 +252,7 @@ def Features.enable_dep (owner : String) (dep : String) (policy : DepPolicy)
 
 /// Activate `pkg` once: mark it reached, enqueue `default` if asked, then
 /// activate every non-optional dependency it declares.
-#[terminating]
+#[partial]
 def Features.activate (pkg : String) (with_default : Bool)
     (pkgs : List FeaturePackage) (st : FeatureState) : Result String FeatureState :=
     if Features.mem pkg st.reached
@@ -444,7 +444,7 @@ def Features.process_items (owner : String) (items : List String)
             }
     }
 
-#[terminating]
+#[partial]
 def Features.solve (pkgs : List FeaturePackage) (st : FeatureState) :
     Result String FeatureState :=
     match st.pending {

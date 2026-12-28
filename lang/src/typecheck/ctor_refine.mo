@@ -59,7 +59,7 @@ pub type IndexMatch {
 pub def index_positions (ind : Inductive) : List I64 :=
     index_positions_go ind 0 ind.params
 
-#[terminating]
+#[partial]
 def index_positions_go (ind : Inductive) (i : I64) (params : List Param) : List I64 :=
     match params {
         List.empty => List.empty,
@@ -198,7 +198,7 @@ def match_all (env : MatchEnv) (patterns : List Term) (targets : List Term) (sta
 /// One-way structural match of a declared index `pattern` against a scrutinee
 /// index `target`. Binds the RAW target subterms (their spelling is the
 /// caller's); constructor heads are compared by canonical name only.
-#[terminating]
+#[partial]
 pub def match_index (env : MatchEnv) (pattern : Term) (target : Term) (acc : IndexSolution) : IndexMatch :=
     match local_var_name env.locals pattern {
         Option.some x =>
@@ -740,7 +740,6 @@ def intro_fields (env : MatchEnv) (arg_type : Term -> Option Term) (ind : Induct
 
 /// The indices of `a` as a value of family `ind`: its own when it is a
 /// constructor application of `ind`, else read off `arg_type a`.
-#[terminating]
 def arg_indices (scope : Scope) (arg_type : Term -> Option Term) (ind : Inductive) (a : Term) : Option (List Term) :=
     match intro_ctor scope a {
         Option.some inner =>

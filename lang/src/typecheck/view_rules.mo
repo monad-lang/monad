@@ -418,7 +418,7 @@ def visited_name (visited : HashMap String Bool) (name : String) : Bool :=
         Option.none => false,
     }
 
-#[terminating]
+#[partial]
 def ind_reaches_linear (kinds : TypeKinds) (scope : Scope) (name : String) (visited : HashMap String Bool) : Bool :=
     if visited_name visited name
     then false

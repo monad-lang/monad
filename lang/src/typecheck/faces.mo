@@ -275,7 +275,7 @@ def face_decide_or (a : Option Bool) (b : Option Bool) : Option Bool :=
 /// `#[terminating]` for the same reason as `face_conjunct_literals`:
 /// each disjunct is a strict structural subterm behind a struct field
 /// and a List cons.
-#[terminating]
+#[partial]
 pub def face_decide (t : Term) : Option Bool :=
     match term_peel t {
         Term.cubical c =>

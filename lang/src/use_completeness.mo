@@ -94,7 +94,7 @@ def split_dots_go (s : String) (len : I64) (from : I64) (i : I64) (acc : List St
 // `#[terminating]`: the loop is byte-index recursion (`i + 1` is not a
 // structural subterm), and the mutual `split_dots_go`/`split_dots_step`
 // split exists only to keep each case small.
-#[terminating]
+#[partial]
 def split_dots_step (s : String) (len : I64) (from : I64) (i : I64) (acc : List String) (at_dot : Bool) : List String :=
     match at_dot {
         true =>
@@ -409,7 +409,7 @@ def select_reexport (world : List (Pair ModulePath (List DeclS))) (path : Module
 /// facade `pub use other_mote {X}` names `other_mote`, whose own lib.mo may
 /// re-export `X` again from `other_mote::x` (forge gap G12). Each hop's
 /// module is allowed `name`. `depth` bounds a re-export cycle.
-#[terminating]
+#[partial]
 def select_reexport_chain (world : List (Pair ModulePath (List DeclS))) (path : ModulePath)
     (name : NamePath) (m : ModuleMap Selection) (depth : I64) : ModuleMap Selection :=
     if I64.lt depth 1

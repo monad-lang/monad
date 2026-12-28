@@ -4569,7 +4569,7 @@ def type_check_case_body_checked (name : Identifier) (args : List Identifier) (b
 /// rebuilt term's subject is the UNDOTTED head, and the recovery refuses
 /// anything that does not have a dot to split, so it cannot re-enter itself
 /// a second time.
-#[terminating]
+#[partial]
 def type_check_var (idx : I64) (dbg : DebugName) (expected_type : Term) (scope : Scope) (local_types : List Term) (locals : LocalScope) : Result TypeError TypedTerm :=
     if I64.beq idx sentinel then
         type_check_free_var dbg expected_type scope local_types locals
@@ -4580,7 +4580,7 @@ def type_check_var (idx : I64) (dbg : DebugName) (expected_type : Term) (scope :
 /// "cons", "cons" -> "cons") -- `String.get`-driven scan mirrors
 /// `lang/module.mo`'s own `string_find_last_slash_go` (same idiom,
 /// different delimiter). Used by `type_check_free_var_con` below.
-#[terminating]
+#[partial]
 def last_dotted_segment_go (s : String) (idx : I64) : String :=
     if I64.lt idx 0 then s
     else
@@ -13200,7 +13200,7 @@ def of_i64_term (n : I64) : Term :=
 /// `retag_when_indexed`. A call's expected type is walked on a very hot
 /// path, and almost none of them contain a literal, so the structural scan
 /// that answers "no" is all most calls pay.
-#[terminating]
+#[partial]
 def type_has_num_literal (t : Term) : Bool :=
     match term_peel t {
         Term.lit _ => true,
@@ -13260,7 +13260,6 @@ def retag_index_args (args : List Term) : List Term :=
         List.cons a rest => List.cons (retag_one_arg a) (retag_index_args rest),
     }
 
-#[terminating]
 def retag_one_arg (a : Term) : Term :=
     match term_peel a {
         Term.lit l => retag_literal_value a l,

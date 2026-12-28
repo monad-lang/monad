@@ -280,7 +280,7 @@ def unify_go (a : Term) (b : Term) (scope : Scope) (locals : LocalScope) (reduce
 /// reducing again. It is the same argument that makes `unify` itself carry
 /// the attribute (see its note above); it is a bound we can argue, not a
 /// structural subterm the checker can see.
-#[terminating]
+#[partial]
 def unify_sort (a : Term) (l1 : SortLevel) (b : Term) (scope : Scope) (locals : LocalScope) (reduce : Bool) : Result TypeError Term :=
     match b {
         Term.hole => ok a,
@@ -307,7 +307,7 @@ def unify_sort (a : Term) (l1 : SortLevel) (b : Term) (scope : Scope) (locals : 
 /// The mismatch is reported against the original terms too, for the
 /// same reason in reverse: an error naming a term the user never wrote
 /// is worse than one naming the term they did.
-#[terminating]
+#[partial]
 def unify_stuck (a : Term) (b : Term) (scope : Scope) (locals : LocalScope) (reduce : Bool) : Result TypeError Term :=
     // The O(1) guard matters. This path is not rare: `try_type_check_
     // def_call` (`lang/typecheck/infer.mo`) unifies a call's return
@@ -389,7 +389,6 @@ def same_ctor_name (da : DebugName) (db : DebugName) (scope : Scope) : Bool :=
         _ => false,
     }
 
-#[terminating]
 def con_matches_spine (c : Con) (t : Term) (scope : Scope) (locals : LocalScope) : Bool :=
     match spine_of (term_peel t) List.empty {
         Pair.pair head args =>

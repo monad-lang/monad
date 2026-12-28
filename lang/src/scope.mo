@@ -1466,13 +1466,13 @@ def scope_push_local (lv : LocalVar) (ls : LocalScope) : LocalScope :=
 
 // --- scope_find_local ---
 
-#[terminating]
+#[partial]
 def scope_find_local (name : Identifier) (ls : LocalScope) : Option LocalVar :=
     match ls {
         mk vars parent => find_local_in_list vars name parent
     }
 
-#[terminating]
+#[partial]
 def find_local_in_list (vars : List LocalVar) (name : Identifier) (parent : Option LocalScope) : Option LocalVar :=
     match vars {
         List.empty =>

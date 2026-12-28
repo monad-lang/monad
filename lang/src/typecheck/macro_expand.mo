@@ -931,13 +931,13 @@ def surface_resolve_quote_res_go
 // `#[partial]`: the two are equivalent for the termination checker, and the
 // style ratchet counts `#[partial]` on a def that does not name itself
 // (`partial_attr_no_self_call`), which a mutually recursive cluster inflates.
-#[terminating]
+#[partial]
 def surface_apply_macro_expansion_res_go
     (lookup : Identifier -> Option Surface) (ctx : Option MetaIntrinsicCtx) (depth : I64)
     (macro_body : Surface) (args : List Surface) : Result String Surface :=
     surface_strip_applied_quote_res_go lookup ctx depth (apply_term_macro_s macro_body args)
 
-#[terminating]
+#[partial]
 def surface_strip_applied_quote_res_go
     (lookup : Identifier -> Option Surface) (ctx : Option MetaIntrinsicCtx) (depth : I64)
     (applied : Surface) : Result String Surface :=

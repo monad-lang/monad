@@ -3410,7 +3410,7 @@ def level_var_le_succ (u : Identifier) (inner : SortLevel) : Bool :=
 /// completeness, never soundness); in particular `max u v <= w`, with a free
 /// `w`, is a CONSTRAINT to be recorded and checked at the use site, not a
 /// theorem this function may invent.
-#[terminating]
+#[partial]
 def level_le (l : SortLevel) (r : SortLevel) : Bool :=
     match l {
         SortLevel.max a b => level_le a r && level_le b r,

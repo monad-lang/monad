@@ -172,7 +172,7 @@ def format_pair (scope : Scope) (typ : Term) (tag : I64) (args : List Value) (de
         List.empty => format_raw tag args depth,
     }
 
-#[terminating]
+#[partial]
 def format_result (scope : Scope) (typ : Term) (tag : I64) (args : List Value) (depth : I64) : String :=
     match args {
         List.cons head _ =>
@@ -185,7 +185,6 @@ def format_result (scope : Scope) (typ : Term) (tag : I64) (args : List Value) (
 /// A user inductive/struct: constructor names come from the inductive's
 /// DECLARATION order, which is the tag order the lowerer uses (per
 /// inductive, 0-based -- not the compiled backend's global tags).
-#[terminating]
 def format_inductive_value (scope : Scope) (typ : Term) (tag : I64) (args : List Value) (depth : I64) : String :=
     match type_inductive_name typ {
         Option.none => format_raw tag args depth,
@@ -218,7 +217,7 @@ def format_raw (tag : I64) (args : List Value) (depth : I64) : String :=
 /// DECLARED parameter type, so a user type's `Option`/`List` field prints
 /// `some 3` rather than `#0(3)`. Falls back to a hole when the two lists
 /// have different lengths (a malformed value, which `format_raw` covers).
-#[terminating]
+#[partial]
 def format_typed_args (scope : Scope) (depth : I64) (params : List Param)
     (args : List Value) : String :=
     match args {

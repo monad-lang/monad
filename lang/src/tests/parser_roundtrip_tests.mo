@@ -36,7 +36,7 @@ def parsed_def_typ (name : String) (decls : List Decl) : Option Term :=
     }
 
 /// The domain of the first leading binder named `target`.
-#[terminating]
+#[partial]
 def binder_domain_named (target : String) (t : Term) : Option Term :=
     match term_peel t {
         Term.pi b arg ret =>
