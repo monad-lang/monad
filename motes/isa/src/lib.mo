@@ -13,3 +13,11 @@ pub use lib::word {
     word_shl, word_shr, word_sar,
     word_take, word_drop, word_slice, word_cat, word_bit,
 }
+
+// A1: the RV64 machine model. Exported for the tests and the A2 harness.
+pub use lib::rv64 {
+    RV64State, RV64Inst,
+    rv64_state_mk, rv64_state_zero,
+    rv64_decode, rv64_step, rv64_run,
+    rv64_reg, rv64_pc, rv64_mem_read, rv64_expect, rv64_load,
+}

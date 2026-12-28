@@ -1,0 +1,689 @@
+/// The RV64 machine model: state, memory, fetch, decoder, exec, step --
+/// A1 of plans/bootstrapping/isa-formalization-and-verified-compiler.md.
+///
+/// SCOPE: the plan's RV64I subset -- LUI, AUIPC, JAL, JALR, the six
+/// branches, seven loads, four stores, OP-IMM, OP, FENCE as a nop, and
+/// ECALL/EBREAK as the halt boundary. Deliberately NOT modelled yet:
+/// the W-forms (OP-IMM-32/OP-32), FENCE.I, and the M extension (mul/div
+/// live behind the word model's recorded deferral). ECALL/EBREAK halt
+/// here; A5 grows the process model that gives them meaning.
+///
+/// REPRESENTATION (all pure, no natives -- the differential boundary is
+/// the test file):
+///   - Words are the `Word` type from `lib::word` (Copy, little-endian).
+///   - The register file is a `List Word` of exactly 32 words; x0 is
+///     hardwired to zero by discarding writes to index 0.
+///   - Memory is a sparse association list `List (Pair Word Word)`: address word -> byte
+///     word (8 bits). Real addresses never become Peano Nats, which is
+///     what makes a flat `List` memory impossible; lookup is a linear
+///     scan, honest for a reference model.
+///   - Immediates are stored in the decoded instruction already
+///     sign-extended to 64 bits, so exec never re-derives them.
+///
+/// AFFINITY: the state is threaded linearly (consume, produce); reads
+/// that must keep their structure go through single-traversal helpers
+/// that return it. `Word` being `Copy` is what licenses capture-and-keep
+/// (see `lib::word`'s header); match binders are handed to typed
+/// parameters before any second use (the gap `motes/system` records).
+
+use lib::word {
+    Word, word_of_bits,
+    nat_to_word, word_to_nat, word_replicate,
+    word_beq, word_lt, word_slt,
+    word_add, word_sub,
+    word_and, word_or, word_xor, word_not,
+    word_shl, word_shr, word_sar,
+    word_take, word_drop, word_slice, word_cat, word_bit,
+}
+
+// ── Constants ─────────────────────────────────────────────────────────
+
+def n1 : Nat := Nat.of_i64 1
+def n4 : Nat := Nat.of_i64 4
+def n8 : Nat := Nat.of_i64 8
+def n12 : Nat := Nat.of_i64 12
+def n32 : Nat := Nat.of_i64 32
+def n64 : Nat := Nat.of_i64 64
+
+/// A 64-bit constant word from a small I64 (Peano cost is O(value)).
+def wconst (n : I64) : Word := nat_to_word n64 (Nat.of_i64 n)
+
+def nat_is (n : Nat) (k : I64) : Bool := Nat.eq n (Nat.of_i64 k)
+
+// ── Memory ─────────────────────────────────────────────────────────────
+
+/// Sparse byte memory: address word -> 8-bit byte word.
+
+def mem_read (addr : Word) (mem : List (Pair Word Word)) : Pair Word (List (Pair Word Word)) :=
+    match mem {
+        List.empty => Pair.pair (word_replicate n8 false) List.empty,
+        List.cons entry rest => match entry {
+            Pair.pair a b => mem_read_entry addr a b rest
+        }
+    }
+
+/// The scan continues in the entry helper so the compared key and the
+/// rebuilt entry are typed PARAMETERS (Copy Word licenses their second
+/// use); a match binder would carry an unresolved type and the affine
+/// walk would reject the rebuild.
+///
+/// `#[terminating rest]`: the size-change rule scans positions left to
+/// right and demands the FIRST non-self argument be a subterm of its
+/// parameter, but here the key/value positions change laterally (a2, b2
+/// come from the list, not from a, b) and only `rest` descends -- the
+/// accumulator shape the rule cannot state (lang/src/termination.mo's
+/// own comment sends such defs to a verified measure). The measure
+/// holds: every call passes rest2, a strict subterm of rest. The call
+/// sits in a let, not a match scrutinee, because check_body does not
+/// descend into scrutinees -- a call hidden there would be unjudged.
+#[terminating rest]
+def mem_read_entry (addr : Word) (a : Word) (b : Word)
+    (rest : List (Pair Word Word)) : Pair Word (List (Pair Word Word)) :=
+    match word_beq addr a {
+        true => Pair.pair b (List.cons (Pair.pair a b) rest),
+        false => match rest {
+            List.empty => Pair.pair (word_replicate n8 false) (List.cons (Pair.pair a b) List.empty),
+            List.cons entry2 rest2 => match entry2 {
+                Pair.pair a2 b2 =>
+                    let r : Pair Word (List (Pair Word Word)) := mem_read_entry addr a2 b2 rest2 in
+                    match r {
+                        Pair.pair v m => Pair.pair v (List.cons (Pair.pair a b) m)
+                    }
+            }
+        }
+    }
+
+def mem_write (addr : Word) (v : Word) (mem : List (Pair Word Word)) : List (Pair Word Word) :=
+    match mem {
+        List.empty => List.cons (Pair.pair addr v) List.empty,
+        List.cons entry rest => match entry {
+            Pair.pair a b => mem_write_entry addr v a b rest
+        }
+    }
+
+/// Same shape and same measure as `mem_read_entry` above: the key/value
+/// positions move laterally, only `rest` descends, and the measure holds.
+#[terminating rest]
+def mem_write_entry (addr : Word) (v : Word) (a : Word) (b : Word)
+    (rest : List (Pair Word Word)) : List (Pair Word Word) :=
+    match word_beq addr a {
+        true => List.cons (Pair.pair a v) rest,
+        false => match rest {
+            List.empty => List.cons (Pair.pair a b) (List.cons (Pair.pair addr v) List.empty),
+            List.cons entry2 rest2 => match entry2 {
+                Pair.pair a2 b2 =>
+                    let m : List (Pair Word Word) := mem_write_entry addr v a2 b2 rest2 in
+                    List.cons (Pair.pair a b) m
+            }
+        }
+    }
+
+/// Read `n` bytes at `addr`, little-endian: the byte at `addr` is the
+/// least significant. The result is exactly n*8 bits wide.
+def mem_read_n (n : Nat) (addr : Word) (mem : List (Pair Word Word)) : Pair Word (List (Pair Word Word)) :=
+    match n {
+        Nat.zero => Pair.pair (word_of_bits List.empty) mem,
+        Nat.succ k =>
+            match mem_read addr mem {
+                Pair.pair b m1 =>
+                    match mem_read_n k (word_add addr (wconst 1)) m1 {
+                        Pair.pair hi m2 => Pair.pair (word_cat b hi) m2
+                    }
+            }
+    }
+
+/// Write the low n*8 bits of `v` at `addr`, little-endian.
+def mem_write_n (n : Nat) (addr : Word) (v : Word) (mem : List (Pair Word Word)) : List (Pair Word Word) :=
+    match n {
+        Nat.zero => mem,
+        Nat.succ k =>
+            mem_write_n k (word_add addr (wconst 1)) (word_drop n8 v)
+                (mem_write addr (word_take n8 v) mem)
+    }
+
+// ── Register file ──────────────────────────────────────────────────────
+
+/// Read register `i`, returning the file unchanged. One traversal;
+/// capture-and-keep is licensed by `Copy Word`. Out of range reads as
+/// zero (unreachable: decode yields 5-bit indices into 32 entries).
+def regs_read1 (i : Nat) (xs : List Word) : Pair Word (List Word) :=
+    match xs {
+        List.empty => Pair.pair (word_replicate n64 false) List.empty,
+        List.cons x xt => match i {
+            Nat.zero => regs_read1_hit x xt,
+            Nat.succ k =>
+                match regs_read1 k xt {
+                    Pair.pair v rest => Pair.pair v (List.cons x rest)
+                }
+        }
+    }
+
+def regs_read1_hit (x : Word) (xt : List Word) : Pair Word (List Word) :=
+    Pair.pair x (List.cons x xt)
+
+def regs_read2 (i : Nat) (j : Nat) (xs : List Word) : Pair (Pair Word Word) (List Word) :=
+    match regs_read1 i xs {
+        Pair.pair v1 x1 =>
+            match regs_read1 j x1 {
+                Pair.pair v2 x2 => Pair.pair (Pair.pair v1 v2) x2
+            }
+    }
+
+def regs_write (i : Nat) (v : Word) (xs : List Word) : List Word :=
+    match xs {
+        List.empty => List.empty,
+        List.cons x xt => match i {
+            Nat.zero => List.cons v xt,
+            Nat.succ k => List.cons x (regs_write k v xt)
+        }
+    }
+
+/// Write `rd`, except x0, which is hardwired to zero.
+def regs_write_rd (rd : Nat) (v : Word) (xs : List Word) : List Word :=
+    match Nat.eq rd Nat.zero {
+        true => xs,
+        false => regs_write rd v xs
+    }
+
+def words_replicate (n : Nat) (w : Word) : List Word :=
+    match n {
+        Nat.zero => List.empty,
+        Nat.succ k => List.cons w (words_replicate k w)
+    }
+
+// ── State ──────────────────────────────────────────────────────────────
+
+pub struct RV64State {
+    xregs : List Word,
+    pc : Word,
+    memory : List (Pair Word Word)
+}
+
+pub def rv64_state_mk (xregs : List Word) (pc : Word) (memory : List (Pair Word Word)) : RV64State :=
+    { xregs := xregs, pc := pc, memory := memory }
+
+/// All registers zero, pc zero, empty memory.
+pub def rv64_state_zero : RV64State :=
+    rv64_state_mk (words_replicate n32 (word_replicate n64 false))
+        (word_replicate n64 false) List.empty
+
+// ── Decoded instructions ───────────────────────────────────────────────
+// One constructor per instruction; immediates are already sign-extended
+// to 64 bits. Register fields are Nats (0-31); shamt is a Nat (0-63).
+
+pub type RV64Inst {
+    rv_lui (rd : Nat) (imm : Word),
+    rv_auipc (rd : Nat) (imm : Word),
+    rv_jal (rd : Nat) (imm : Word),
+    rv_jalr (rd : Nat) (rs1 : Nat) (imm : Word),
+    rv_beq (rs1 : Nat) (rs2 : Nat) (imm : Word),
+    rv_bne (rs1 : Nat) (rs2 : Nat) (imm : Word),
+    rv_blt (rs1 : Nat) (rs2 : Nat) (imm : Word),
+    rv_bge (rs1 : Nat) (rs2 : Nat) (imm : Word),
+    rv_bltu (rs1 : Nat) (rs2 : Nat) (imm : Word),
+    rv_bgeu (rs1 : Nat) (rs2 : Nat) (imm : Word),
+    rv_lb (rd : Nat) (rs1 : Nat) (imm : Word),
+    rv_lh (rd : Nat) (rs1 : Nat) (imm : Word),
+    rv_lw (rd : Nat) (rs1 : Nat) (imm : Word),
+    rv_ld (rd : Nat) (rs1 : Nat) (imm : Word),
+    rv_lbu (rd : Nat) (rs1 : Nat) (imm : Word),
+    rv_lhu (rd : Nat) (rs1 : Nat) (imm : Word),
+    rv_lwu (rd : Nat) (rs1 : Nat) (imm : Word),
+    rv_sb (rs1 : Nat) (rs2 : Nat) (imm : Word),
+    rv_sh (rs1 : Nat) (rs2 : Nat) (imm : Word),
+    rv_sw (rs1 : Nat) (rs2 : Nat) (imm : Word),
+    rv_sd (rs1 : Nat) (rs2 : Nat) (imm : Word),
+    rv_addi (rd : Nat) (rs1 : Nat) (imm : Word),
+    rv_slti (rd : Nat) (rs1 : Nat) (imm : Word),
+    rv_sltiu (rd : Nat) (rs1 : Nat) (imm : Word),
+    rv_xori (rd : Nat) (rs1 : Nat) (imm : Word),
+    rv_ori (rd : Nat) (rs1 : Nat) (imm : Word),
+    rv_andi (rd : Nat) (rs1 : Nat) (imm : Word),
+    rv_slli (rd : Nat) (rs1 : Nat) (shamt : Nat),
+    rv_srli (rd : Nat) (rs1 : Nat) (shamt : Nat),
+    rv_srai (rd : Nat) (rs1 : Nat) (shamt : Nat),
+    rv_add (rd : Nat) (rs1 : Nat) (rs2 : Nat),
+    rv_sub (rd : Nat) (rs1 : Nat) (rs2 : Nat),
+    rv_sll (rd : Nat) (rs1 : Nat) (rs2 : Nat),
+    rv_slt (rd : Nat) (rs1 : Nat) (rs2 : Nat),
+    rv_sltu (rd : Nat) (rs1 : Nat) (rs2 : Nat),
+    rv_xor (rd : Nat) (rs1 : Nat) (rs2 : Nat),
+    rv_srl (rd : Nat) (rs1 : Nat) (rs2 : Nat),
+    rv_sra (rd : Nat) (rs1 : Nat) (rs2 : Nat),
+    rv_or (rd : Nat) (rs1 : Nat) (rs2 : Nat),
+    rv_and (rd : Nat) (rs1 : Nat) (rs2 : Nat),
+    rv_fence,
+    rv_ecall,
+    rv_ebreak
+}
+
+// ── Field extraction and immediates ───────────────────────────────────
+
+def opcode_of (inst : Word) : Nat := word_to_nat (word_slice Nat.zero (Nat.of_i64 7) inst)
+def rd_of (inst : Word) : Nat := word_to_nat (word_slice (Nat.of_i64 7) (Nat.of_i64 5) inst)
+def f3_of (inst : Word) : Nat := word_to_nat (word_slice n12 (Nat.of_i64 3) inst)
+def rs1_of (inst : Word) : Nat := word_to_nat (word_slice (Nat.of_i64 15) (Nat.of_i64 5) inst)
+def rs2_of (inst : Word) : Nat := word_to_nat (word_slice (Nat.of_i64 20) (Nat.of_i64 5) inst)
+def f7_of (inst : Word) : Nat := word_to_nat (word_slice (Nat.of_i64 25) (Nat.of_i64 7) inst)
+def shamt_of (inst : Word) : Nat := word_to_nat (word_slice (Nat.of_i64 20) (Nat.of_i64 6) inst)
+
+/// Sign-extend the low `n` bits of `w` to 64 bits.
+def sext (n : Nat) (w : Word) : Word :=
+    word_cat (word_take n w)
+        (word_replicate (Nat.sub n64 n) (word_bit (Nat.sub n n1) w))
+
+/// Zero-extend the low `n` bits of `w` to 64 bits.
+def zext (n : Nat) (w : Word) : Word :=
+    word_cat (word_take n w) (word_replicate (Nat.sub n64 n) false)
+
+def imm_i_of (inst : Word) : Word :=
+    sext n12 (word_slice (Nat.of_i64 20) n12 inst)
+
+def imm_s_of (inst : Word) : Word :=
+    sext n12 (word_cat (word_slice (Nat.of_i64 7) (Nat.of_i64 5) inst)
+        (word_slice (Nat.of_i64 25) (Nat.of_i64 7) inst))
+
+def imm_b_of (inst : Word) : Word :=
+    sext (Nat.of_i64 13) (word_cat (word_replicate n1 false)
+        (word_cat (word_slice n8 (Nat.of_i64 4) inst)
+            (word_cat (word_slice (Nat.of_i64 25) (Nat.of_i64 6) inst)
+                (word_cat (word_slice (Nat.of_i64 7) n1 inst)
+                    (word_slice (Nat.of_i64 31) n1 inst)))))
+
+def imm_u_of (inst : Word) : Word :=
+    sext n32 (word_cat (word_replicate n12 false)
+        (word_slice n12 (Nat.of_i64 20) inst))
+
+def imm_j_of (inst : Word) : Word :=
+    sext (Nat.of_i64 21) (word_cat (word_replicate n1 false)
+        (word_cat (word_slice (Nat.of_i64 21) (Nat.of_i64 10) inst)
+            (word_cat (word_slice (Nat.of_i64 20) n1 inst)
+                (word_cat (word_slice n12 (Nat.of_i64 8) inst)
+                    (word_slice (Nat.of_i64 31) n1 inst)))))
+
+// ── Decoder ────────────────────────────────────────────────────────────
+
+pub def rv64_decode (inst : Word) : Option RV64Inst :=
+    let op : Nat := opcode_of inst in
+    if nat_is op 55 then Option.some (RV64Inst.rv_lui (rd_of inst) (imm_u_of inst))
+    else if nat_is op 23 then Option.some (RV64Inst.rv_auipc (rd_of inst) (imm_u_of inst))
+    else if nat_is op 111 then Option.some (RV64Inst.rv_jal (rd_of inst) (imm_j_of inst))
+    else if nat_is op 103 then decode_jalr inst
+    else if nat_is op 99 then decode_branch inst
+    else if nat_is op 3 then decode_load inst
+    else if nat_is op 35 then decode_store inst
+    else if nat_is op 19 then decode_opimm inst
+    else if nat_is op 51 then decode_op inst
+    else if nat_is op 15 then Option.some RV64Inst.rv_fence
+    else if nat_is op 115 then decode_system inst
+    else Option.none
+
+def decode_jalr (inst : Word) : Option RV64Inst :=
+    if nat_is (f3_of inst) 0
+    then Option.some (RV64Inst.rv_jalr (rd_of inst) (rs1_of inst) (imm_i_of inst))
+    else Option.none
+
+def decode_branch (inst : Word) : Option RV64Inst :=
+    let f3 : Nat := f3_of inst in
+    let rs1 : Nat := rs1_of inst in
+    let rs2 : Nat := rs2_of inst in
+    let imm : Word := imm_b_of inst in
+    if nat_is f3 0 then Option.some (RV64Inst.rv_beq rs1 rs2 imm)
+    else if nat_is f3 1 then Option.some (RV64Inst.rv_bne rs1 rs2 imm)
+    else if nat_is f3 4 then Option.some (RV64Inst.rv_blt rs1 rs2 imm)
+    else if nat_is f3 5 then Option.some (RV64Inst.rv_bge rs1 rs2 imm)
+    else if nat_is f3 6 then Option.some (RV64Inst.rv_bltu rs1 rs2 imm)
+    else if nat_is f3 7 then Option.some (RV64Inst.rv_bgeu rs1 rs2 imm)
+    else Option.none
+
+def decode_load (inst : Word) : Option RV64Inst :=
+    let f3 : Nat := f3_of inst in
+    let rd : Nat := rd_of inst in
+    let rs1 : Nat := rs1_of inst in
+    let imm : Word := imm_i_of inst in
+    if nat_is f3 0 then Option.some (RV64Inst.rv_lb rd rs1 imm)
+    else if nat_is f3 1 then Option.some (RV64Inst.rv_lh rd rs1 imm)
+    else if nat_is f3 2 then Option.some (RV64Inst.rv_lw rd rs1 imm)
+    else if nat_is f3 3 then Option.some (RV64Inst.rv_ld rd rs1 imm)
+    else if nat_is f3 4 then Option.some (RV64Inst.rv_lbu rd rs1 imm)
+    else if nat_is f3 5 then Option.some (RV64Inst.rv_lhu rd rs1 imm)
+    else if nat_is f3 6 then Option.some (RV64Inst.rv_lwu rd rs1 imm)
+    else Option.none
+
+def decode_store (inst : Word) : Option RV64Inst :=
+    let f3 : Nat := f3_of inst in
+    let rs1 : Nat := rs1_of inst in
+    let rs2 : Nat := rs2_of inst in
+    let imm : Word := imm_s_of inst in
+    if nat_is f3 0 then Option.some (RV64Inst.rv_sb rs1 rs2 imm)
+    else if nat_is f3 1 then Option.some (RV64Inst.rv_sh rs1 rs2 imm)
+    else if nat_is f3 2 then Option.some (RV64Inst.rv_sw rs1 rs2 imm)
+    else if nat_is f3 3 then Option.some (RV64Inst.rv_sd rs1 rs2 imm)
+    else Option.none
+
+def decode_opimm (inst : Word) : Option RV64Inst :=
+    let f3 : Nat := f3_of inst in
+    let rd : Nat := rd_of inst in
+    let rs1 : Nat := rs1_of inst in
+    if nat_is f3 0 then Option.some (RV64Inst.rv_addi rd rs1 (imm_i_of inst))
+    else if nat_is f3 2 then Option.some (RV64Inst.rv_slti rd rs1 (imm_i_of inst))
+    else if nat_is f3 3 then Option.some (RV64Inst.rv_sltiu rd rs1 (imm_i_of inst))
+    else if nat_is f3 4 then Option.some (RV64Inst.rv_xori rd rs1 (imm_i_of inst))
+    else if nat_is f3 6 then Option.some (RV64Inst.rv_ori rd rs1 (imm_i_of inst))
+    else if nat_is f3 7 then Option.some (RV64Inst.rv_andi rd rs1 (imm_i_of inst))
+    else if nat_is f3 1 then decode_slli inst rd rs1
+    else if nat_is f3 5 then decode_srli_srai inst rd rs1
+    else Option.none
+
+def decode_slli (inst : Word) (rd : Nat) (rs1 : Nat) : Option RV64Inst :=
+    if nat_is (f7_of inst) 0
+    then Option.some (RV64Inst.rv_slli rd rs1 (shamt_of inst))
+    else Option.none
+
+def decode_srli_srai (inst : Word) (rd : Nat) (rs1 : Nat) : Option RV64Inst :=
+    let f7 : Nat := f7_of inst in
+    if nat_is f7 0 then Option.some (RV64Inst.rv_srli rd rs1 (shamt_of inst))
+    else if nat_is f7 32 then Option.some (RV64Inst.rv_srai rd rs1 (shamt_of inst))
+    else Option.none
+
+def decode_op (inst : Word) : Option RV64Inst :=
+    let f3 : Nat := f3_of inst in
+    let f7 : Nat := f7_of inst in
+    let rd : Nat := rd_of inst in
+    let rs1 : Nat := rs1_of inst in
+    let rs2 : Nat := rs2_of inst in
+    if nat_is f3 0 then decode_add_sub f7 rd rs1 rs2
+    else if nat_is f3 1 then Option.some (RV64Inst.rv_sll rd rs1 rs2)
+    else if nat_is f3 2 then Option.some (RV64Inst.rv_slt rd rs1 rs2)
+    else if nat_is f3 3 then Option.some (RV64Inst.rv_sltu rd rs1 rs2)
+    else if nat_is f3 4 then Option.some (RV64Inst.rv_xor rd rs1 rs2)
+    else if nat_is f3 5 then decode_srl_sra f7 rd rs1 rs2
+    else if nat_is f3 6 then Option.some (RV64Inst.rv_or rd rs1 rs2)
+    else if nat_is f3 7 then Option.some (RV64Inst.rv_and rd rs1 rs2)
+    else Option.none
+
+def decode_add_sub (f7 : Nat) (rd : Nat) (rs1 : Nat) (rs2 : Nat) : Option RV64Inst :=
+    if nat_is f7 0 then Option.some (RV64Inst.rv_add rd rs1 rs2)
+    else if nat_is f7 32 then Option.some (RV64Inst.rv_sub rd rs1 rs2)
+    else Option.none
+
+def decode_srl_sra (f7 : Nat) (rd : Nat) (rs1 : Nat) (rs2 : Nat) : Option RV64Inst :=
+    if nat_is f7 0 then Option.some (RV64Inst.rv_srl rd rs1 rs2)
+    else if nat_is f7 32 then Option.some (RV64Inst.rv_sra rd rs1 rs2)
+    else Option.none
+
+/// ECALL (imm 0) and EBREAK (imm 1); both halt at this phase.
+def decode_system (inst : Word) : Option RV64Inst :=
+    let f3 : Nat := f3_of inst in
+    let rd : Nat := rd_of inst in
+    let rs1 : Nat := rs1_of inst in
+    let imm12 : Nat := word_to_nat (word_slice (Nat.of_i64 20) n12 inst) in
+    if nat_is f3 0 then
+        if nat_is rd 0 then
+            if nat_is rs1 0 then
+                if nat_is imm12 0 then Option.some RV64Inst.rv_ecall
+                else if nat_is imm12 1 then Option.some RV64Inst.rv_ebreak
+                else Option.none
+            else Option.none
+        else Option.none
+    else Option.none
+
+// ── Exec ───────────────────────────────────────────────────────────────
+
+def pc4 (pc : Word) : Word := word_add pc (wconst 4)
+
+def branch_target (pc : Word) (imm : Word) (taken : Bool) : Word :=
+    match taken {
+        true => word_add pc imm,
+        false => pc4 pc
+    }
+
+def bool_word (b : Bool) : Word :=
+    match b {
+        true => wconst 1,
+        false => wconst 0
+    }
+
+def rv64_exec (inst : RV64Inst) (xregs : List Word) (pc : Word) (memory : List (Pair Word Word)) : Option RV64State :=
+    match inst {
+        RV64Inst.rv_lui rd imm =>
+            Option.some (rv64_state_mk (regs_write_rd rd imm xregs) (pc4 pc) memory),
+        RV64Inst.rv_auipc rd imm =>
+            Option.some (rv64_state_mk (regs_write_rd rd (word_add pc imm) xregs) (pc4 pc) memory),
+        RV64Inst.rv_jal rd imm =>
+            Option.some (rv64_state_mk (regs_write_rd rd (pc4 pc) xregs) (word_add pc imm) memory),
+        RV64Inst.rv_jalr rd rs1 imm =>
+            match regs_read1 rs1 xregs {
+                Pair.pair v1 x1 =>
+                    let target : Word := word_and (word_add v1 imm) (word_not (wconst 1)) in
+                    Option.some (rv64_state_mk (regs_write_rd rd (pc4 pc) x1) target memory)
+            },
+        RV64Inst.rv_beq rs1 rs2 imm => exec_branch rs1 rs2 imm xregs pc memory word_beq,
+        RV64Inst.rv_bne rs1 rs2 imm => exec_branch rs1 rs2 imm xregs pc memory (fn a b => Bool.not (word_beq a b)),
+        RV64Inst.rv_blt rs1 rs2 imm => exec_branch rs1 rs2 imm xregs pc memory word_slt,
+        RV64Inst.rv_bge rs1 rs2 imm => exec_branch rs1 rs2 imm xregs pc memory (fn a b => Bool.not (word_slt a b)),
+        RV64Inst.rv_bltu rs1 rs2 imm => exec_branch rs1 rs2 imm xregs pc memory word_lt,
+        RV64Inst.rv_bgeu rs1 rs2 imm => exec_branch rs1 rs2 imm xregs pc memory (fn a b => Bool.not (word_lt a b)),
+        RV64Inst.rv_lb rd rs1 imm => exec_load rd rs1 imm n1 n8 xregs pc memory sext,
+        RV64Inst.rv_lh rd rs1 imm => exec_load rd rs1 imm (Nat.of_i64 2) (Nat.of_i64 16) xregs pc memory sext,
+        RV64Inst.rv_lw rd rs1 imm => exec_load rd rs1 imm n4 n32 xregs pc memory sext,
+        RV64Inst.rv_ld rd rs1 imm => exec_load rd rs1 imm n8 n64 xregs pc memory zext,
+        RV64Inst.rv_lbu rd rs1 imm => exec_load rd rs1 imm n1 n8 xregs pc memory zext,
+        RV64Inst.rv_lhu rd rs1 imm => exec_load rd rs1 imm (Nat.of_i64 2) (Nat.of_i64 16) xregs pc memory zext,
+        RV64Inst.rv_lwu rd rs1 imm => exec_load rd rs1 imm n4 n32 xregs pc memory zext,
+        RV64Inst.rv_sb rs1 rs2 imm => exec_store rs1 rs2 imm n1 xregs pc memory,
+        RV64Inst.rv_sh rs1 rs2 imm => exec_store rs1 rs2 imm (Nat.of_i64 2) xregs pc memory,
+        RV64Inst.rv_sw rs1 rs2 imm => exec_store rs1 rs2 imm n4 xregs pc memory,
+        RV64Inst.rv_sd rs1 rs2 imm => exec_store rs1 rs2 imm n8 xregs pc memory,
+        RV64Inst.rv_addi rd rs1 imm => exec_opimm rd rs1 imm xregs pc memory word_add,
+        RV64Inst.rv_xori rd rs1 imm => exec_opimm rd rs1 imm xregs pc memory word_xor,
+        RV64Inst.rv_ori rd rs1 imm => exec_opimm rd rs1 imm xregs pc memory word_or,
+        RV64Inst.rv_andi rd rs1 imm => exec_opimm rd rs1 imm xregs pc memory word_and,
+        RV64Inst.rv_slti rd rs1 imm => exec_opimm_cmp rd rs1 imm xregs pc memory word_slt,
+        RV64Inst.rv_sltiu rd rs1 imm => exec_opimm_cmp rd rs1 imm xregs pc memory word_lt,
+        RV64Inst.rv_slli rd rs1 shamt => exec_shift_imm rd rs1 shamt xregs pc memory word_shl,
+        RV64Inst.rv_srli rd rs1 shamt => exec_shift_imm rd rs1 shamt xregs pc memory word_shr,
+        RV64Inst.rv_srai rd rs1 shamt => exec_shift_imm rd rs1 shamt xregs pc memory word_sar,
+        RV64Inst.rv_add rd rs1 rs2 => exec_op rd rs1 rs2 xregs pc memory word_add,
+        RV64Inst.rv_sub rd rs1 rs2 => exec_op rd rs1 rs2 xregs pc memory word_sub,
+        RV64Inst.rv_xor rd rs1 rs2 => exec_op rd rs1 rs2 xregs pc memory word_xor,
+        RV64Inst.rv_or rd rs1 rs2 => exec_op rd rs1 rs2 xregs pc memory word_or,
+        RV64Inst.rv_and rd rs1 rs2 => exec_op rd rs1 rs2 xregs pc memory word_and,
+        RV64Inst.rv_slt rd rs1 rs2 => exec_op_cmp rd rs1 rs2 xregs pc memory word_slt,
+        RV64Inst.rv_sltu rd rs1 rs2 => exec_op_cmp rd rs1 rs2 xregs pc memory word_lt,
+        RV64Inst.rv_sll rd rs1 rs2 => exec_shift_reg rd rs1 rs2 xregs pc memory word_shl,
+        RV64Inst.rv_srl rd rs1 rs2 => exec_shift_reg rd rs1 rs2 xregs pc memory word_shr,
+        RV64Inst.rv_sra rd rs1 rs2 => exec_shift_reg rd rs1 rs2 xregs pc memory word_sar,
+        RV64Inst.rv_fence =>
+            Option.some (rv64_state_mk xregs (pc4 pc) memory),
+        RV64Inst.rv_ecall => Option.none,
+        RV64Inst.rv_ebreak => Option.none
+    }
+
+// ── Exec shape helpers ─────────────────────────────────────────────────
+// The operation each arm needs is passed as a function parameter --
+// verified empirically 2026-12-28 to pass the affine checker (function
+// binders are not counted like value binders), which keeps the arms one
+// line each instead of forty near-identical copies.
+
+def exec_branch (rs1 : Nat) (rs2 : Nat) (imm : Word)
+    (xregs : List Word) (pc : Word) (memory : List (Pair Word Word))
+    (cmp : Word -> Word -> Bool) : Option RV64State :=
+    match regs_read2 rs1 rs2 xregs {
+        Pair.pair vs x1 => match vs {
+            Pair.pair v1 v2 =>
+                Option.some (rv64_state_mk x1 (branch_target pc imm (cmp v1 v2)) memory)
+        }
+    }
+
+def exec_load (rd : Nat) (rs1 : Nat) (imm : Word) (nbytes : Nat) (nbits : Nat)
+    (xregs : List Word) (pc : Word) (memory : List (Pair Word Word))
+    (ext : Nat -> Word -> Word) : Option RV64State :=
+    match regs_read1 rs1 xregs {
+        Pair.pair base x1 =>
+            match mem_read_n nbytes (word_add base imm) memory {
+                Pair.pair raw mem1 =>
+                    Option.some (rv64_state_mk (regs_write_rd rd (ext nbits raw) x1) (pc4 pc) mem1)
+            }
+    }
+
+def exec_store (rs1 : Nat) (rs2 : Nat) (imm : Word) (nbytes : Nat)
+    (xregs : List Word) (pc : Word) (memory : List (Pair Word Word)) : Option RV64State :=
+    match regs_read2 rs1 rs2 xregs {
+        Pair.pair vs x1 => match vs {
+            Pair.pair v1 v2 =>
+                let mem1 : List (Pair Word Word) := mem_write_n nbytes (word_add v1 imm) v2 memory in
+                Option.some (rv64_state_mk x1 (pc4 pc) mem1)
+        }
+    }
+
+def exec_opimm (rd : Nat) (rs1 : Nat) (imm : Word)
+    (xregs : List Word) (pc : Word) (memory : List (Pair Word Word))
+    (op : Word -> Word -> Word) : Option RV64State :=
+    match regs_read1 rs1 xregs {
+        Pair.pair v1 x1 =>
+            Option.some (rv64_state_mk (regs_write_rd rd (op v1 imm) x1) (pc4 pc) memory)
+    }
+
+def exec_opimm_cmp (rd : Nat) (rs1 : Nat) (imm : Word)
+    (xregs : List Word) (pc : Word) (memory : List (Pair Word Word))
+    (cmp : Word -> Word -> Bool) : Option RV64State :=
+    match regs_read1 rs1 xregs {
+        Pair.pair v1 x1 =>
+            Option.some (rv64_state_mk (regs_write_rd rd (bool_word (cmp v1 imm)) x1) (pc4 pc) memory)
+    }
+
+def exec_shift_imm (rd : Nat) (rs1 : Nat) (shamt : Nat)
+    (xregs : List Word) (pc : Word) (memory : List (Pair Word Word))
+    (shift : Nat -> Word -> Word) : Option RV64State :=
+    match regs_read1 rs1 xregs {
+        Pair.pair v1 x1 =>
+            Option.some (rv64_state_mk (regs_write_rd rd (shift shamt v1) x1) (pc4 pc) memory)
+    }
+
+def exec_op (rd : Nat) (rs1 : Nat) (rs2 : Nat)
+    (xregs : List Word) (pc : Word) (memory : List (Pair Word Word))
+    (op : Word -> Word -> Word) : Option RV64State :=
+    match regs_read2 rs1 rs2 xregs {
+        Pair.pair vs x1 => match vs {
+            Pair.pair v1 v2 =>
+                Option.some (rv64_state_mk (regs_write_rd rd (op v1 v2) x1) (pc4 pc) memory)
+        }
+    }
+
+def exec_op_cmp (rd : Nat) (rs1 : Nat) (rs2 : Nat)
+    (xregs : List Word) (pc : Word) (memory : List (Pair Word Word))
+    (cmp : Word -> Word -> Bool) : Option RV64State :=
+    match regs_read2 rs1 rs2 xregs {
+        Pair.pair vs x1 => match vs {
+            Pair.pair v1 v2 =>
+                Option.some (rv64_state_mk (regs_write_rd rd (bool_word (cmp v1 v2)) x1) (pc4 pc) memory)
+        }
+    }
+
+def exec_shift_reg (rd : Nat) (rs1 : Nat) (rs2 : Nat)
+    (xregs : List Word) (pc : Word) (memory : List (Pair Word Word))
+    (shift : Nat -> Word -> Word) : Option RV64State :=
+    match regs_read2 rs1 rs2 xregs {
+        Pair.pair vs x1 => match vs {
+            Pair.pair v1 v2 =>
+                let sh : Nat := word_to_nat (word_take (Nat.of_i64 6) v2) in
+                Option.some (rv64_state_mk (regs_write_rd rd (shift sh v1) x1) (pc4 pc) memory)
+        }
+    }
+
+// ── Step, run, and inspection ──────────────────────────────────────────
+
+def rv64_fetch (pc : Word) (memory : List (Pair Word Word)) : Pair Word (List (Pair Word Word)) :=
+    mem_read_n n4 pc memory
+
+def rv64_step_parts (xregs : List Word) (pc : Word) (memory : List (Pair Word Word)) : Option RV64State :=
+    match rv64_fetch pc memory {
+        Pair.pair inst mem1 =>
+            match rv64_decode inst {
+                Option.none => Option.none,
+                Option.some decoded => rv64_exec decoded xregs pc mem1
+            }
+    }
+
+/// One step: fetch, decode, execute. `Option.none` means halted --
+/// ECALL, EBREAK, or an illegal encoding (A5 will separate these).
+pub def rv64_step (s : RV64State) : Option RV64State :=
+    match s {
+        { xregs, pc, memory } => rv64_step_parts xregs pc memory
+    }
+
+/// Run at most `n` steps; `Option.none` if the machine halts first.
+pub def rv64_run (n : Nat) (s : RV64State) : Option RV64State :=
+    match n {
+        Nat.zero => Option.some s,
+        Nat.succ k => match rv64_step s {
+            Option.none => Option.none,
+            Option.some s1 => rv64_run k s1
+        }
+    }
+
+/// Register `i` of a state (x0 reads as zero). For tests and the A2
+/// harness; out of range reads as zero.
+pub def rv64_reg (i : Nat) (s : RV64State) : Word :=
+    match s {
+        { xregs, .. } => match regs_read1 i xregs {
+            Pair.pair v _ => v
+        }
+    }
+
+pub def rv64_pc (s : RV64State) : Word :=
+    match s {
+        { pc, .. } => pc
+    }
+
+/// Read the byte at `addr` in a state's memory (zero if absent).
+pub def rv64_mem_read (addr : Word) (s : RV64State) : Word :=
+    match s {
+        { memory, .. } => match mem_read addr memory {
+            Pair.pair v _ => v
+        }
+    }
+
+/// Check registers and pc in ONE pass over the state. The state is
+/// affine -- inspecting it twice is an error -- so tests and the A2
+/// harness assert through this single-traversal inspector rather than
+/// calling rv64_reg/rv64_pc repeatedly.
+pub def rv64_expect (regs : List (Pair Nat Word)) (expected_pc : Word) (s : RV64State) : Bool :=
+    match s {
+        { xregs, pc, .. } =>
+            Bool.and (regs_expect regs xregs) (word_beq pc expected_pc)
+    }
+
+def regs_expect (checks : List (Pair Nat Word)) (xregs : List Word) : Bool :=
+    match checks {
+        List.empty => true,
+        List.cons c rest => match c {
+            Pair.pair i expected =>
+                match regs_read1 i xregs {
+                    Pair.pair v x1 => Bool.and (word_beq v expected) (regs_expect rest x1)
+                }
+        }
+    }
+
+/// Load 4-byte instruction words at `base`, `base + 4`, ... into a
+/// state's memory. For tests and the A2 harness.
+pub def rv64_load (base : Word) (prog : List Word) (s : RV64State) : RV64State :=
+    match s {
+        { xregs, pc, memory } =>
+            rv64_state_mk xregs pc (load_into base prog memory)
+    }
+
+/// `#[terminating prog]`: the address and memory arguments are TRANSFORMED
+/// each step (advanced, accumulated), which is the shape the size-change
+/// rule cannot read a decrease through -- the same situation
+/// `init/src/buf.mo`'s `fill_f32` documents. Position 2 does descend
+/// structurally, so the measure names it; the measure holds.
+#[terminating prog]
+def load_into (addr : Word) (prog : List Word) (mem : List (Pair Word Word)) : List (Pair Word Word) :=
+    match prog {
+        List.empty => mem,
+        List.cons w rest =>
+            load_into (word_add addr (wconst 4)) rest
+                (mem_write_n n4 addr w mem)
+    }
