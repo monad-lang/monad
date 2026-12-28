@@ -19,11 +19,12 @@
 /// iterate-to-zero answer is only meaningful in range.
 
 use lib::word {
+    Word, word_of_bits,
     nat_to_word, word_to_nat, word_replicate,
     word_beq, word_lt,
     word_add, word_sub, word_neg,
     word_and, word_or, word_xor, word_not,
-    word_shl, word_shr, word_sar,
+    word_shl, word_shr, word_sar, word_cat,
 }
 
 /// The width under test.
@@ -31,11 +32,14 @@ def w32 : Nat := Nat.of_i64 32
 
 /// The trusted boundary: native `U32` -> model bits, via the opaque
 /// natives. Deliberately HERE and not in `word.mo`, which stays pure.
-def u32_to_word (w : Nat) (x : U32) : List Bool :=
+def u32_to_word (w : Nat) (x : U32) : Word :=
+    word_of_bits (u32_to_bits w x)
+
+def u32_to_bits (w : Nat) (x : U32) : List Bool :=
     match w {
         Nat.zero => List.empty,
         Nat.succ v =>
-            List.cons (U32.beq (U32.and x 1u32) 1u32) (u32_to_word v (U32.shr x 1u32))
+            List.cons (U32.beq (U32.and x 1u32) 1u32) (u32_to_bits v (U32.shr x 1u32))
     }
 
 /// Small values only: the model's Peano conversions cost O(value), and
@@ -225,14 +229,15 @@ def test_word_neg_cancels_add : Bool :=
 def test_word_to_nat_round_trip : Bool :=
     Nat.eq (word_to_nat (nat_to_word w32 13)) (Nat.of_i64 13)
 
-/// 2^31 + 2^31 wraps to 0 at width 32. Built inline at each use: a
-/// nullary def may not hand out a linear `List` (P12).
+/// Bit 31 set: 2^31 as a 32-bit word. `Word` is `Copy`, so a nullary def
+/// may hand it out (P12 bars only linear returns).
+def top_bit : Word :=
+    word_cat (word_replicate (Nat.of_i64 31) false) (word_of_bits [true])
+
+/// 2^31 + 2^31 wraps to 0 at width 32.
 #[test]
 def test_word_add_wraps_at_width : Bool :=
-    word_beq
-        (word_add (List.append (word_replicate (Nat.of_i64 31) false) [true])
-            (List.append (word_replicate (Nat.of_i64 31) false) [true]))
-        (word_replicate w32 false)
+    word_beq (word_add top_bit top_bit) (word_replicate w32 false)
 
 /// 0 - 1 wraps to all ones.
 #[test]
@@ -243,9 +248,8 @@ def test_word_sub_wraps_at_width : Bool :=
 /// Arithmetic shift replicates the sign bit (the top bit).
 #[test]
 def test_word_sar_sign_extends : Bool :=
-    word_beq
-        (word_sar (Nat.of_i64 1) (List.append (word_replicate (Nat.of_i64 31) false) [true]))
-        (List.append (word_replicate (Nat.of_i64 30) false) [true, true])
+    word_beq (word_sar (Nat.of_i64 1) top_bit)
+        (word_cat (word_replicate (Nat.of_i64 30) false) (word_of_bits [true, true]))
 
 /// On non-negative values arithmetic and logical shift right agree.
 #[test]

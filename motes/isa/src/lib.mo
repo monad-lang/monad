@@ -1,12 +1,15 @@
 // The ISA mote root: bare `use isa` resolves here.
 //
-// A0 surface: the pure word model. The differential tests live in
-// `src/word_tests.mo`, deliberately NOT re-exported here -- a `#[test]`
-// inside a hub-re-exported file is undiscoverable (AGENTS.md).
+// A0/A1 surface: the pure word model (`lib::word`) and the RV64 machine
+// model (`lib::rv64`, landing with A1). The tests live in `src/*_tests.mo`,
+// deliberately NOT re-exported here -- a `#[test]` inside a hub-re-exported
+// file is undiscoverable (AGENTS.md).
 pub use lib::word {
+    Word, word_of_bits,
     nat_to_word, word_to_nat, word_replicate,
-    word_beq, word_lt,
+    word_beq, word_lt, word_slt, word_sign,
     word_add, word_sub, word_neg,
     word_and, word_or, word_xor, word_not,
     word_shl, word_shr, word_sar,
+    word_take, word_drop, word_slice, word_cat, word_bit,
 }
