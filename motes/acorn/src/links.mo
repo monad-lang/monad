@@ -157,12 +157,33 @@ def page_problems (pages : Shared (List PageLinks)) (p : PageLinks) : List Strin
         { path, hrefs, .. } => List.filter_map (check_href pages path) (List.reverse hrefs),
     }
 
-/// Every broken internal link across `pages`, as `page: href (why)`.
-pub def Links.broken (pages : List PageLinks) : List String :=
-    problems_of (Shared.of pages) pages
+/// `List String` is `Copy`: an element is an immutable pointer, so a duplicate shares the list.
+/// Needed because `problems_range` returns its per-page findings through `Shared.read_with`, whose
+/// result must have a `Copy` instance.
+pub instance Copy (List String) {
+    def copy (xs : List String) : Pair (List String) (List String) := Pair.pair xs xs
+}
 
-def problems_of (all : Shared (List PageLinks)) (pages : List PageLinks) : List String :=
-    match pages {
-        List.empty => List.empty,
-        List.cons p rest => List.append (page_problems all p) (problems_of all rest),
-    }
+/// Every broken internal link across `pages`, as `page: href (why)`.
+///
+/// Read by INDEX off the handle rather than by duplicating the list. `Shared.read_with` needs a
+/// `Copy` result, and `carrier_of` peels an applied type to its head, so `Copy (List X)` can never
+/// satisfy the affine gate -- only a bare type variable licensed by `[Copy A]` can. Rather than
+/// route the whole function through `[Copy A]`, the walk reads `List.length` and re-reads one page
+/// per step, which keeps `pages` moved exactly once and needs no instance at all.
+pub def Links.broken (pages : List PageLinks) : List String :=
+    let all : Shared (List PageLinks) := Shared.of pages in
+    problems_range all 0i64 (Shared.read_with (fn ps => List.length ps) all)
+
+#[partial]
+def problems_range (all : Shared (List PageLinks)) (i : I64) (n : I64) : List String :=
+    if I64.gt i n
+    then List.empty
+    else
+        let step : List String :=
+            Shared.read_with (fn ps =>
+                match List.get i ps {
+                    Option.none => List.empty,
+                    Option.some p => page_problems all p,
+                }) all in
+        List.append step (problems_range all (I64.add i 1i64) n)
