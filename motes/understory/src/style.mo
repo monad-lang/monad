@@ -529,18 +529,6 @@ def decls_with_custom (parsed : Shared (List RankedSheet)) (arena : Shared (List
     then substitute_shared own chain
     else Shared.read_with (fn ds => ds) own
 
-/// `List CssDecl` is `Copy`: a declaration is an immutable record of `String`s, so a
-/// duplicate SHARES one list rather than copying it. This is what lets the no-substitution
-/// branch of `decls_with_custom` leave its payload through `Shared.read_with` without cloning
-/// an affine list -- exactly the shape `motes/clap` uses for `Copy (List Cli.ArgValue)`.
-///
-/// CONCRETE, not `[Copy A] Copy (List A)`: a parametric instance's premise is not discharged by
-/// this checker (it accepts `Copy (Box (Cell I64))`), so that spelling would license duplicating
-/// a list of linear handles. See plans/type-system/parametric-instance-premise-not-discharged.md.
-pub instance Copy (List CssDecl) {
-    def copy (ds : List CssDecl) : Pair (List CssDecl) (List CssDecl) := Pair.pair ds ds
-}
-
 /// Every custom property on `slot`'s ancestor chain followed by its own: OLDEST first.
 ///
 /// Built in two parts -- the ancestors (reversed, so the oldest comes first) and then the

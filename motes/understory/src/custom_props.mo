@@ -81,6 +81,12 @@ pub instance Copy (Option (List Component)) {
 
 /// A declaration list is a list of immutable records, so a duplicate SHARES one list. Needed
 /// because `substitute_shared`'s owner is returned through `Shared.read_with`.
+///
+/// `style.mo` declares this too, in its own module. The self-hosted checker keys an instance by
+/// its resolved name so a re-declaration there shadows rather than collides, but the Rust host
+/// panics on the duplicate (`duplicate definition in module: instance-Copy-(List CssDecl)`), so
+/// only ONE module may declare it. This one is the `Shared.read_with` site, so it stays here;
+/// `style.mo` already had it before the migration.
 pub instance Copy (List CssDecl) {
     def copy (ds : List CssDecl) : Pair (List CssDecl) (List CssDecl) := Pair.pair ds ds
 }
@@ -116,7 +122,7 @@ pub def bindings_of (decls : List CssDecl) (acc : List Binding) : List Binding :
 #[partial]
 pub def lookup (chain : Shared (List Binding)) (name : String) (found : Option (List Component))
     : Option (List Component) :=
-    Shared.read_with (fn bindings =>
+    Shared.read_with (fn (bindings : List Binding) =>
         match bindings {
             List.empty => found,
             List.cons b rest =>
