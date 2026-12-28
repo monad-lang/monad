@@ -38,6 +38,10 @@
 - [Reference](./reference.md)
 - [Command-line Reference](./cli.md)
 
+# Verification
+
+- [Threat Model and Claims Ledger](./verification.md)
+
 # Appendix
 
 - [The Bootstrap Host](./bootstrap-host.md)
