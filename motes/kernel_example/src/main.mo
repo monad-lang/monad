@@ -3,12 +3,15 @@
 /// `axpy_clamped` is the scalar control: arithmetic, comparison and a two-arm
 /// `if`. `saxpy` is the write path: a counted index walk over three `Buf F32`
 /// arguments, lowered to `scf.for` with a `memref.load`/`memref.store` body.
+/// `pixel_scale` is the M4 cast path (plan option D): a `Buf U8` read widened
+/// into `I64` arithmetic (`U8.to_i64` zero-extends) and narrowed back for the
+/// store (`I64.to_u32` + `U32.to_u8` truncate -- no `I64.to_u8` native exists).
 ///
 /// `monad kernels motes/kernel_example` prints each verdict; a kernel that is
 /// not ready still compiles, as its ordinary body.
 use init::buf {
-    Buf, Buf.from_list_f32, Buf.get_f32, Buf.get_f32_own, Buf.new_f32_own,
-    Buf.set_f32_own, Buf.to_list_f32,
+    Buf, Buf.from_list_f32, Buf.get_f32, Buf.get_f32_own, Buf.get_u8_own, Buf.new_f32_own,
+    Buf.new_u8_own, Buf.set_f32_own, Buf.set_u8_own, Buf.to_list_f32,
 }
 open IO {println}
 
@@ -118,6 +121,36 @@ def matmul_k (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
     }
     else IO.pure c
 
+/// The M4 pixel path in place: `buf[i] = buf[i] * k` over a `Buf U8`, the
+/// read widened into `I64` arithmetic and narrowed back for the store.
+#[kernel]
+def pixel_scale (buf : Buf U8) (n : I64) (k : I64) : IO (Buf U8) := do {
+    let buf <- pixel_loop buf 0 n k;
+    IO.pure buf
+}
+
+#[partial]
+def pixel_loop (buf : Buf U8) (i : I64) (n : I64) (k : I64) : IO (Buf U8) :=
+    if I64.lt i n
+    then do {
+        let buf <- IO.pure (match Buf.get_u8_own buf i {
+            Pair.pair v b => Buf.set_u8_own b i (U32.to_u8 (I64.to_u32 (U8.to_i64 v * k)))
+        });
+        pixel_loop buf (i + 1) n k
+    }
+    else IO.pure buf
+
+/// Read a `Buf U8` back out through the owned accessor, one element at a
+/// time -- the same Pair-match shape `matmul_k` uses inside a kernel.
+#[partial]
+def print_bytes (b : Buf U8) (i : I64) (n : I64) : IO Unit :=
+    if I64.lt i n
+    then
+        match Buf.get_u8_own b i {
+            Pair.pair v rest => println (I64.to_string (U8.to_i64 v)) >>= fn _u => print_bytes rest (i + 1) n
+        }
+    else IO.pure Unit.unit
+
 def main : IO Unit := do {
     println (I64.to_string (axpy_clamped 3 4 5));
     println (I64.to_string (axpy_clamped 2 (0 - 7) 3));
@@ -133,5 +166,13 @@ def main : IO Unit := do {
     let c := Buf.new_f32_own 16;
     let c2 <- matmul a b c 16 16 16 4 4 4;
     let cells <- Buf.to_list_f32 c2;
-    print_list cells
+    print_list cells;
+    // M4 pixel path: bytes 1,2,3,4 scaled by 3 -> 3,6,9,12.
+    let p0 := Buf.new_u8_own 4;
+    let p1 := Buf.set_u8_own p0 0 1u8;
+    let p2 := Buf.set_u8_own p1 1 2u8;
+    let p3 := Buf.set_u8_own p2 2 3u8;
+    let p4 := Buf.set_u8_own p3 3 4u8;
+    let pout <- pixel_scale p4 4 3;
+    print_bytes pout 0 4
 }

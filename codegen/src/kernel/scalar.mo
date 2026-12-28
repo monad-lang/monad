@@ -80,8 +80,8 @@ use lib::kernel::mono {KernelExtract, binder_text, id_text}
 use lib::kernel::shape {KernelShape, ParamShape}
 use mlir::ir {MlirBlock, MlirOp, MlirType, MlirValue}
 use mlir::dialect::arith {
-    addf, addi, cmpi, constant_f32, constant_f64, constant_i64, constant_index, divf, divsi,
-    index_cast, index_cast_from, mulf, muli, remsi, subf, subi,
+    addf, addi, cmpi, constant, constant_f32, constant_f64, constant_i64, constant_index, divf, divsi,
+    extsi, extui, index_cast, index_cast_from, mulf, muli, remsi, subf, subi, trunci,
 }
 use mlir::dialect::func {return_, return_void}
 use mlir::dialect::gpu {block_id, gpu_return, thread_id}
@@ -428,12 +428,14 @@ def emit_literal (st : EmitState) (l : Literal) : EmitState := match l {
     _ => report st "unsupported" "literal outside the kernel subset",
 }
 
-/// An integer constant.
+/// An integer constant, typed by its suffix: a `42u8` literal is an `i8`
+/// constant, not an i64 constant the state merely labels i8 (the mismatch
+/// reached the MLIR verifier as a type error before this fix).
 #[partial]
 def emit_int_literal (st : EmitState) (v : I64) (suffix : NumSuffix) : EmitState :=
     let ty : MlirType := int_type_of_suffix suffix in
     match fresh st {
-        Pair.pair n st2 => with_result (emit st2 (constant_i64 n v "")) (val_of n) ty,
+        Pair.pair n st2 => with_result (emit st2 (constant n (I64.to_string v) ty "")) (val_of n) ty,
     }
 
 /// A float constant. The spelling is the SOURCE text, which is exactly what
@@ -638,6 +640,12 @@ def emit_spine (st : EmitState) (hd : Term) (args : List Term) : EmitState :=
         Option.none =>
             if I64.beq arity 2
             then emit_binop st name args
+            else if I64.beq arity 1
+            then
+                match cast_spec name {
+                    Option.some spec => emit_cast st spec args,
+                    Option.none => report st "unsupported" (String.concat name " with an unsupported arity"),
+                }
             else report st "unsupported" (String.concat name " with an unsupported arity"),
     }
 
@@ -1153,6 +1161,72 @@ def emit_float_binop (st : EmitState) (name : String) (a : MlirValue) (b : MlirV
             else if is_div_name name
             then with_result (emit st2 (divf n a b ty "")) (val_of n) ty
             else report st2 "unsupported" (String.concat "float native " name),
+    }
+
+// ─── scalar casts (plan M4, option D) ────────────────────────────────
+//
+// The pixel path: a `Buf U8` read is an `i8` value that cannot enter the
+// `I64` arithmetic tables, so the source spells the widening explicitly
+// (`U8.to_i64`) and the narrowing on the way back (`I64.to_u32` then
+// `U32.to_u8` -- no `I64.to_u8` native exists). The cast's SOURCE type is
+// read off the operand's own tracked type at emission; the spec carries
+// only the op and the target.
+
+type CastOp { extui_op, extsi_op, trunci_op }
+
+struct CastSpec {
+    op : CastOp,
+    to : MlirType,
+}
+
+/// The measured spellings of the scalar casts -- the `#[native]` name and
+/// the def's own name, the same convention as the binop tables below.
+/// Widening an unsigned read zero-extends; signed widening sign-extends;
+/// narrowing truncates. Same-width casts (`I64.to_u64`) are no-ops and
+/// deliberately not recognized.
+def cast_spec (name : String) : Option CastSpec :=
+    if String.beq name "u8_to_i64" || String.beq name "U8.to_i64"
+    then Option.some (CastSpec.mk extui_op MlirType.i64)
+    else if String.beq name "u16_to_i64" || String.beq name "U16.to_i64"
+    then Option.some (CastSpec.mk extui_op MlirType.i64)
+    else if String.beq name "u32_to_i64" || String.beq name "U32.to_i64"
+    then Option.some (CastSpec.mk extui_op MlirType.i64)
+    else if String.beq name "u8_to_u32" || String.beq name "U8.to_u32"
+    then Option.some (CastSpec.mk extui_op MlirType.i32)
+    else if String.beq name "i32_to_i64" || String.beq name "I32.to_i64"
+    then Option.some (CastSpec.mk extsi_op MlirType.i64)
+    else if String.beq name "i64_to_u32" || String.beq name "I64.to_u32"
+    then Option.some (CastSpec.mk trunci_op MlirType.i32)
+    else if String.beq name "i64_to_i32" || String.beq name "I64.to_i32"
+    then Option.some (CastSpec.mk trunci_op MlirType.i32)
+    else if String.beq name "u32_to_u8" || String.beq name "U32.to_u8"
+    then Option.some (CastSpec.mk trunci_op (MlirType.integer 8))
+    else Option.none
+
+/// Emit a recognized cast: the operand first, then the op, installing the
+/// spec's target type as the result type so downstream ops see the
+/// widened or narrowed value.
+#[partial]
+def emit_cast (st : EmitState) (spec : CastSpec) (args : List Term) : EmitState :=
+    match List.get 0 args {
+        Option.none => report st "unsupported" "cast without an operand",
+        Option.some at =>
+            let st_a : EmitState := emit_term st at in
+            match st_a.result {
+                Option.none => report st_a "unsupported" "non-value operand of a cast",
+                Option.some av =>
+                    let from : MlirType := st_a.result_ty in
+                    match fresh st_a {
+                        Pair.pair n st2 => match spec.op {
+                            CastOp.extui_op =>
+                                with_result (emit st2 (extui n av from spec.to "")) (val_of n) spec.to,
+                            CastOp.extsi_op =>
+                                with_result (emit st2 (extsi n av from spec.to "")) (val_of n) spec.to,
+                            CastOp.trunci_op =>
+                                with_result (emit st2 (trunci n av from spec.to "")) (val_of n) spec.to,
+                        },
+                    },
+            },
     }
 
 // ─── the native name families ────────────────────────────────────────

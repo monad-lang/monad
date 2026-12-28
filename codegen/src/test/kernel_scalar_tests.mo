@@ -533,3 +533,47 @@ def test_a_carried_io_mk_is_transparent : Bool :=
     let extract : KernelExtract := KernelExtract.mk "k" List.empty io List.empty List.empty in
     let b : KernelBody := emit_kernel_body shape extract in
     KernelBody.ready b && has_text b "memref.load %dst"
+
+// ─── 9. scalar casts (plan M4, option D) ──────────────────────────────
+
+/// A `u8` literal is an `i8` constant -- the suffix types the constant
+/// itself, not just the state's label. Before this fix the emitter recorded
+/// i8 while emitting `: i64`, which the MLIR verifier rejects.
+#[test]
+def test_a_u8_literal_is_an_i8_constant : Bool :=
+    let b : KernelBody := emit_body (Term.lit (Literal.num 42 NumSuffix.u8)) in
+    has_text b "arith.constant 42 : i8"
+
+/// The pixel path's widening: `U8.to_i64` zero-extends the i8 read to i64.
+#[test]
+def test_u8_to_i64_is_extui : Bool :=
+    let b : KernelBody := emit_body (app (ref "U8.to_i64") (Term.lit (Literal.num 42 NumSuffix.u8))) in
+    has_text b "arith.extui" && has_text b ": i8 to i64"
+
+/// The `#[native]` spelling of the same cast -- both measured spellings,
+/// same convention as the binop tables.
+#[test]
+def test_the_native_spelling_of_the_cast_is_also_extui : Bool :=
+    let b : KernelBody := emit_body (app (ref "u8_to_i64") (Term.lit (Literal.num 42 NumSuffix.u8))) in
+    has_text b "arith.extui"
+
+/// The narrowing half of the pixel path: `I64.to_u32` truncates and
+/// `U32.to_u8` truncates again -- the chain `Buf.set_u8` needs, since no
+/// `I64.to_u8` native exists. The second cast's operand type is the first
+/// cast's RESULT type, which is what the chain pins.
+#[test]
+def test_the_narrowing_chain_truncates_twice : Bool :=
+    let b : KernelBody := emit_body (app (ref "U32.to_u8") (app (ref "I64.to_u32") (ref "n"))) in
+    has_text b "arith.trunci %n : i64 to i32" && has_text b ": i32 to i8"
+
+/// A signed widening sign-extends rather than zero-extending.
+#[test]
+def test_i32_to_i64_is_extsi : Bool :=
+    let b : KernelBody := emit_body (app (ref "I32.to_i64") (Term.lit (Literal.num 5 NumSuffix.i32))) in
+    has_text b "arith.extsi" && has_text b ": i32 to i64"
+
+/// An unknown unary native still reports `unsupported` -- the cast arm must
+/// not swallow the diagnostic the arity fallback used to give.
+#[test]
+def test_an_unknown_unary_still_reports_unsupported : Bool :=
+    reports_exactly "unsupported" (emit_body (app (ref "i64_frobnicate") (int_lit 1)))

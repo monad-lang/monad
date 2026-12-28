@@ -147,6 +147,12 @@ pub def truncf (name : String) (x : MlirValue) (from : MlirType) (to : MlirType)
 pub def extsi (name : String) (x : MlirValue) (from : MlirType) (to : MlirType) (loc : String) : MlirOp :=
     cast name "arith.extsi" x from to loc
 
+/// `%r = arith.extui %x : <from> to <to>` -- zero-extending integer
+/// widening (`i8` -> `i64`), the shape a `Buf U8` read becomes before it
+/// enters `I64` arithmetic (plan M4, option D).
+pub def extui (name : String) (x : MlirValue) (from : MlirType) (to : MlirType) (loc : String) : MlirOp :=
+    cast name "arith.extui" x from to loc
+
 /// `%r = arith.trunci %x : <from> to <to>`.
 pub def trunci (name : String) (x : MlirValue) (from : MlirType) (to : MlirType) (loc : String) : MlirOp :=
     cast name "arith.trunci" x from to loc

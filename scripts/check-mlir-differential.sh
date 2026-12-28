@@ -165,7 +165,7 @@ if grep -Fq 'compiles as its ordinary body' "$tmp/buf_on.log"; then
     fail "the MLIR build fell back to an ordinary body:
 $(cat "$tmp/buf_on.log")"
 fi
-for sym in main::saxpy main::matmul main::axpy_clamped; do
+for sym in main::saxpy main::matmul main::axpy_clamped main::pixel_scale; do
     grep -Fq "  kernel: $sym" "$tmp/buf_on.log" \
         || fail "the MLIR build did not plan $sym:
 $(cat "$tmp/buf_on.log")"
