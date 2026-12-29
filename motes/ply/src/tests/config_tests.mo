@@ -175,6 +175,30 @@ def test_spec_chords : Bool :=
         && Keymap.seq_eq (cf_keys_of "g-g")
             (List.cons (cf_key "g") (List.cons (cf_key "g") List.empty))
 
+/// THE NAMED PUNCTUATION, which is how Helix's numeric bindings become reachable.
+///
+/// `minus` IS THE IMPORTANT ONE: `-` is the chord separator, so `A--` cannot be written as
+/// itself. Without `minus`, decrement-number is unspellable in a config file.
+#[test]
+def test_spec_named_punctuation : Bool :=
+    Keymap.seq_eq (cf_keys_of "minus") (List.cons (cf_key "-") List.empty)
+        && Keymap.seq_eq (cf_keys_of "plus") (List.cons (cf_key "+") List.empty)
+        && Keymap.seq_eq (cf_keys_of "semicolon") (List.cons (cf_key ";") List.empty)
+        && Keymap.seq_eq (cf_keys_of "colon") (List.cons (cf_key ":") List.empty)
+
+/// `A-minus` is Alt-hyphen: the modifier is peeled off BEFORE the split, so the named key
+/// survives as one part. This is the exact spec Helix writes as `A--`.
+#[test]
+def test_spec_alt_minus_is_one_key : Bool :=
+    Keymap.seq_eq (cf_keys_of "A-minus") (List.cons (Key.alt "-") List.empty)
+
+/// A MODIFIED NAMED PUNCTUATION IN A CHORD still splits on the UNMODIFIED separators:
+/// `space-minus` is `Space` then `-`.
+#[test]
+def test_spec_named_punctuation_in_a_chord : Bool :=
+    Keymap.seq_eq (cf_keys_of "space-minus")
+        (List.cons (cf_key " ") (List.cons (cf_key "-") List.empty))
+
 /// A spec with an unknown key is rejected WHOLE -- never a partial sequence,
 /// which would fire on the first key alone.
 #[test]

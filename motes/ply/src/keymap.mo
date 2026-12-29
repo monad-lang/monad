@@ -250,6 +250,22 @@ def km_normal_bindings : List Binding :=
         km_bind "normal" (Key.char "?") "key_guide",
         km_bind2 "normal" (Key.char " ") (Key.char "b") "buffer_browser",
         km_bind2 "normal" (Key.char " ") (Key.char "f") "file_picker",
+        // ── HELIX'S SPELLINGS FOR WHAT THIS EDITOR ALREADY DOES ──────────
+        //
+        // `K` came first and stays: a key that has always worked must keep working. These
+        // are the chords a Helix user reaches for, bound to the SAME commands, so someone
+        // who learned Helix does not have to discover that this editor spells hover `K`.
+        km_bind2 "normal" (Key.char " ") (Key.char "h") "hover",
+        km_bind2 "normal" (Key.char " ") (Key.char "c") "completion",
+        // SPACE `d` IS DIAGNOSTICS IN HELIX AND HAS NO COMMAND HERE YET. The row is
+        // deliberately ABSENT rather than pointed at a near-miss: binding it to something
+        // adjacent would make the key do a surprising thing instead of nothing, and a user
+        // pressing it would rather learn it is unimplemented than silently get the wrong
+        // buffer. `key_guide` lists the bindings that exist, so the absence is discoverable.
+        //
+        // The same holds for `Space s`/`Space S` (symbol pickers), `Space r` (rename),
+        // `Space a` (code actions) and `Space k` (hover is `Space h` in Helix, and `Space k`
+        // is not bound here either).
 
         km_bind2 "normal" (Key.char " ") (Key.char "w") "write",
         km_bind2 "normal" (Key.char " ") (Key.char "q") "quit",

@@ -250,6 +250,21 @@ def parse_named (part : String) : Option Key :=
     else if String.beq part "pgdn" then Option.some Key.page_down
     else if String.beq part "del" then Option.some Key.delete
     else if String.beq part "ins" then Option.some Key.insert
+    // THE PUNCTUATION WITH A SPECIAL MEANING IN A KEY SPEC, spelled by name.
+    //
+    // `-` IS THE CHORD SEPARATOR (`space-w`), so a literal hyphen cannot be written as
+    // itself in a config row. `minus` is the way to bind one, and it is not a convenience:
+    // Helix's `A--`/`A-+` (decrement/increment number) are the bindings a numeric-editing
+    // user expects, and without a spelling they were unreachable here.
+    //
+    // The other three are for the same reason rather than for symmetry: `;` and `:` are the
+    // Helix "collapse selection" pair, and `+` starts Helix's `A-+`. None of them is the
+    // separator, so any of them COULD be written literally -- they are named so that every
+    // punctuation key has one spelling a reader does not have to guess at.
+    else if String.beq part "minus" then Option.some (Key.char "-")
+    else if String.beq part "plus" then Option.some (Key.char "+")
+    else if String.beq part "semicolon" then Option.some (Key.char ";")
+    else if String.beq part "colon" then Option.some (Key.char ":")
     else Option.none
 
 // ── A config file's rows ──────────────────────────────────────────────────
