@@ -20,7 +20,10 @@
 use lib::treesitter {
     ts_abi_version, ts_contract, ts_assumptions, ts_identity, ts_sig, ts_export,
     ts_unit_i64_sig, ts_two_i64_sig, ts_kind_of_class, TsError, TsError.show, Shim,
+    ts_span_start, ts_span_stop, Edit, Edit.of_span, Edit.of_change, Edit.start_of,
+    Edit.old_end_of, Edit.new_end_of,
 }
+use lib::types {Change}
 use contract::contract {Contract, Assumptions, Identity, Contract.render, Contract.export_lines}
 use contract::shape {SymSig, AbiShape}
 use dl::sym {Marshal}
@@ -35,16 +38,16 @@ use lib::highlight {TokenKind}
 def test_contract_opens_with_the_header : Bool :=
     String.starts_with "contract 1\n" (Contract.render ts_contract)
 
-/// THIRTEEN EXPORTS, and that is the number worth asserting: it is what catches an
+/// FOURTEEN EXPORTS, and that is the number worth asserting: it is what catches an
 /// added slot that only one of the two halves was updated for. A shim exporting
-/// fifteen symbols against a thirteen-export contract is refused by `Dl.mount`, and
+/// fifteen symbols against a fourteen-export contract is refused by `Dl.mount`, and
 /// this is the cheap way to notice the day someone adds a slot in C.
 ///
-/// THIRTEEN AND NOT TWELVE, which is what this test said before: `ply_ts_root_named_child`
+/// FOURTEEN, AND NOT TWELVE, which is what this test said before: `ply_ts_root_named_child`
 /// was in the C contract and absent here, so the two sides could never have agreed.
 #[test]
-def test_contract_has_thirteen_exports : Bool :=
-    I64.beq (List.length (Contract.export_lines ts_contract)) 13
+def test_contract_has_fourteen_exports : Bool :=
+    I64.beq (List.length (Contract.export_lines ts_contract)) 14
 
 /// The ABI version the contract's identity records matches the one the code checks
 /// against `ply_ts_abi_version`. Two numbers that must agree and are written in
@@ -266,6 +269,7 @@ pub def ply_ts_contract_text : String :=
         "export ply_ts_parser_free ply_ts_parser_free i64 -> unit\n",
         "export ply_ts_parser_new ply_ts_parser_new -> i64\n",
         "export ply_ts_parser_set_language ply_ts_parser_set_language i64,i64 -> i64\n",
+        "export ply_ts_reparse ply_ts_reparse bytes,i64 -> i64\n",
         "export ply_ts_root_named_child ply_ts_root_named_child i64,i64 -> i64\n",
         "export ply_ts_root_named_children ply_ts_root_named_children i64 -> i64\n",
         "export ply_ts_root_span ply_ts_root_span i64 -> i64\n",
@@ -279,6 +283,61 @@ pub def ply_ts_contract_text : String :=
 #[test]
 def test_the_contract_matches_the_c_shim_byte_for_byte : Bool :=
     String.beq (Contract.render ts_contract) ply_ts_contract_text
+
+// ── The span cookie, and the edit an incremental reparse applies ──────────
+//
+// THE PACKING IS THE INTERFACE between the C shim and the Monad side: a node's span arrives
+// as ONE `I64` (`start << 32 | end`), and mis-unpacking it would shift every token on the row.
+// Two pure defs, so the arithmetic is testable with no grammar mounted.
+
+/// A span round-trips.
+#[test]
+def test_a_span_cookie_round_trips : Bool :=
+    let cookie : I64 := I64.shl 12 32 + 34 in
+    Bool.and (I64.beq (ts_span_start cookie) 12) (I64.beq (ts_span_stop cookie) 34)
+
+/// A span whose start is ZERO still unpacks its end: the case a shift-based unpack gets wrong
+/// if it assumes a non-zero high half.
+#[test]
+def test_a_zero_start_still_unpacks_the_end : Bool :=
+    let cookie : I64 := 99 in
+    Bool.and (I64.beq (ts_span_start cookie) 0) (I64.beq (ts_span_stop cookie) 99)
+
+/// An EMPTY span is visible as such: `start = stop`, which is what makes a zero-width node
+/// skippable rather than a token of no length.
+#[test]
+def test_an_empty_span_unpacks_as_empty : Bool :=
+    let cookie : I64 := I64.shl 7 32 + 7 in
+    I64.beq (ts_span_start cookie) (ts_span_stop cookie)
+
+/// AN INSERTION: the old span is empty and the new one has the inserted text's length. This is
+/// the shape every typed character produces, so it is the case the incremental path sees most.
+#[test]
+def test_an_insertion_edit_has_an_empty_old_span : Bool :=
+    let e : Edit := Edit.of_span 10 10 1 in
+    Bool.and (I64.beq (Edit.start_of e) 10)
+        (Bool.and (I64.beq (Edit.old_end_of e) 10) (I64.beq (Edit.new_end_of e) 11))
+
+/// A DELETION: the old span is non-empty and the new one ends where it starts.
+#[test]
+def test_a_deletion_edit_has_an_empty_new_span : Bool :=
+    let e : Edit := Edit.of_span 10 14 0 in
+    Bool.and (I64.beq (Edit.old_end_of e) 14) (I64.beq (Edit.new_end_of e) 10)
+
+/// A REPLACEMENT, the general case: one character swapped for three.
+#[test]
+def test_a_replacement_edit_spans_both_lengths : Bool :=
+    let e : Edit := Edit.of_span 5 6 3 in
+    Bool.and (I64.beq (Edit.old_end_of e) 6) (I64.beq (Edit.new_end_of e) 8)
+
+/// A BUFFER `Change` BECOMES THE SAME EDIT, with the new length taken from its own text --
+/// which is why an `Edit` carries offsets and not points: no encoding conversion is needed.
+#[test]
+def test_a_buffer_change_becomes_an_edit : Bool :=
+    let c : Change := { start := 4, stop := 6, text := "abc" } in
+    let e : Edit := Edit.of_change c in
+    Bool.and (I64.beq (Edit.start_of e) 4)
+        (Bool.and (I64.beq (Edit.old_end_of e) 6) (I64.beq (Edit.new_end_of e) 7))
 
 // ── The class mapping ─────────────────────────────────────────────────────
 

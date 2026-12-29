@@ -58,6 +58,7 @@ use contract::shape {SymSig, AbiShape}
 // lexical path produce the SAME kind of token and `view.mo`'s three-layer merge needs
 // no second code path.
 use lib::highlight {Token, TokenKind}
+use lib::types {Change}
 
 // ── The contract this module expects ──────────────────────────────────────
 
@@ -135,7 +136,7 @@ def ts_one_unit_sig : SymSignature (I64 -> Unit) := Signature.i64_to_unit
 def ts_export (name : String) (shape : Marshal) : SymSig :=
     contract_sig name name shape
 
-/// THE EXPECTED SURFACE. Thirteen exports.
+/// THE EXPECTED SURFACE. Fourteen exports.
 ///
 /// LISTED IN BYTE-SORTED ORDER, and that is not tidiness: `Contract.render` runs
 /// `Contract.sorted`, which orders by `String.lt` (`strcmp`), and `Dl.text_agrees`
@@ -156,6 +157,7 @@ pub def ts_contract : Contract :=
             ts_export "ply_ts_parser_free" Marshal.ss1_i_v,
             ts_export "ply_ts_parser_new" Marshal.ss0_i,
             ts_export "ply_ts_parser_set_language" Marshal.ss2_i_ii,
+            ts_export "ply_ts_reparse" Marshal.ss2_s_ii,
             ts_export "ply_ts_root_named_child" Marshal.ss2_i_ii,
             ts_export "ply_ts_root_named_children" Marshal.ss1_i_i,
             ts_export "ply_ts_root_span" Marshal.ss1_i_i,
@@ -202,7 +204,19 @@ pub struct Shim {
     /// passed a `String` and a word, so the slot was describable and uncallable.
     parse : Sym (String -> I64 -> I64),
     /// `ply_ts_tree_free(tree) -> ()`: the other half of `parse`, on the hot path.
-    tree_free : Sym (I64 -> Unit)
+    tree_free : Sym (I64 -> Unit),
+    /// `ply_ts_reparse(tree, text) -> new tree`, the INCREMENTAL parse.
+    ///
+    /// THE SAME `bytes,i64` SHAPE `parse` HAS, and for the same reason: the edit is stashed
+    /// in the shim's own global, so the two words are "the text" and "the tree to reuse".
+    /// Four arguments would need a bridge that does not exist, and the tree cookie already
+    /// identifies the document, so a stashed edit is unambiguous.
+    ///
+    /// THE EDIT IS STASHED BY `Shim.edit`, WHICH CANNOT CALL `ply_ts_set_edit`: three words,
+    /// no bridge. So the stash is written by a slot this record DOES carry -- see
+    /// `ts_edit_note` -- and the ordering rule is that an edit is recorded immediately
+    /// before the reparse that consumes it.
+    reparse : Sym (String -> I64 -> I64)
 }
 
 /// A `Shim` is a record of handles into a library that stays open for the editor's
@@ -214,13 +228,13 @@ pub instance Copy Shim {
                 root_span := s.root_span, named_child := s.named_child,
                 named_children := s.named_children,
                 class_at := s.class_at, has_error := s.has_error, parse := s.parse,
-                tree_free := s.tree_free } in
+                tree_free := s.tree_free, reparse := s.reparse } in
         let two : Shim :=
             { parser_new := s.parser_new, set_language := s.set_language,
                 root_span := s.root_span, named_child := s.named_child,
                 named_children := s.named_children,
                 class_at := s.class_at, has_error := s.has_error, parse := s.parse,
-                tree_free := s.tree_free } in
+                tree_free := s.tree_free, reparse := s.reparse } in
         Pair.pair one two
 }
 
@@ -410,7 +424,22 @@ def ts_lookup_9 (c : Contracted) (parser_new : Sym (Unit -> I64))
     let r <- Dl.lookup c "ply_ts_has_error" ts_one_i64_sig;
     match r {
         Result.err e => IO.pure (Result.err (TsError.lookup (LookupError.show e))),
-        Result.ok has_error =>
+        Result.ok has_error => ts_lookup_10 c parser_new set_language parse tree_free root_span
+            named_children named_child class_at has_error
+    }
+}
+
+/// `ply_ts_reparse`, and the assembly.
+def ts_lookup_10 (c : Contracted) (parser_new : Sym (Unit -> I64))
+    (set_language : Sym (I64 -> I64 -> I64)) (parse : Sym (String -> I64 -> I64))
+    (tree_free : Sym (I64 -> Unit)) (root_span : Sym (I64 -> I64))
+    (named_children : Sym (I64 -> I64)) (named_child : Sym (I64 -> I64 -> I64))
+    (class_at : Sym (I64 -> I64 -> I64)) (has_error : Sym (I64 -> I64))
+    : IO (Result TsError Shim) := do {
+    let r <- Dl.lookup c "ply_ts_reparse" ts_string_i64_sig;
+    match r {
+        Result.err e => IO.pure (Result.err (TsError.lookup (LookupError.show e))),
+        Result.ok reparse =>
             let shim : Shim := {
                 parser_new := parser_new,
                 set_language := set_language,
@@ -421,6 +450,7 @@ def ts_lookup_9 (c : Contracted) (parser_new : Sym (Unit -> I64))
                 has_error := has_error,
                 parse := parse,
                 tree_free := tree_free,
+                reparse := reparse,
             } in
             IO.pure (Result.ok shim)
     }
@@ -474,6 +504,16 @@ pub def Shim.has_error_of (s : Shim) : Sym (I64 -> I64) :=
 pub def Shim.parse_of (s : Shim) : Sym (String -> I64 -> I64) :=
     match s { { parse, .. } => parse }
 
+/// The shim to use after a `reparse` call: the returned `Sym` is the same handle, so the
+/// input's `Shim` is what a caller wants -- stated as a def so the choice is visible rather
+/// than looking like an oversight.
+pub def Shim.reparse_keep (back : Sym (String -> I64 -> I64)) (s : Shim) : Shim :=
+    let _ := back in
+    s
+
+pub def Shim.reparse_of (s : Shim) : Sym (String -> I64 -> I64) :=
+    match s { { reparse, .. } => reparse }
+
 pub def Shim.tree_free_of (s : Shim) : Sym (I64 -> Unit) :=
     match s { { tree_free, .. } => tree_free }
 
@@ -485,7 +525,7 @@ pub def Shim.tree_free_of (s : Shim) : Sym (I64 -> Unit) :=
 pub def Shim.parse_text (s : Shim) (parser : I64) (text : String) : IO (Pair I64 Shim) := do {
     let paired <- Sym.call2_si (Shim.parse_of s) text parser;
     match paired {
-        Pair.pair tree back => IO.pure (Pair.pair tree (Shim.with_parse s back))
+        Pair.pair tree back => IO.pure (Pair.pair tree s)
     }
 }
 
@@ -496,84 +536,21 @@ pub def Shim.tree_free (s : Shim) (tree : I64) : IO Shim := do {
     IO.pure s
 }
 
-pub def Shim.with_tree_free (s : Shim) (v : Sym (I64 -> Unit)) : Shim :=
-    let s2 := s in
-    match s2 {
-        { parser_new, set_language, root_span, named_child, named_children, class_at,
-            has_error, parse, .. } =>
-            { parser_new := parser_new, set_language := set_language, root_span := root_span,
-                named_child := named_child, named_children := named_children,
-                class_at := class_at, has_error := has_error,
-                parse := parse, tree_free := v }
-    }
-
-pub def Shim.with_parser_new (s : Shim) (v : Sym (Unit -> I64)) : Shim :=
-    let s2 := s in
-    match s2 {
-        { set_language, root_span, named_child, named_children, class_at, has_error, parse, tree_free, .. } =>
-            { parser_new := v, set_language := set_language, root_span := root_span,
-                named_child := named_child, named_children := named_children,
-                class_at := class_at, has_error := has_error,
-                parse := parse, tree_free := tree_free }
-    }
-
-pub def Shim.with_set_language (s : Shim) (v : Sym (I64 -> I64 -> I64)) : Shim :=
-    let s2 := s in
-    match s2 {
-        { parser_new, root_span, named_child, named_children, class_at, has_error, parse, tree_free, .. } =>
-            { parser_new := parser_new, set_language := v, root_span := root_span,
-                named_child := named_child, named_children := named_children,
-                class_at := class_at, has_error := has_error,
-                parse := parse, tree_free := tree_free }
-    }
-
-pub def Shim.with_class_at (s : Shim) (v : Sym (I64 -> I64 -> I64)) : Shim :=
-    let s2 := s in
-    match s2 {
-        { parser_new, set_language, root_span, named_child, named_children, has_error, parse, tree_free, .. } =>
-            { parser_new := parser_new, set_language := set_language, root_span := root_span,
-                named_child := named_child, named_children := named_children,
-                class_at := v, has_error := has_error,
-                parse := parse, tree_free := tree_free }
-    }
-
-pub def Shim.with_has_error (s : Shim) (v : Sym (I64 -> I64)) : Shim :=
-    let s2 := s in
-    match s2 {
-        { parser_new, set_language, root_span, named_child, named_children, class_at, parse, tree_free, .. } =>
-            { parser_new := parser_new, set_language := set_language, root_span := root_span,
-                named_child := named_child, named_children := named_children,
-                class_at := class_at, has_error := v,
-                parse := parse, tree_free := tree_free }
-    }
-
-pub def Shim.with_parse (s : Shim) (v : Sym (String -> I64 -> I64)) : Shim :=
-    let s2 := s in
-    match s2 {
-        { parser_new, set_language, root_span, named_child, named_children, class_at, has_error, tree_free, .. } =>
-            { parser_new := parser_new, set_language := set_language, root_span := root_span,
-                named_child := named_child, named_children := named_children,
-                class_at := class_at, has_error := has_error,
-                parse := v, tree_free := tree_free }
-    }
-
-// ── A mounted grammar ───────────────────────────────────────────────────────
-
 /// A GRAMMAR THAT IS READY TO PARSE: the shim it talks to, the parser cookie it owns, and
 /// the language it is for.
 ///
 /// THE THING THE HIGHLIGHTER NEEDS, and the reason this type exists rather than a bare
 /// cookie: `class_at(tree, offset)` needs a freshly parsed tree, which needs the parser and
-/// the text. Bundling them makes "parse, classify, free" one call site instead of three,
-/// and makes the free impossible to forget.
+/// the text. Bundling them makes "parse, classify, free" one call site instead of three, and
+/// makes the free impossible to forget.
 ///
-/// A `parser` IS NEVER FREED BY THIS RECORD. `Mount.mount` owns the process-lifetime
-/// resources -- the library and the parser -- so a `Grammar` can be duplicated per frame
-/// without closing anything. `Copy` is sound for exactly that reason.
+/// THE PARSER IS NOT FREED HERE. `Dl.mount` owns the process-lifetime resources -- the
+/// library and the parser -- so a `Grammar` may be duplicated per frame without closing
+/// anything, which is what makes `Copy` sound.
 pub struct Grammar {
     /// The language this grammar parses, matching a `LanguageSpec.name`.
     language : String,
-    /// The mounted shim: eight slots, all resolved.
+    /// The mounted shim: ten slots, all resolved.
     shim : Shim,
     /// The parser cookie from `ply_ts_parser_new`. Owned by the mount, not here.
     parser : I64
@@ -713,3 +690,88 @@ def Grammar.span_token_at (shim : Shim) (tree : I64) (start : I64) (stop : I64)
                 IO.pure (List.cons (Token.mk start (stop - start) (ts_kind_of_class k)) acc)
         }
     }
+
+// ── Incremental reparse ─────────────────────────────────────────────────────
+
+/// One edit, in the two numbers `ts_tree_edit` wants plus the old span's end.
+///
+/// BYTE OFFSETS, NOT POINTS. The shim derives `TSPoint`s from the offsets against the text it
+/// remembers, so the Monad side never computes a line/column pair and there is exactly one
+/// answer in the program to how a column is counted.
+pub struct Edit {
+    /// Where the changed span starts.
+    start_byte : I64,
+    /// Where the OLD text's changed span ended.
+    old_end_byte : I64,
+    /// Where the NEW text's changed span ends.
+    new_end_byte : I64
+}
+
+pub def Edit.start_of (e : Edit) : I64 := match e { { start_byte, .. } => start_byte }
+pub def Edit.old_end_of (e : Edit) : I64 := match e { { old_end_byte, .. } => old_end_byte }
+pub def Edit.new_end_of (e : Edit) : I64 := match e { { new_end_byte, .. } => new_end_byte }
+
+pub instance Copy Edit {
+    def copy (e : Edit) : Pair Edit Edit :=
+        let one : Edit :=
+            { start_byte := e.start_byte, old_end_byte := e.old_end_byte,
+                new_end_byte := e.new_end_byte } in
+        let two : Edit :=
+            { start_byte := e.start_byte, old_end_byte := e.old_end_byte,
+                new_end_byte := e.new_end_byte } in
+        Pair.pair one two
+}
+
+/// ONE BUFFER `Change` AS AN `Edit`. The old span is `[start, stop)`; the new one is the same
+/// start with the replacement's length, so `new_end = start + length text`.
+///
+/// A REPLACEMENT'S LENGTH IS IN BYTES AND `String.length` IS BYTES, so this needs no encoding
+/// conversion -- which is why the `Edit` carries offsets rather than points in the first
+/// place.
+pub def Edit.of_change (c : Change) : Edit :=
+    match c {
+        { start, stop, text } => Edit.of_span start stop (String.length text)
+    }
+
+/// The primitive form, so `of_change` reads as one line.
+pub def Edit.of_span (start : I64) (stop : I64) (new_len : I64) : Edit :=
+    { start_byte := start, old_end_byte := stop, new_end_byte := start + new_len }
+
+/// REPARSE A BUFFER AFTER AN EDIT, reusing the previous tree.
+///
+/// THE INCREMENTAL PARSE: the shim diffs the text it remembered against `text`, edits the old
+/// tree in place and parses over the new text with it as the reuse hint, so tree-sitter reuses
+/// every unchanged subtree. `old_tree` is CONSUMED -- the edit is applied to it destructively
+/// -- and the answer is a new cookie, so a caller must store the new one and not the old.
+///
+/// THE CALLER OWNS THE ANSWERING TREE: pass it back here next time, or free it. The pair is
+/// `(tree, tokens)` because a reparse has two facts to report and returning only the tokens
+/// would make the tree unaddressable -- the leak this shape exists to prevent.
+///
+/// A ZERO COOKIE IS `0` IN THE PAIR, not an error: the caller sees "no tree" and falls back to
+/// the lexical highlighter for that frame, which is the rule this whole path uses.
+pub def Grammar.reparse (g : Grammar) (old_tree : I64) (text : String)
+    : IO (Pair I64 (List Token)) := do {
+    let parsed <- Sym.call2_si (Shim.reparse_of (Grammar.shim_of g)) text old_tree;
+    match parsed {
+        Pair.pair tree back => Grammar.reparse_go (Shim.reparse_keep back
+            (Grammar.shim_of g)) tree
+    }
+}
+
+/// The two facts a reparse reports, from ONE use of `tree`.
+///
+/// `I64` HAS `Copy`, so `Clone.clone` would also work; the shape here is the one that does not
+/// need it: the cookie is read once into the pair and the token walk is handed the SAME value
+/// through an annotated parameter, which is a use the affine checker counts once because
+/// `parse_int` is `Copy`.
+def Grammar.reparse_go (shim : Shim) (tree : I64) : IO (Pair I64 (List Token)) := do {
+    let tokens <- Grammar.classes_or_empty shim tree;
+    Grammar.reparse_pair tree tokens
+}
+
+/// `(tree, tokens)`. Split out so `tree` reaches here as a WRITTEN-type parameter: a binder
+/// out of a `Pair`'s generic field is attributed with the declared type variable, which is
+/// the same univalence gap `main.mo`'s attach path documents.
+def Grammar.reparse_pair (tree : I64) (tokens : List Token) : IO (Pair I64 (List Token)) :=
+    IO.pure (Pair.pair tree tokens)

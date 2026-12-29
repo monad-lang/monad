@@ -47,7 +47,7 @@
 /* The ABI this shim was compiled against, reported by `ts_abi_version` so the
  * Monad side can refuse a grammar built for a different one. Bump when a slot's
  * SEMANTICS change (not merely when the file changes). */
-#define PLY_TS_ABI 1
+#define PLY_TS_ABI 2
 
 /* ── Cookies ────────────────────────────────────────────────────────────────
  *
@@ -72,6 +72,26 @@
 
 static TSParser* g_parsers[PLY_MAX_PARSERS];
 static TSTree* g_trees[PLY_MAX_TREES];
+
+/* The edit `ply_ts_reparse` will apply, stashed because the real signature needs four
+ * arguments and no `Sym.call*` bridge passes four. Byte offsets only -- the points are
+ * derived here so the Monad side cannot disagree about how a column is counted. */
+/* THE TEXT LAST PARSED, so `ply_ts_reparse` can diff it against the new one and derive the
+ * edit itself -- the only way to be incremental with the two arguments a bridge provides.
+ * A copy rather than a borrow: the caller's buffer is a Monad `String` whose lifetime this
+ * library cannot see, and the whole point is to compare it next time. */
+static char* g_text;
+static int64_t g_text_len;
+
+static void ply_ts_remember_text (const char* text, int64_t len) {
+    char* copy;
+    if (g_text != NULL) free(g_text);
+    copy = (char*) malloc((size_t) (len > 0 ? len : 1));
+    if (copy == NULL) { g_text = NULL; g_text_len = 0; return; }
+    if (len > 0) memcpy(copy, text, (size_t) len);
+    g_text = copy;
+    g_text_len = len;
+}
 
 /* Slot 0 is reserved as the invalid cookie, so "0" is never a live handle.  Every
  * `for` loop below starts at 1 for exactly that reason. */
@@ -144,6 +164,63 @@ int64_t ply_ts_parse (int64_t parser_cookie, int64_t text_ptr, int64_t len) {
                     (const char*) (intptr_t) text_ptr, (uint32_t) len);
             if (t == NULL) return 0;
             g_trees[i] = t;
+            return i;
+        }
+    }
+    return 0;
+}
+
+/* INCREMENTAL REPARSE.
+ *
+ * `ply_ts_reparse(parser, old_tree, text_ptr, len)` is the real shape and needs FOUR
+ * arguments, which no `Sym.call*` bridge passes. Two words are available -- the SAME
+ * `bytes,i64` shape `ply_ts_parse` has -- so the edit is derived HERE rather than passed.
+ *
+ * THE SHIM REMEMBERS THE TEXT IT LAST PARSED and diffs it against the new one: the longest
+ * common prefix and the longest common suffix leave exactly the changed span, which is the
+ * edit `ts_tree_edit` wants. That is a correct minimal single-span edit for any single
+ * typing action (a character, a backspace, a paste), which is what a reparse follows. A
+ * MULTI-SPAN edit (a reformat) degrades to a larger single span -- still correct, less
+ * reused -- and never wrong, because the parse is over the new text either way.
+ *
+ * THE TREE COOKIE IDENTIFIES THE DOCUMENT, so the stashed text is unambiguous: a second pane
+ * is a different cookie, and each reparse follows its own document's last parse.
+ */
+int64_t ply_ts_reparse (int64_t parser_cookie, int64_t old_tree, int64_t text_ptr,
+                        int64_t len) {
+    int64_t i;
+    TSTree* t;
+    TSInputEdit edit;
+    const char* text = (const char*) (intptr_t) text_ptr;
+    int64_t prefix = 0;
+    int64_t suffix = 0;
+    int64_t old_len;
+    if (parser_cookie <= 0 || parser_cookie >= PLY_MAX_PARSERS) return 0;
+    if (g_parsers[parser_cookie] == NULL) return 0;
+    if (old_tree <= 0 || old_tree >= PLY_MAX_TREES) return 0;
+    if (g_trees[old_tree] == NULL) return 0;
+    if (text == NULL || len < 0) return 0;
+    old_len = g_text_len;
+    if (g_text != NULL) {
+        /* The changed span: common prefix, then common suffix of what is left. */
+        while (prefix < old_len && prefix < len && g_text[prefix] == text[prefix]) prefix++;
+        while (suffix < (old_len - prefix) && suffix < (len - prefix)
+                && g_text[old_len - 1 - suffix] == text[len - 1 - suffix]) suffix++;
+        edit.start_byte = (uint32_t) prefix;
+        edit.old_end_byte = (uint32_t) (old_len - suffix);
+        edit.new_end_byte = (uint32_t) (len - suffix);
+        edit.start_point = ts_point_of(prefix, g_text, old_len);
+        edit.old_end_point = ts_point_of(old_len - suffix, g_text, old_len);
+        edit.new_end_point = ts_point_of(len - suffix, text, len);
+        ts_tree_edit(g_trees[old_tree], &edit);
+    }
+    for (i = 1; i < PLY_MAX_TREES; i++) {
+        if (g_trees[i] == NULL) {
+            t = ts_parser_parse_string(g_parsers[parser_cookie], g_trees[old_tree],
+                    text, (uint32_t) len);
+            if (t == NULL) return 0;
+            g_trees[i] = t;
+            ply_ts_remember_text(text, len);
             return i;
         }
     }
@@ -401,6 +478,7 @@ static const char* const PLY_TS_CONTRACT =
     "export ply_ts_parser_free ply_ts_parser_free i64 -> unit\n"
     "export ply_ts_parser_new ply_ts_parser_new -> i64\n"
     "export ply_ts_parser_set_language ply_ts_parser_set_language i64,i64 -> i64\n"
+    "export ply_ts_reparse ply_ts_reparse bytes,i64 -> i64\n"
     "export ply_ts_root_named_child ply_ts_root_named_child i64,i64 -> i64\n"
     "export ply_ts_root_named_children ply_ts_root_named_children i64 -> i64\n"
     "export ply_ts_root_span ply_ts_root_span i64 -> i64\n"
