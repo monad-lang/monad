@@ -1106,3 +1106,64 @@ def test_a_dimension_application_of_a_path_result_is_accepted : IO Bool :=
     accepted
         ("def const_line {A : Type} (a : A) (i : Cubical.I) : A := a\n"
             ++ "def at_i1 {A : Type} (a : A) : A := const_line a Cubical.i1\n")
+
+// ─── A field-less constructor of a parameterized family ─────────────────────
+//
+// `check_con_ref_typ`'s field-less arm used to answer `ok` unconditionally for a
+// parameterized inductive, so `Eq.refl` -- which declares the result `Eq A a a`
+// -- inhabited ANY type. The declared result is the whole content of the
+// constructor (`a` and `b` must agree), and it was the one thing never compared.
+//
+// See `implementations/eq-refl-inhabits-anything.md`: the escape let a `Nat` be
+// used as a `Bool` through a fabricated `Path Type Nat Bool`. The Rust host
+// always rejected this, so the pins below are self-hosted-only regressions.
+//
+// Every rejection is paired with an ACCEPTANCE over the same names, and the
+// permissive cases (`List.empty` at a bare type variable) are pinned too -- a
+// rule that simply rejected every field-less constructor would pass the negative
+// half while breaking `List.empty`, `Option.none` and the whole corpus.
+
+#[test]
+def test_a_refl_at_a_mismatched_index_is_rejected : IO Bool :=
+    rejected_with "f" mismatch
+        "def f : Eq Nat Nat.zero (Nat.succ Nat.zero) := Eq.refl\n"
+
+/// The matching index is the control: `Eq A a a` is exactly what `refl` produces.
+#[test]
+def test_a_refl_at_the_matching_index_is_accepted : IO Bool :=
+    accepted "def f : Eq Nat Nat.zero Nat.zero := Eq.refl\n"
+
+/// Its only inhabitant cannot stand in for an unrelated type either. This is the
+/// broadest form of the bug: `def x : Void := Eq.refl` checked.
+#[test]
+def test_a_refl_at_an_unrelated_type_is_rejected : IO Bool :=
+    rejected_with "x" mismatch "def x : Void := Eq.refl\n"
+
+/// The same at a primitive, so a native-backed type cannot be fabricated either.
+#[test]
+def test_a_refl_at_a_primitive_is_rejected : IO Bool :=
+    rejected_with "x" mismatch "def x : I64 := Eq.refl\n"
+
+/// And the end-to-end consequence: a false `Path` between two TYPES used to
+/// carry a `Nat` into a `Bool` through `subst`. Both the fabrication and the
+/// transport must fail; the fabrication goes first, so this pins that the
+/// diagnostic names the path.
+#[test]
+def test_a_fabricated_path_between_types_is_rejected : IO Bool :=
+    rejected_with "tp" mismatch
+        ("use init::equiv {Path}\n"
+            ++ "def tp : Path Type Nat Bool := Eq.refl\n")
+
+/// A parameterized family's field-less constructor stays usable where the
+/// expectation gives nothing to compare against -- `List.empty` at a bare type
+/// variable is every list's inhabitant, and rejecting it would take the corpus
+/// with it.
+#[test]
+def test_a_fieldless_constructor_at_a_bare_type_variable_is_accepted : IO Bool :=
+    accepted "def e {A : Type} : List A := List.empty\n"
+
+/// The explicit-implicit spelling (`Eq.refl 1`) keeps working: `refl` declares no
+/// fields of its own, so the argument fills one of `Eq`'s parameters.
+#[test]
+def test_an_explicitly_applied_refl_is_accepted : IO Bool :=
+    accepted "def f : Eq I64 1 1 := Eq.refl 1\n"

@@ -4896,10 +4896,63 @@ def check_con_ref_typ (id : Identifier) (expected_type : Term) (dbg : DebugName)
                     // Nat -> Nat`). Its application is checked elsewhere.
                     List.cons _ _ => ok (mk_typed (Term.var sentinel dbg) (con_ref_result_type id expected_type scope)),
                     // A constructor of a PARAMETERIZED inductive (`Eq.refl`)
-                    // still awaits those params.
+                    // still awaits those params -- but its declared result is a
+                    // FACT about the expectation (`Eq A a a` says the two value
+                    // indices agree), and this arm used to discard it and answer
+                    // `ok` unconditionally. That made `Eq.refl` inhabit ANY type
+                    // -- `def at_void : Void := Eq.refl` and
+                    // `def at_i64 : I64 := Eq.refl` both checked -- which is how
+                    // a `Nat` could be smuggled into a `Bool` through a
+                    // fabricated `Path Type Nat Bool`.
+                    //
+                    // `con_param_bindings` solves the family's own parameters from
+                    // the constructor's declared return, then
+                    // `apply_con_param_bindings` reduces that declared result with
+                    // them substituted -- the same machinery the application path
+                    // uses for a fielded constructor.
+                    //
+                    // Only a definite mismatch on an expectation that NAMES this
+                    // inductive is reported. Anything undecidable (a bare type
+                    // variable, an alias the structural match cannot see through,
+                    // a hole) stays accepted, mirroring the three-answers
+                    // discipline the `else` branch below already documents; the
+                    // one thing that must not survive is the unconditional `ok`.
                     List.empty =>
                         if inductive_has_params ind
-                        then ok (mk_typed (Term.var sentinel dbg) (con_ref_result_type id expected_type scope))
+                        then
+                            match expected_head_inductive expected_type scope {
+                                // The expectation NAMES this family: compare the
+                                // constructor's declared result against it.
+                                Option.some found =>
+                                    if same_inductive_bare_name found ind
+                                    then
+                                        let bindings : List (Pair Identifier Term) :=
+                                            con_param_bindings ind ctor expected_type scope empty_locals in
+                                        let declared : Term := apply_con_param_bindings bindings ctor.typ in
+                                        match unify declared expected_type scope empty_locals {
+                                            ok unified => ok (mk_typed (Term.var sentinel dbg) unified),
+                                            err _ => err (TypeError.mismatch expected_type declared),
+                                        }
+                                    else
+                                        // A DIFFERENT inductive: `def at_void : Void
+                                        // := Eq.refl` is a plain mismatch. Reporting
+                                        // it is what the `else` branch below already
+                                        // does for a non-parameterized constructor.
+                                        // The `found` side is the constructor's own
+                                        // family over holes (`Eq _ _ _`), because its
+                                        // parameters are not solvable against an
+                                        // expectation of a different type.
+                                        err (TypeError.mismatch expected_type
+                                            (apply_holes
+                                                (Term.var sentinel (DebugName.named (inductive_bare_name ind)))
+                                                ind.params)),
+                                // The head is not a registered inductive (a bare type
+                                // variable, an alias, a hole): undecidable, so keep
+                                // the permissive answer rather than guess.
+                                Option.none =>
+                                    ok (mk_typed (Term.var sentinel dbg)
+                                        (con_ref_result_type id expected_type scope)),
+                            }
                         else
                             // Compare STRUCTURALLY: resolve the expectation's head
                             // to its `Inductive` and ask whether it IS this one.
@@ -4948,6 +5001,35 @@ def check_con_ref_typ (id : Identifier) (expected_type : Term) (dbg : DebugName)
                                 },
                 },
         }
+
+/// The inductive an expectation's HEAD names -- `Eq Nat 0 1` -> `Eq`, under a
+/// qualifier or bare -- or none when the head is not a registered inductive (a
+/// bare type variable, an alias, a hole).
+///
+/// The rule the field-less constructor arm above needs. Resolving each spelling
+/// and comparing resolutions (never the spellings themselves) is what keeps
+/// `ArgKind` and `Cli.ArgKind` one type, the same discipline
+/// `check_con_ref_typ`'s own `resolves_to_this` follows for the arm below.
+def expected_head_inductive (expected : Term) (scope : Scope) : Option Inductive :=
+    match flatten_call_spine (term_peel expected) {
+        CallSpine.mk head _args =>
+            match type_head_name head {
+                Option.none => Option.none,
+                Option.some h =>
+                    match scope_find_inductive (NamePath.mk (List.cons h List.empty)) scope {
+                        err _ => Option.none,
+                        ok found => Option.some found,
+                    },
+            },
+    }
+
+/// Whether two resolved inductives are the same DECLARATION. Compared on the
+/// bare (last) segment for the reason `same_inductive_name` documents: one side
+/// may be the qualified spelling and the other the bare one.
+def same_inductive_bare_name (a : Inductive) (b : Inductive) : Bool :=
+    String.beq
+        (identifier_tail (inductive_bare_name a))
+        (identifier_tail (inductive_bare_name b))
 
 /// A constructor REFERENCE's own result type, for the INFER case --
 /// `type_check_free_var_con`'s counterpart to `con_result_type`.
