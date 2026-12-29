@@ -80,9 +80,17 @@ pub def cm_comm {A : Type} {op : A -> A -> A} {e : A} (m : CommMonoidLaw A op e)
 
 /// The `MonoidLaw` half of a commutative monoid -- the forgetful direction a
 /// theorem that does not need commutativity takes.
+///
+/// The `cs_semi` coercion is not optional: `mk_comm_monoid` holds a
+/// `CommSemigroupLaw`, while `mk_monoid` wants a `SemigroupLaw`. Passing the
+/// field straight through is the mistake the Rust host caught
+/// (`CommSemigroupLaw` vs. `SemigroupLaw`); the self-hosted checker accepts it,
+/// because a constructor application of a parameterized family does not compare
+/// its arguments (the same hole as `plans/implementations/
+/// eq-refl-inhabits-anything.md`).
 pub def cm_mono {A : Type} {op : A -> A -> A} {e : A} (m : CommMonoidLaw A op e) :
     MonoidLaw A op e :=
-    match m { mk_comm_monoid s il ir => mk_monoid s il ir }
+    match m { mk_comm_monoid s il ir => mk_monoid (cs_semi s) il ir }
 
 // ─── Theorems ──────────────────────────────────────────────────────────
 

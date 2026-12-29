@@ -69,6 +69,24 @@ cd "$root"
 # The exclusion is spelled as a separate list rather than by narrowing
 # `motes`, so a file added to `motes/lean` is still covered by every other
 # check and this one stays honest about exactly what it skips.
+#
+# `motes/momath` is excluded for the SAME reason and a measured one. It is a
+# proof library: every module is `Prop`-valued and its theorems are cubical
+# `Path` terms, which the host has no rules for (AGENTS.md, "Compiler roles":
+# the host need not implement proof types or cubical semantics). Measured on
+# this checkout, `monad-rs check motes/momath` reports 75 errors across all 16
+# files, none of them in the compiler-source surface -- so grading it here
+# gates that surface on a mote that cannot break it, exactly like `motes/lean`.
+#
+# Following `proofs/`'s `[host] verify = "declarations"` was the other option
+# and is NOT enough: it drops the count to 30, and the surviving 30 are real
+# divergences (constructor applications of a parameterized family are not
+# compared against their declared result -- the same hole
+# `plans/implementations/eq-refl-inhabits-anything.md` records). Making the
+# host pass them means changing the HOST, not this list, and that change would
+# buy nothing for the surface this step exists to grade. Momath's own gate is
+# `monad check motes/momath` (the reference compiler, 16 files / 0 errors) and
+# `monad test motes/momath` (15/15), which is what its correctness rests on.
 corpus=(
   init std sys examples lang codegen cli llvm runtime build eval motes
   scripts/bootstrap_next.mo
@@ -79,7 +97,9 @@ corpus=(
 # directory from `corpus` -- so `motes/` keeps every other mote.
 prune_dirs=(
   motes/lean
+  motes/momath
 )
+
 
 for path in "${corpus[@]}"; do
   if [ ! -e "$path" ]; then
