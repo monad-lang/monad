@@ -3997,6 +3997,86 @@ def toml_value_string_eq (v : Toml.Value) (want : String) : Bool :=
 
 // ─── Tests: table-definition rules (reported, never misparsed) ───
 
+/// A TABLE OF TABLES, nested two deep: `[a.b]` where `a` is created only by the
+/// header itself. This is the shape a Helix `languages.toml` uses for
+/// `[language-server.<name>]`, and it is pinned here because `motes/ply`'s
+/// `languages.mo` documented for a long time that this form did NOT load -- so a
+/// file written for Helix could not be read. The reader was never the problem;
+/// that claim is now a red test if it ever becomes true.
+#[test]
+def test_a_header_builds_a_table_of_tables : Bool :=
+    match Toml.parse "[language-server.rust-analyzer]\ncommand = \"rust-analyzer\"\n" {
+        err _ => false,
+        ok t => option_string_eq (toml_server_command "rust-analyzer" t) "rust-analyzer"
+    }
+
+/// TWO SIBLINGS under one implicit parent, which is what makes it a TABLE OF TABLES
+/// rather than one nested table: a second `[language-server.x]` header must JOIN the
+/// same `language-server` map instead of replacing it. If the second header replaced
+/// the first, `rust-analyzer` would vanish -- so this asserts the FIRST sibling still
+/// resolves after the second header is parsed.
+#[test]
+def test_two_sibling_headers_share_their_parent : Bool :=
+    match Toml.parse toml_two_servers {
+        err _ => false,
+        ok t => option_string_eq (toml_server_command "rust-analyzer" t) "rust-analyzer"
+    }
+
+/// And the sibling that came second is present too.
+#[test]
+def test_both_sibling_headers_are_readable : Bool :=
+    match Toml.parse toml_two_servers {
+        err _ => false,
+        ok t => option_string_eq (toml_server_command "monad" t) "monad"
+    }
+
+/// Two `[language-server.x]` headers, the shape a Helix `languages.toml` uses.
+def toml_two_servers : String :=
+    String.concat_all [
+        "[language-server.rust-analyzer]\ncommand = \"rust-analyzer\"\n",
+        "[language-server.monad]\ncommand = \"monad\"\n",
+    ]
+
+/// `language-server.<name>.command`, through one lookup chain.
+///
+/// ONE READ PER DEF, which is what the affine rule demands of a `BTreeMap` with no
+/// `Copy` instance: each step below takes the map and either stops or hands it to the
+/// next def. Writing the whole path as one nested `match` is also the cross-type
+/// nested match AGENTS.md records the checker cannot handle.
+def toml_server_command (name : String) (t : BTreeMap String Toml.Value) : Option String :=
+    match Toml.table_get "language-server" t {
+        none => none,
+        some ls => toml_server_command_under name ls
+    }
+
+def toml_server_command_under (name : String) (ls : Toml.Value) : Option String :=
+    match Toml.get_table ls {
+        err _ => none,
+        ok m => match Toml.table_get name m {
+            none => none,
+            some v => toml_server_command_of v
+        }
+    }
+
+def toml_server_command_of (v : Toml.Value) : Option String :=
+    match Toml.get_table v {
+        err _ => none,
+        ok m => match Toml.table_get "command" m {
+            none => none,
+            some c => match Toml.get_string c {
+                err _ => none,
+                ok s => some s
+            }
+        }
+    }
+
+/// Whether `got` is `want`. `String` is `Copy`, so comparing needs no clone.
+def option_string_eq (got : Option String) (want : String) : Bool :=
+    match got {
+        none => false,
+        some s => String.beq s want
+    }
+
 /// A header may now DESCEND into an array of tables, addressing its LAST
 /// element -- this used to be the explicit "unsupported" error row, and is
 /// the spec's own `[[fruit]]` / `[fruit.physical]` example.
