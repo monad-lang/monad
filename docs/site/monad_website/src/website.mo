@@ -77,12 +77,15 @@ def docs_base : String := "motes/docs/"
 /// reports the count either way.
 def Website.api_pages (cfg : SiteConfig) : IO (List Built) := do {
     let motes <- extract_motes documented_motes List.empty;
-    // The mote list is read twice (the per-mote pages, then the hub). A bare
-    // alias carries both reads (`view-migration-state.md` rule 3), so no
-    // `Shared` handle and no `Copy Built` is needed.
-    let ms := motes;
-    return (List.append (all_mote_pages cfg ms)
-        [DocRender.hub_page cfg docs_base ms, DocRender.css_page docs_base])
+    // The mote list is read TWICE (per-mote pages, then the hub) and a
+    // `List DocMote` is affine, so it goes behind a `Shared` handle: the handle
+    // itself is `Copy` unconditionally, which is what lets one owner be read
+    // twice. Do NOT replace this with a bare alias read twice -- that is the
+    // same double-use the affine rule rejects.
+    let shared : Shared (List DocMote) := Shared.of motes;
+    let pages <- IO.pure (Shared.read_with (fn (ms : List DocMote) => all_mote_pages cfg ms) shared);
+    let hub <- IO.pure (Shared.read_with (fn (ms : List DocMote) => DocRender.hub_page cfg docs_base ms) shared);
+    return (List.append pages [hub, DocRender.css_page docs_base])
 }
 
 #[terminating]
@@ -99,6 +102,18 @@ def extract_one (dir : String) (rest : List String) (acc : List DocMote) : IO (L
         Result.err _ => extract_motes rest acc,
         Result.ok m => extract_motes rest (List.cons (DocMote.public_only m) acc),
     }
+}
+
+/// `List Built` is `Copy`: a `Built` is an immutable path list plus one
+/// immutable markup tree (`motes/acorn`'s own `Copy Built` documents that), so
+/// a duplicate shares the list. Needed because `api_pages` returns the per-mote
+/// pages through `Shared.read_with`, whose result must be `Copy`.
+///
+/// CONCRETE, not `[Copy A] Copy (List A)`: a parametric instance's premise is
+/// not discharged by this checker. See
+/// plans/type-system/parametric-instance-premise-not-discharged.md.
+pub instance Copy (List Built) {
+    def copy (bs : List Built) : Pair (List Built) (List Built) := Pair.pair bs bs
 }
 
 def all_mote_pages (cfg : SiteConfig) (motes : List DocMote) : List Built :=
