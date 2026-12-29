@@ -179,12 +179,18 @@ pub def Audio.noise (c : AudioCtx) (gain : F64) (duration_ms : I64)
 /// frames are copied out of the buffer, so it may be freed when this
 /// returns.
 ///
-/// A `Shared (Buf F32)` because the same buffer is often played twice (a
-/// loop) and because reading it does not consume it.
-pub def Audio.play_pcm (c : AudioCtx) (frames : Shared (Buf F32)) (sample_rate : I64)
+/// The frames are taken BY VALUE. They must be: a `Buf F32` is `#[opaque]` and
+/// not `Copy`, so a `Shared (Buf F32)` cannot be read out -- `View.clone` needs
+/// `[Copy A]`, and `init/src/view.mo` says a non-`Copy` payload "has NO
+/// escape". The earlier `Shared` signature type-checked only because the
+/// lambda's binder went unannotated, which skipped the `[Copy A]` obligation
+/// and let `monad_view_payload` run on a `Buf`; the host then received a
+/// mangled word instead of the samples. Measured: the GL uploads had the same
+/// defect and every one of them reported failure.
+pub def Audio.play_pcm (c : AudioCtx) (frames : Buf F32) (sample_rate : I64)
     (gain : F64) : IO AudioNode :=
     do {
-        let id <- Shared.with_view frames (fn __view => IO.mk (audio_play_pcm_raw c.id (View.clone __view) sample_rate gain));
+        let id <- IO.mk (audio_play_pcm_raw c.id frames sample_rate gain);
         IO.pure { id := id : AudioNode }
     }
 

@@ -26,7 +26,6 @@
 /// `Gl.color_mask` off and `Gl.polygon_offset` against acne. Float state
 /// goes through a second selector, `gl_state_f`.
 
-use init::view {View, View.clone}
 use lib::types {Node}
 use lib::ffi {
     canvas_get_context_raw, gl_info_raw, gl_create_raw, gl_delete_raw, gl_bind_raw,
@@ -781,49 +780,56 @@ pub def GlImage.size (img : GlImage) : IO (Pair I64 I64) := do {
 
 // ─── Bulk uploads (`std::buf`) ───────────────────────────────────────
 //
-// Each takes the buffer as a `Shared` read handle and reads it with
-// `Shared.read_with` before the extern: an extern handed a `Shared` would get the
-// box, not the buffer. The result is false when the runtime refused the
-// buffer (wrong element kind, or shorter than the call needs) or the host
-// did not know the context or uniform.
+// Each takes the buffer BY VALUE. It must: a `Buf E` is `#[opaque]` and has no
+// `Copy` instance (it is mutable storage), so a `Shared (Buf E)` can never be
+// read out -- `View.clone` needs `[Copy A]`, and `init/src/view.mo`'s header
+// says a non-`Copy` payload "has NO escape". The pre-`View` API took a `Shared`
+// and used `Shared.read`, which type-checked only because the lambda's binder
+// was unannotated: the `[Copy A]` the dictionary solver needed was silently
+// skipped, so `view_payload_raw` ran on a non-`Copy` payload. Measured on the
+// wasm targets: every bulk upload reported failure (`vertices=no indices=no`),
+// because the extern received a mangled word instead of the buffer.
+//
+// Passing by value is both sound and truthful -- a caller uploads a buffer and
+// does not keep using it. The result is false when the runtime refused the
+// buffer (wrong element kind, or shorter than the call needs) or the host did
+// not know the context or uniform.
 
 def accepted (r : I64) : IO Bool := IO.pure (I64.beq r 1)
 
 /// `bufferData` of a `Buf F32` into the buffer bound at `target`.
-pub def Gl.buffer_data_f32 (ctx : GlContext) (target : GlBufferTarget) (data : Shared (Buf F32))
+pub def Gl.buffer_data_f32 (ctx : GlContext) (target : GlBufferTarget) (data : Buf F32)
     (usage : GlUsage) : IO Bool := do {
-    let r <- Shared.with_view data (fn __view => IO.mk (gl_buffer_data_raw ctx.id (GlBufferTarget.code target)
-        0 (GlUsage.code usage) (View.clone __view)));
+    let r <- IO.mk (gl_buffer_data_raw ctx.id (GlBufferTarget.code target) 0 (GlUsage.code usage) data);
     accepted r
 }
 
 /// `bufferData` of a `Buf I32`: element indices for `draw_elements`.
-pub def Gl.buffer_data_i32 (ctx : GlContext) (target : GlBufferTarget) (data : Shared (Buf I32))
+pub def Gl.buffer_data_i32 (ctx : GlContext) (target : GlBufferTarget) (data : Buf I32)
     (usage : GlUsage) : IO Bool := do {
-    let r <- Shared.with_view data (fn __view => IO.mk (gl_buffer_data_raw ctx.id (GlBufferTarget.code target)
-        0 (GlUsage.code usage) (View.clone __view)));
+    let r <- IO.mk (gl_buffer_data_raw ctx.id (GlBufferTarget.code target) 0 (GlUsage.code usage) data);
     accepted r
 }
 
 /// `bufferSubData`: overwrite the bound buffer from byte `offset` on.
 pub def Gl.buffer_sub_data_f32 (ctx : GlContext) (target : GlBufferTarget) (offset : I64)
-    (data : Shared (Buf F32)) : IO Bool := do {
-    let r <- Shared.with_view data (fn __view => IO.mk (gl_buffer_data_raw ctx.id (GlBufferTarget.code target) 1 offset (View.clone __view)));
+    (data : Buf F32) : IO Bool := do {
+    let r <- IO.mk (gl_buffer_data_raw ctx.id (GlBufferTarget.code target) 1 offset data);
     accepted r
 }
 
 /// `uniformMatrix4fv` from the first 16 elements of `m`, column-major (the
 /// GL convention; WebGL has no transpose). False when `m` has fewer.
-pub def Gl.uniform_matrix4 (ctx : GlContext) (u : GlUniform) (m : Shared (Buf F32)) : IO Bool := do {
-    let r <- Shared.with_view m (fn __view => IO.mk (gl_uniform_matrix_raw ctx.id u.id 4 (View.clone __view)));
+pub def Gl.uniform_matrix4 (ctx : GlContext) (u : GlUniform) (m : Buf F32) : IO Bool := do {
+    let r <- IO.mk (gl_uniform_matrix_raw ctx.id u.id 4 m);
     accepted r
 }
 
 /// Upload `w`×`h` RGBA8 pixels (row-major, 4 bytes each) into the bound
 /// texture. False when `pixels` holds fewer than `w * h * 4` bytes.
 pub def Gl.tex_image_rgba (ctx : GlContext) (target : GlTextureTarget) (w : I64) (h : I64)
-    (pixels : Shared (Buf U8)) : IO Bool := do {
-    let r <- Shared.with_view pixels (fn __view => IO.mk (gl_tex_image_pixels_raw ctx.id (GlTextureTarget.code target) w h (View.clone __view)));
+    (pixels : Buf U8) : IO Bool := do {
+    let r <- IO.mk (gl_tex_image_pixels_raw ctx.id (GlTextureTarget.code target) w h pixels);
     accepted r
 }
 

@@ -43,14 +43,13 @@ def upload_geometry (ctx : GlContext) : IO String := do {
     let vb <- Gl.create_buffer ctx;
     let _ <- Gl.bind_buffer ctx GlBufferTarget.array vb;
     let verts <- Gl.f32_buf [0.0, 0.5, -0.5, -0.5, 0.5, -0.5];
-    let sv := Shared.of verts;
-    let v_ok <- Gl.buffer_data_f32 ctx GlBufferTarget.array sv GlUsage.static_draw;
+    let v_ok <- Gl.buffer_data_f32 ctx GlBufferTarget.array verts GlUsage.static_draw;
     let tip <- Gl.f32_buf [0.25, 0.75];
-    let sub_ok <- Gl.buffer_sub_data_f32 ctx GlBufferTarget.array 0 (Shared.of tip);
+    let sub_ok <- Gl.buffer_sub_data_f32 ctx GlBufferTarget.array 0 tip;
     let ib <- Gl.create_buffer ctx;
     let _ <- Gl.bind_buffer ctx GlBufferTarget.element_array ib;
     let idx <- Gl.i32_buf [0, 1, 2];
-    let i_ok <- Gl.buffer_data_i32 ctx GlBufferTarget.element_array (Shared.of idx) GlUsage.static_draw;
+    let i_ok <- Gl.buffer_data_i32 ctx GlBufferTarget.element_array idx GlUsage.static_draw;
     return (String.concat_list [" vertices=", yes_no v_ok, " sub=", yes_no sub_ok, " indices=", yes_no i_ok])
 }
 
@@ -68,9 +67,9 @@ def bind_position (ctx : GlContext) (p : GlProgram) : IO Unit := do {
 /// A full mat4 is accepted; an 8-float buffer is refused before the host.
 def set_matrix (ctx : GlContext) (u : GlUniform) : IO String := do {
     let m <- Gl.f32_buf identity;
-    let ok <- Gl.uniform_matrix4 ctx u (Shared.of m);
+    let ok <- Gl.uniform_matrix4 ctx u m;
     let short <- Gl.f32_buf [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0];
-    let refused <- Gl.uniform_matrix4 ctx u (Shared.of short);
+    let refused <- Gl.uniform_matrix4 ctx u short;
     return (String.concat_list [" mat4=", yes_no ok, " short_mat4=", yes_no refused])
 }
 
@@ -86,10 +85,13 @@ def set_matrix_at (ctx : GlContext) (p : GlProgram) : IO String := do {
 def upload_texture (ctx : GlContext) : IO String := do {
     let tex <- Gl.create_texture ctx;
     let _ <- Gl.bind_texture ctx GlTextureTarget.texture_2d tex;
+    // Two buffers, not one shared: `tex_image_rgba` takes the pixels BY VALUE
+    // (`Buf E` has no `Copy`, so nothing could duplicate them anyway), and the
+    // second call must not reuse a buffer the first one consumed.
     let px <- Gl.u8_buf [255, 0, 0, 255, 0, 300, 0, 255];
-    let sp := Shared.of px;
-    let ok <- Gl.tex_image_rgba ctx GlTextureTarget.texture_2d 2 1 sp;
-    let refused <- Gl.tex_image_rgba ctx GlTextureTarget.texture_2d 2 2 sp;
+    let ok <- Gl.tex_image_rgba ctx GlTextureTarget.texture_2d 2 1 px;
+    let px2 <- Gl.u8_buf [255, 0, 0, 255, 0, 300, 0, 255];
+    let refused <- Gl.tex_image_rgba ctx GlTextureTarget.texture_2d 2 2 px2;
     return (String.concat_list [" texture=", yes_no ok, " short_texture=", yes_no refused])
 }
 

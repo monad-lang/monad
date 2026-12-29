@@ -1,7 +1,7 @@
 /// Session middleware over `HandlerT`: the handle is installed into the
 /// context, committed after the handler, and loadable on the next request.
 
-use init::view {View, View.clone}
+use init::copy {Copy.dup}
 use std::test {}
 use http::cookie {SameSite}
 use http::strings {Strings.split_on}
@@ -35,11 +35,24 @@ def with_header (name : String) (value : String) (req : Request) : Request :=
             req2
     }
 
+/// The `SessionHandle` behind a `Shared` slot handle, duplicated.
+///
+/// `Copy.dup` is the shallow, `[Copy A]`-gated duplicate, and `SessionHandle`'s
+/// own instance documents why that is lawful: a handle is ONE `Ref`, so two
+/// owners are two views of the same cell. It is the spelling to prefer over
+/// `View.clone`, which extracts the payload word via `monad_view_payload` --
+/// the extraction that used to make this suite's driver exit -1.
+def shared_handle_id (handle : Shared SessionHandle) : SessionHandle :=
+    Shared.read_with (fn (h : SessionHandle) => h) handle
+
 def set_session_value (handle : Shared SessionHandle) : HandlerT IO Response := do {
     // A `SessionHandle` is one `Ref`, so duplicating it is lawful (`Copy
-    // SessionHandle`); the identity extraction through a `Shared` was the
-    // unsound spelling of the same thing.
-    let h : SessionHandle := Shared.with_view handle (fn v => View.clone v);
+    // SessionHandle`). `Copy.dup` is the shallow duplicate to reach for: it
+    // never extracts the view's payload, unlike `View.clone`, which calls
+    // `monad_view_payload` on the payload word.
+    let h : SessionHandle := match Copy.dup (shared_handle_id handle) {
+        Pair.pair a _b => a,
+    };
     let _u : Unit <- HandlerT.lift_io (SessionHandle.put h "k" "v");
     HandlerT.pure_io (Response.ok_text "ok")
 }
@@ -53,7 +66,9 @@ def set_value : HandlerT IO Response := do {
 }
 
 def read_session_value (handle : Shared SessionHandle) : HandlerT IO Response := do {
-    let h : SessionHandle := Shared.with_view handle (fn v => View.clone v);
+    let h : SessionHandle := match Copy.dup (shared_handle_id handle) {
+        Pair.pair a _b => a,
+    };
     let s : Session <- HandlerT.lift_io (SessionHandle.get h);
     match Session.get s "k" {
         Option.some v => HandlerT.pure_io (Response.ok_text v),

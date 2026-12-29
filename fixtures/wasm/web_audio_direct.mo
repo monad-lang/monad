@@ -36,7 +36,7 @@ def probe_pcm : IO Unit := do {
     let buf <- Buf.new_f32 n;
     let filled := fill buf 0i64 pcm_frames;
     let _ <- Audio.set_master c 1.0;
-    let _ <- Audio.play_pcm c (Shared.of filled) 8000i64 0.5;
+    let _ <- Audio.play_pcm c filled 8000i64 0.5;
     Console.log (String.concat "pcm_frames=" (I64.to_string n));
     IO.pure unit
 }

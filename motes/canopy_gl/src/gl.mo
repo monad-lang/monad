@@ -306,7 +306,7 @@ def setup (r : GlRenderer) : IO Unit := do {
 /// makes.
 def upload_atlas (ctx : GlContext) : IO Unit := do {
     let px <- atlas_bytes unit;
-    let _ <- Gl.tex_image_rgba ctx GlTextureTarget.texture_2d 16i64 16i64 (Shared.of px);
+    let _ <- Gl.tex_image_rgba ctx GlTextureTarget.texture_2d 16i64 16i64 px;
     Gl.tex_filter ctx GlTextureTarget.texture_2d GlFilter.nearest GlFilter.nearest;
     Gl.tex_wrap ctx GlTextureTarget.texture_2d GlWrap.clamp_to_edge GlWrap.clamp_to_edge;
     IO.pure Unit.unit
@@ -320,7 +320,7 @@ def atlas_bytes (u : Unit) : IO (Buf U8) := do {
 }
 
 /// Threads the owned handle and answers it, so `atlas_bytes` can hand the
-/// buffer to `Gl.tex_image_rgba` wrapped in `Shared.of` once.
+/// buffer straight to `Gl.tex_image_rgba`, which takes it by value.
 #[terminating]
 def fill_white (b : Buf U8) (i : I64) : IO (Buf U8) :=
     if I64.lt 1023i64 i
@@ -390,7 +390,7 @@ def stats_of (tris : I64) (draws : I64) : IO Stats :=
 def upload (r : GlRenderer) (packed : Buf F32) : IO Unit := do {
     Gl.bind_vertex_array r.ctx r.vao;
     Gl.bind_buffer r.ctx GlBufferTarget.array r.buffer;
-    let _ <- Gl.buffer_data_f32 r.ctx GlBufferTarget.array (Shared.of packed)
+    let _ <- Gl.buffer_data_f32 r.ctx GlBufferTarget.array packed
         GlUsage.dynamic_draw;
     set_attribs r
 }
@@ -413,7 +413,7 @@ def set_attribs (r : GlRenderer) : IO Unit := do {
     let _ <- Gl.enable_vertex_attrib r.ctx col;
     Gl.vertex_attrib_pointer r.ctx col 4i64 GlAttribType.f32 false stride 16i64;
     let mat : Buf F32 <- Gl.f32_buf (projection (I64.to_f64 r.width) (I64.to_f64 r.height));
-    let _ <- Gl.uniform_matrix4 r.ctx r.proj_loc (Shared.of mat);
+    let _ <- Gl.uniform_matrix4 r.ctx r.proj_loc mat;
     IO.pure Unit.unit
 }
 
