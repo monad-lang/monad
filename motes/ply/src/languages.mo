@@ -419,7 +419,19 @@ def Languages.spec_of_table (t : BTreeMap String Toml.Value) : Option LanguageSp
 
 /// The required `name`, folded to lower case, or `none`.
 def row_name_opt (t : Shared (BTreeMap String Toml.Value)) : Option String :=
-    match Shared.read t (fn m => Toml.table_get "name" m) {
+    match Shared.read_with (fn m => row_name_of m) t {
+        Option.none => Option.none,
+        Option.some name => Option.some name
+    }
+
+/// The `name` field of one row, folded and validated. Split out so the
+/// `Shared.read_with` lambda can answer a `Copy` payload: `Shared.read_with` is
+/// `[Copy B]`-gated, and `Option Toml.Value` is not `Copy` (a `Value` may hold
+/// a `List` or a `BTreeMap`). Answering the finished `Option String` keeps the
+/// gate honest instead of dodging it -- an unannotated binder would have let the
+/// obligation be skipped, which is exactly the hole `Shared.read` was deleted for.
+def row_name_of (m : BTreeMap String Toml.Value) : Option String :=
+    match Toml.table_get "name" m {
         Option.none => Option.none,
         Option.some v =>
             match Toml.get_string v {
@@ -462,7 +474,13 @@ def Languages.spec_of_named (t : Shared (BTreeMap String Toml.Value)) (name : St
 /// `key` as a string, or `fallback` -- and `""` when the key is absent.
 def field_string (t : Shared (BTreeMap String Toml.Value)) (key : String) (fallback : String)
     : String :=
-    match Shared.read t (fn m => Toml.table_get key m) {
+    Shared.read_with (fn m => field_string_of m key fallback) t
+
+/// The body of `field_string`, as a `Copy`-returning function for the same
+/// reason `row_name_of` is one.
+def field_string_of (m : BTreeMap String Toml.Value) (key : String) (fallback : String)
+    : String :=
+    match Toml.table_get key m {
         Option.none => fallback,
         Option.some v =>
             match Toml.get_string v {
@@ -473,10 +491,33 @@ def field_string (t : Shared (BTreeMap String Toml.Value)) (key : String) (fallb
 
 /// `key` as a string list (`[]` when absent, and a non-list answer is `[]`).
 def field_strings (t : Shared (BTreeMap String Toml.Value)) (key : String) : List String :=
-    match Shared.read t (fn m => Toml.table_get key m) {
+    // The read answers `Option String`, not the list: `List String` has no
+    // `Copy` instance (and must not grow one), while the list is affine here --
+    // built once from the row, handed straight to the caller. A missing key and
+    // an empty list are the same thing to every caller, so `none` covers both.
+    match Shared.read_with (fn m => field_strings_of m key) t {
         Option.none => List.empty,
-        Option.some v => field_strings_of_value v
+        Option.some joined => field_strings_back joined
     }
+
+/// The body of `field_strings`: the concatenated entries, or `none` for an
+/// absent or non-list key. `Option String` is `Copy` -- `List String` is not --
+/// so the read answers a `Copy` payload and `field_strings_back` re-splits it.
+/// The entries are NUL-terminated by `field_strings_go`, and no language name or
+/// root marker contains a NUL, so the split is exact.
+def field_strings_of (m : BTreeMap String Toml.Value) (key : String) : Option String :=
+    match Toml.table_get key m {
+        Option.none => Option.none,
+        Option.some v =>
+            match Toml.get_array v {
+                Result.err _ => Option.none,
+                Result.ok items => Option.some (String.concat_all (field_strings_go items))
+            }
+    }
+
+/// The inverse of `field_strings_of`'s concatenation: one entry per NUL.
+def field_strings_back (joined : String) : List String :=
+    String.split joined "\u{0}"
 
 /// A `Toml.Value` expected to be an array of strings.
 #[terminating]
@@ -493,14 +534,19 @@ def field_strings_go (items : List Toml.Value) : List String :=
         List.cons one rest =>
             match Toml.get_string one {
                 Result.err _ => field_strings_go rest,
-                Result.ok s => List.cons s (field_strings_go rest)
+                Result.ok s => List.cons (String.concat s "\u{0}") (field_strings_go rest)
             }
     }
 
 /// `key` as a bool, or `fallback`.
 def field_bool (t : Shared (BTreeMap String Toml.Value)) (key : String) (fallback : Bool)
     : Bool :=
-    match Shared.read t (fn m => Toml.table_get key m) {
+    Shared.read_with (fn m => field_bool_of m key fallback) t
+
+/// The body of `field_bool`, as a `Copy`-returning function.
+def field_bool_of (m : BTreeMap String Toml.Value) (key : String) (fallback : Bool)
+    : Bool :=
+    match Toml.table_get key m {
         Option.none => fallback,
         Option.some v =>
             match Toml.get_boolean v {

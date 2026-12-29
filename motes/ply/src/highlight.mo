@@ -375,7 +375,7 @@ def string_end_q (qs : Shared (List String)) (line : String) (at : I64) (end : I
         // branch above will honour on the next byte.
         else if I64.beq b 92
         then string_end_q qs line (at + 1) end true
-        else if Shared.read qs (fn q => ply_quote_list_has q b)
+        else if Shared.read_with (fn q => ply_quote_list_has q b) qs
         then at + 1
         else string_end_q qs line (at + 1) end false
 

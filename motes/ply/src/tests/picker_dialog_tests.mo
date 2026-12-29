@@ -21,7 +21,7 @@ use lib::instances {}
 use lib::view {View.view, ply_dialog_width, ply_dialog_height}
 use tui::types {Screen, Cell}
 use tui::core {mk_screen, mk_rect, screen_get_cell, cell_char_of}
-use init::shared {Shared, Shared.read, Shared.of}
+use init::shared {Shared, Shared.read_with, Shared.of}
 use tui::render {render}
 
 // ── The recursive walk ───────────────────────────────────────────────────
@@ -243,7 +243,7 @@ pub struct DialogBounds {
 def first_of_go (frame : Shared Screen) (row : I64) (from : I64) (cols : I64) (ch : String) : I64 :=
     if from >= cols
     then 0 - 1
-    else if Shared.read frame (fn (s : Screen) => cell_char s row from == ch)
+    else if Shared.read_with (fn (s : Screen) => cell_char s row from == ch) frame
     then from
     else first_of_go frame row (from + 1) cols ch
 
@@ -257,7 +257,7 @@ def first_of (screen : Screen) (row : I64) (from : I64) (cols : I64) (ch : Strin
 def find_top_go (frame : Shared Screen) (row : I64) (rows : I64) (cols : I64) : I64 :=
     if row >= rows
     then 0 - 1
-    else if Shared.read frame (fn (s : Screen) => first_of s row 0 cols "\u{256d}") >= 0
+    else if Shared.read_with (fn (s : Screen) => first_of s row 0 cols "\u{256d}") frame >= 0
     then row
     else find_top_go frame (row + 1) rows cols
 
@@ -269,7 +269,7 @@ def find_top (screen : Screen) (row : I64) (rows : I64) (cols : I64) : I64 :=
 def find_bottom_go (frame : Shared Screen) (row : I64) (cols : I64) : I64 :=
     if row < 0
     then 0 - 1
-    else if Shared.read frame (fn (s : Screen) => first_of s row 0 cols "\u{2570}") >= 0
+    else if Shared.read_with (fn (s : Screen) => first_of s row 0 cols "\u{2570}") frame >= 0
     then row
     else find_bottom_go frame (row - 1) cols
 
@@ -282,9 +282,9 @@ def find_bottom (screen : Screen) (row : I64) (cols : I64) : I64 :=
 /// expressions are wrong.
 def dialog_bounds (screen : Screen) (rows : I64) (cols : I64) : DialogBounds :=
     let frame : Shared Screen := Shared.of screen in
-    let top : I64 := Shared.read frame (fn (s : Screen) => find_top s 0 rows cols) in
-    let left : I64 := Shared.read frame (fn (s : Screen) => first_of s top 0 cols "\u{256d}") in
-    let bottom : I64 := Shared.read frame (fn (s : Screen) => find_bottom s (rows - 1) cols) in
-    let right : I64 := Shared.read frame (fn (s : Screen) => first_of s top 0 cols "\u{256e}") in
+    let top : I64 := Shared.read_with (fn (s : Screen) => find_top s 0 rows cols) frame in
+    let left : I64 := Shared.read_with (fn (s : Screen) => first_of s top 0 cols "\u{256d}") frame in
+    let bottom : I64 := Shared.read_with (fn (s : Screen) => find_bottom s (rows - 1) cols) frame in
+    let right : I64 := Shared.read_with (fn (s : Screen) => first_of s top 0 cols "\u{256e}") frame in
     let bounds : DialogBounds := { top := top, bottom := bottom, left := left, right := right } in
     bounds
