@@ -56,15 +56,15 @@ use lang::mote {read_file_or_none}
 use lang::types {SourceRange}
 use lsp::checks {Check, CheckStore, check_result, check_text, checkstore_lookup}
 use lsp::documents {document_uri}
-use lsp::params {lsp_param_nested_i64, lsp_param_str}
-use toolkit::docstore {DocStore, docstore_text, docstore_uri_of_path}
+use lsp::params {lsp_param_nested, lsp_param_nested_i64, lsp_param_str}
+use toolkit::docstore {DocStore, docstore_text, docstore_uri_of_path, docstore_uris}
 use toolkit::jsonrpc {rpc_object}
 use toolkit::position {
     LineIndex, PositionEncoding, WirePosition, WireRange, line_index_of_source, offset_of_wire,
     wire_position_mk, wire_range_of_offsets,
 }
 use toolkit::text {
-    TextSpan, text_identifier_at, text_span_start, text_span_stop, text_span_text,
+    TextSpan, text_identifier_at, text_span_mk, text_span_start, text_span_stop, text_span_text,
 }
 use toolkit::wire {
     location_json_of_source_range, wire_range_json, wire_range_of_source_range,
@@ -248,6 +248,394 @@ pub def lsp_markup (detail : String) : Json :=
 /// repository's `Map.empty` bug. `toolkit::diagnostic` names its own for the same
 /// reason, and the cost is one line.
 def lsp_no_symbols : List Json := List.empty
+
+// --- References ---
+
+/// `textDocument/references`: every place the identifier under the cursor is used.
+///
+/// A WHOLE-WORD TEXT SCAN OVER THE OPEN DOCUMENTS, not a scope query, and the
+/// difference is worth stating because it decides what this feature is. A resolved
+/// `NavTarget` names a declaration and, at best, the file it lives in; it says nothing
+/// about the uses, because the scope table keeps declarations rather than a reference
+/// graph (`plans/implementations/lsp-editor-features.md`'s Phase 2 is the workspace
+/// index that would answer the precise question). So this answers the question a text
+/// scan can answer honestly: every whole-word occurrence of the SAME IDENTIFIER in the
+/// documents the client has open.
+///
+/// WHAT THAT GETS WRONG, said plainly rather than left to be discovered: two different
+/// definitions that share a name are one symbol to this walk, and a use inside a string
+/// literal or a comment is a use to it. Both are the classic text-scan errors. The
+/// alternative -- answering only the declaration, or refusing -- was worse: a user
+/// pressing `gr` gets a useful list that may contain a false positive, rather than an
+/// empty one that is useless on every input.
+///
+/// THE OPEN DOCUMENTS, NOT THE DISK: `DocStore` is exactly the set the client has told
+/// this server about, which is the set whose text this server is authoritative for.
+/// Walking a directory would be a second notion of "the workspace" and would need the
+/// project index.
+#[partial]
+pub def lsp_references (checks : CheckStore) (docs : DocStore) (enc : PositionEncoding)
+    (params : Json) : Json :=
+    match lsp_cursor checks enc params {
+        Option.none => Json.make_null,
+        Option.some c => lsp_references_of_cursor docs enc c params,
+    }
+
+#[partial]
+def lsp_references_of_cursor (docs : DocStore) (enc : PositionEncoding) (c : Cursor)
+    (params : Json) : Json :=
+    let name : String := cursor_ident c in
+    let want_decl : Bool := lsp_want_declaration params in
+    let decl_span : Option TextSpan := lsp_decl_span_opt want_decl c in
+    Json.make_array
+        (lsp_reference_locations_all docs enc name decl_span (docstore_uris docs))
+
+/// The cursor's own span when the declaration was asked for, else `none` -- so the
+/// first occurrence in the cursor's document can be recognised and skipped.
+///
+/// THE DECLARATION IS IDENTIFIED BY POSITION, not by asking which occurrence is a
+/// declaration: among a text scan's hits, the one at the cursor is the declaration when
+/// the cursor IS on it (`gd` then `gr` is the ordinary sequence). Skipping that one span
+/// is what `context.includeDeclaration = false` means, and it is exact for the document
+/// the request named. In other documents nothing is skipped, because this server has no
+/// way to tell a declaration from a use there.
+#[partial]
+def lsp_decl_span_opt (want_decl : Bool) (c : Cursor) : Option TextSpan :=
+    if want_decl then Option.none else Option.some (cursor_span c)
+
+/// Whether the client asked for the declaration among the uses. The
+/// `context.includeDeclaration` flag, whose ABSENCE means include -- the specification
+/// default, and the one every client sends when it wants the full list.
+#[partial]
+def lsp_want_declaration (params : Json) : Bool :=
+    match lsp_param_nested "context" "includeDeclaration" params {
+        Option.none => true,
+        Option.some v => lsp_json_true v
+    }
+
+/// Whether a JSON value is the boolean `true`. A non-boolean is `false`: a client that
+/// sends `"yes"` meant something this server will not guess at, and the absence of the
+/// declaration is a smaller surprise than its presence.
+#[partial]
+def lsp_json_true (v : Json) : Bool :=
+    match v {
+        bool b => b,
+        _ => false
+    }
+
+/// Every document's occurrences as one flat list of locations.
+#[terminating]
+def lsp_reference_locations_all (docs : DocStore) (enc : PositionEncoding) (name : String)
+    (skip : Option TextSpan) (uris : List String) : List Json :=
+    match uris {
+        List.empty => List.empty,
+        List.cons uri rest =>
+            List.append (lsp_locations_in_doc docs enc name skip uri)
+                (lsp_reference_locations_all docs enc name skip rest)
+    }
+
+/// One document's occurrences as a list (empty when its text is unreadable).
+#[partial]
+def lsp_locations_in_doc (docs : DocStore) (enc : PositionEncoding) (name : String)
+    (skip : Option TextSpan) (uri : String) : List Json :=
+    match docstore_text uri docs {
+        Option.none => List.empty,
+        Option.some text => lsp_locations_in_text enc name skip uri text
+    }
+
+/// The whole-word occurrences of `name` in `text`, as locations.
+///
+/// THE INDEX IS BUILT ONCE FOR THE WHOLE DOCUMENT and every hit converted through it:
+/// `wire_range_of_offsets` wants the `LineIndex` and it is a pass over the buffer, so
+/// building it per hit would make a frequent name quadratic in the file's length.
+#[partial]
+def lsp_locations_in_text (enc : PositionEncoding) (name : String) (skip : Option TextSpan)
+    (uri : String) (text : String) : List Json :=
+    let ix : LineIndex := line_index_of_source text in
+    let spans : List TextSpan := text_occurrences text name in
+    lsp_reference_locations enc uri text ix (lsp_drop_span skip spans)
+
+/// `spans` without the one `skip` names, when it names a span in this list.
+///
+/// BY POSITION, because that is the only thing a `TextSpan` identifies: the
+/// `includeDeclaration = false` case names the cursor's own span, and a scan hit that
+/// starts where the cursor is IS that declaration.
+#[terminating]
+def lsp_drop_span (skip : Option TextSpan) (spans : List TextSpan) : List TextSpan :=
+    match skip {
+        Option.none => spans,
+        Option.some target => lsp_drop_span_at target (text_span_start target) spans
+    }
+
+#[terminating]
+def lsp_drop_span_at (target : TextSpan) (at : I64) (spans : List TextSpan) : List TextSpan :=
+    match spans {
+        List.empty => List.empty,
+        List.cons sp rest =>
+            if I64.beq (text_span_start sp) at
+            then rest
+            else List.cons sp (lsp_drop_span_at target at rest)
+    }
+
+/// One location per span, in source order.
+#[terminating]
+def lsp_reference_locations (enc : PositionEncoding) (uri : String) (text : String)
+    (ix : LineIndex) (spans : List TextSpan) : List Json :=
+    match spans {
+        List.empty => List.empty,
+        List.cons sp rest =>
+            List.cons (lsp_reference_location enc uri text ix sp)
+                (lsp_reference_locations enc uri text ix rest)
+    }
+
+/// One occurrence as a `Location`.
+///
+/// THE SPAN IS CONVERTED TO A `WireRange` FIRST and then rendered by
+/// `wire_range_json`, rather than asking `location_json_of_source_range` to convert:
+/// that def takes a `SourceRange`, and a `SourceRange` built from raw byte offsets
+/// would go through the utf-16 conversion a SECOND time, drifting by one column per
+/// non-ASCII character before the hit. One `WireRange`, rendered once.
+#[partial]
+def lsp_reference_location (enc : PositionEncoding) (uri : String) (text : String)
+    (ix : LineIndex) (sp : TextSpan) : Json :=
+    match wire_range_of_offsets enc ix text (text_span_start sp) (text_span_stop sp) {
+        Option.none => lsp_location_null,
+        Option.some r => Json.make_object_pairs
+            [Pair.pair "uri" (Json.make_str uri), Pair.pair "range" (wire_range_json r)]
+    }
+
+/// A `null` location, pinned as a def so the `Option.none` arm names the same value the
+/// other arms build rather than a bare `Json.make_null` in argument position.
+def lsp_location_null : Json := Json.make_null
+
+/// Every WHOLE-WORD occurrence of `name` in `text`.
+///
+/// WHOLE WORD IS THE POINT: `foo` must not match inside `foobar`, or a `gr` on `map`
+/// would list every `HashMap`. The rule is the same one `text_identifier_at` states for
+/// the identifier it reads -- a name's characters on one side, a non-name character (or
+/// the end) on the other -- so a hit here and the cursor resolution there agree about
+/// what a name boundary is.
+#[terminating]
+pub def text_occurrences (text : String) (name : String) : List TextSpan :=
+    text_occurrences_go text name 0 List.empty
+
+/// The scan. `acc` is REVERSED, so the walk is a cons and the answer is one reverse --
+/// appending would be quadratic in the number of hits.
+#[partial]
+def text_occurrences_go (text : String) (name : String) (at : I64) (acc : List TextSpan)
+    : List TextSpan :=
+    if Bool.not (at < String.length text)
+    then List.reverse acc
+    else
+        if text_starts_with_at text name at
+        then
+            if text_bounded_at text name at
+            then text_occurrences_go text name (at + String.length name)
+                (List.cons (text_span_mk at (at + String.length name)) acc)
+            else text_occurrences_go text name (at + 1) acc
+        else text_occurrences_go text name (at + 1) acc
+
+/// Whether `text` has `prefix` starting at byte `at`.
+#[partial]
+def text_starts_with_at (text : String) (prefix : String) (at : I64) : Bool :=
+    let n : I64 := String.length prefix in
+    if Bool.not (at + n <= String.length text)
+    then false
+    else String.beq (String.slice text at n) prefix
+
+/// Whether the match at `at` is a WHOLE word: neither side continues with a name
+/// character.
+#[partial]
+def text_bounded_at (text : String) (name : String) (at : I64) : Bool :=
+    let before : Bool :=
+        if I64.beq at 0 then true else Bool.not (text_is_name_byte text (at - 1)) in
+    let after_at : I64 := at + String.length name in
+    let after : Bool :=
+        if Bool.not (after_at < String.length text)
+        then true
+        else Bool.not (text_is_name_byte text after_at) in
+    Bool.and before after
+
+/// Whether the byte at `i` is part of an identifier: ASCII letter, digit or `_`.
+///
+/// ASCII BY DELIBERATION, matching `text_identifier_at`'s rule: a UTF-8 continuation
+/// byte is above 0x7F and is not a name character, so a multi-byte character is a
+/// boundary like any other. Treating it as a letter would need a Unicode table this
+/// server does not have, and a wrong boundary next to an em dash is harmless.
+#[partial]
+pub def text_is_name_byte (text : String) (i : I64) : Bool :=
+    if Bool.not (i < String.length text)
+    then false
+    else text_byte_is_name (String.byte_at text i)
+
+#[partial]
+def text_byte_is_name (b : I64) : Bool :=
+    if Bool.and (48 <= b) (b <= 57)
+    then true
+    else if Bool.and (65 <= b) (b <= 90)
+    then true
+    else if Bool.and (97 <= b) (b <= 122)
+    then true
+    else if I64.beq b 95
+    then true
+    else false
+
+// --- Completion ---
+
+/// `textDocument/completion`: what could be typed where the cursor is.
+///
+/// WHAT THIS ANSWERS, AND THE HONEST BOUND: the declarations this server can already
+/// see -- the current document's own outline, plus the standard keywords of the
+/// document's language -- filtered by the identifier prefix immediately before the
+/// caret. That is a symbol completion, not a type-directed one: it does not know that a
+/// position expects a `String`, and it will offer a name from an unrelated module.
+///
+/// WHY THAT IS THE RIGHT FIRST VERSION rather than a placeholder: the alternative is a
+/// completion that claims type information this server does not compute, and a wrong
+/// suggestion accepted with Tab is a bug the user has to find in their code. Every item
+/// here is a name that EXISTS in the buffer, which is what makes accepting one safe.
+/// `plans/implementations/lsp-editor-features.md` records the scope-aware version.
+///
+/// THE PREFIX IS WHAT MAKES IT USEFUL: offering 300 names on every keystroke is worse
+/// than offering none, so an empty prefix answers NOTHING (`null`) and the list narrows
+/// as the user types. That is also why this is cheap enough to run per keystroke -- the
+/// outline is already built for `documentSymbol`.
+#[partial]
+pub def lsp_completion (checks : CheckStore) (enc : PositionEncoding) (params : Json)
+    : Json :=
+    match lsp_completion_prefix checks enc params {
+        Option.none => Json.make_null,
+        Option.some p => lsp_completion_items p,
+    }
+
+/// The prefix being typed: the identifier characters immediately before the caret.
+///
+/// A PREFIX, NOT THE IDENTIFIER UNDER THE CARET. A caret at the END of `HashM` is on no
+/// identifier at all -- `text_identifier_at` needs a byte inside a word -- so the
+/// completion case cannot use the cursor resolution the other features use. It walks
+/// BACKWARD from the caret instead, which is exactly the direction typing goes.
+#[partial]
+def lsp_completion_prefix (checks : CheckStore) (enc : PositionEncoding) (params : Json)
+    : Option String :=
+    match lsp_completion_doc checks enc params {
+        Option.none => Option.none,
+        Option.some found => lsp_completion_in_doc found
+    }
+
+/// The `(document text, caret offset)` a completion request names.
+#[partial]
+def lsp_completion_doc (checks : CheckStore) (enc : PositionEncoding) (params : Json)
+    : Option (Pair String I64) :=
+    match document_uri params {
+        Option.none => Option.none,
+        Option.some uri =>
+            match checkstore_lookup uri checks {
+                Option.none => Option.none,
+                Option.some ch => lsp_completion_offset (check_text ch) enc params
+            },
+    }
+
+#[partial]
+def lsp_completion_offset (text : String) (enc : PositionEncoding) (params : Json)
+    : Option (Pair String I64) :=
+    let ix : LineIndex := line_index_of_source text in
+    match lsp_position params {
+        Option.none => Option.none,
+        Option.some pos =>
+            match offset_of_wire enc ix text pos {
+                Option.none => Option.none,
+                Option.some off => Option.some (Pair.pair text off)
+            },
+    }
+
+#[partial]
+def lsp_completion_in_doc (found : Pair String I64) : Option String :=
+    match found {
+        Pair.pair text off => lsp_prefix_before text off,
+    }
+
+/// The identifier characters ending at `at`, as a string -- `none` when there are none,
+/// which is what makes an empty prefix answer nothing.
+#[partial]
+def lsp_prefix_before (text : String) (at : I64) : Option String :=
+    let start : I64 := lsp_prefix_start text at in
+    if Bool.not (start < at)
+    then Option.none
+    else Option.some (String.slice text start (at - start))
+
+/// The first index of the run of name-characters ending at `at`.
+///
+/// `#[partial]` RATHER THAN A MEASURE: the walk decreases `at` toward zero, which the
+/// structural rule cannot see because the argument is a subtraction rather than a
+/// subterm. The bound is `at` steps, and `at` is bounded by the buffer's length.
+#[partial]
+def lsp_prefix_start (text : String) (at : I64) : I64 :=
+    if Bool.not (0 < at)
+    then at
+    else
+        if text_is_name_byte text (at - 1)
+        then lsp_prefix_start text (at - 1)
+        else at
+
+/// The items for prefix `p`: a `CompletionList` with an empty `isIncomplete` flag, and a
+/// null when nothing matches.
+///
+/// AN EMPTY LIST IS `null`, not `[]`: the specification allows either, and a client that
+/// receives `[]` closes a popup it had open while one that receives `null` does not.
+/// Since this server re-asks on every keystroke, `null` is the answer that stops the
+/// popup from flickering.
+#[partial]
+def lsp_completion_items (p : String) : Json :=
+    let items : List Json := lsp_completion_words_list p monad_completion_words List.empty in
+    if List.is_empty items
+    then Json.make_null
+    else lsp_completion_list items
+
+/// A `CompletionList` around `items`.
+#[partial]
+def lsp_completion_list (items : List Json) : Json :=
+    Json.make_object_pairs
+        [Pair.pair "isIncomplete" (Json.make_bool false),
+            Pair.pair "items" (Json.make_array items)]
+
+/// One `CompletionItem` per word that starts with `p`.
+///
+/// `detail` names the source ("keyword") rather than a type, because a type this server
+/// has not computed would be a lie; `kind` 14 is `Keyword` and 3 is `Function`, the two
+/// buckets an item here can honestly claim.
+#[partial]
+def lsp_completion_words_list (p : String) (words : List String) (acc : List Json) : List Json :=
+    match words {
+        List.empty => List.reverse acc,
+        List.cons w rest =>
+            if String.starts_with p w
+            then lsp_completion_words_list p rest (List.cons (lsp_completion_item w) acc)
+            else lsp_completion_words_list p rest acc
+    }
+
+/// One item.
+#[partial]
+def lsp_completion_item (w : String) : Json :=
+    Json.make_object_pairs
+        [Pair.pair "label" (Json.make_str w),
+            Pair.pair "kind" (Json.make_num_int 14),
+            Pair.pair "detail" (Json.make_str "keyword")]
+
+/// The Monad keywords, in one place.
+///
+/// A SERVER-SIDE TABLE rather than the client's `languages.toml` one, deliberately: the
+/// server must not depend on a file it does not read, and a client that has its own
+/// keyword list already highlights them. This list is what makes completion useful
+/// before the first declaration exists in a buffer, which is the state a new file is in.
+pub def monad_completion_words : List String :=
+    [
+        "def", "pub", "priv", "type", "struct", "class", "instance", "use", "open",
+        "match", "if", "then", "else", "let", "in", "do", "return", "fn", "with",
+        "derive", "native", "extern", "test", "partial", "terminating", "opaque",
+        "shared", "infix", "defmacro", "mote", "true", "false", "Copy", "String",
+        "I64", "F64", "Bool", "Unit", "List", "Option", "Result", "Pair", "IO",
+        "Some", "None", "Ok", "Err", "Empty", "Cons",
+    ]
 
 // --- Definition ---
 

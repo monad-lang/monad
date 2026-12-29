@@ -31,6 +31,10 @@ use lsp::server {
 }
 use toolkit::framing {content_length}
 use toolkit::jsonrpc {rpc_parse}
+use lsp::navigation {
+    text_is_name_byte, text_occurrences, monad_completion_words,
+}
+use toolkit::text {TextSpan, text_span_start, text_span_stop}
 
 // --- Fixtures ---
 
@@ -58,9 +62,22 @@ def st_exit : String := "{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}"
 def st_hover : String :=
     "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"file:///nonexistent.mo\"},\"position\":{\"line\":0,\"character\":0}}}"
 
-/// A method this server does not implement.
+/// A method this server does not implement. It used to be `textDocument/completion`,
+/// which became a real handler (see `st_references_ask`/`st_completion_ask` below) --
+/// so the "unimplemented" fixture moved to a method that is genuinely absent, and this
+/// is the pair of tests that would have caught the router and the capability list
+/// disagreeing in the other direction.
+def st_unimplemented : String :=
+    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/codeAction\",\"params\":{}}"
+
+/// A request this server now answers: `textDocument/completion` with no document open
+/// answers `null`, which is the specification's "nothing to offer".
 def st_completion : String :=
-    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/completion\",\"params\":{}}"
+    "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"textDocument/completion\",\"params\":{}}"
+
+/// `textDocument/references` with no document open.
+def st_references_bare : String :=
+    "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"textDocument/references\",\"params\":{}}"
 
 /// A notification with no `params` at all, which is legal and which a client that
 /// omitted them sends.
@@ -137,6 +154,95 @@ def st_handshake (text : String) : IO ServerState := do {
     return (st_state_of a2)
 }
 
+// --- The reference scan ---
+//
+// A TEXT SCAN is what `textDocument/references` answers with, so its two failure modes
+// are pinned here rather than left to a manual `gr`: matching inside a longer name, and
+// missing the boundary at either end of the buffer.
+
+/// A hit at a word boundary is found.
+#[test]
+def test_the_scan_finds_a_whole_word : Bool :=
+    I64.beq (List.length (text_occurrences "let x := y" "x")) 1
+
+/// `foo` MUST NOT MATCH INSIDE `foobar`. Without this the scan on `map` would list every
+/// `HashMap`, which is the classic text-scan false positive.
+#[test]
+def test_the_scan_does_not_match_inside_a_longer_name : Bool :=
+    I64.beq (List.length (text_occurrences "let foobar := 1" "foo")) 0
+
+/// Both ends of a buffer are boundaries: the first byte and one past the last.
+#[test]
+def test_the_scan_finds_a_hit_at_either_end_of_the_buffer : Bool :=
+    let first : List TextSpan := text_occurrences "x + y" "x" in
+    let last : List TextSpan := text_occurrences "y + x" "x" in
+    Bool.and (I64.beq (List.length first) 1) (I64.beq (List.length last) 1)
+
+/// Repeated occurrences are all found, in source order, with correct spans.
+#[test]
+def test_the_scan_finds_every_occurrence_in_order : Bool :=
+    let found : List TextSpan := text_occurrences "a b a b a" "a" in
+    Bool.and (I64.beq (List.length found) 3)
+        (Bool.and (I64.beq (nth_start found 0) 0)
+            (Bool.and (I64.beq (nth_start found 1) 4) (I64.beq (nth_start found 2) 8)))
+
+/// The `n`-th span's start, or `-1` when there is no such span. A helper rather than a
+/// nested `List.cons` pattern, which is the shape this repository's parser rejects.
+#[partial]
+def nth_start (spans : List TextSpan) (n : I64) : I64 :=
+    match spans {
+        List.empty => 0 - 1,
+        List.cons one rest =>
+            if I64.beq n 0 then text_span_start one else nth_start rest (n - 1)
+    }
+
+/// A hit's SPAN covers the name and nothing else -- `[start, start+len)`.
+#[test]
+def test_a_hit_span_covers_exactly_the_name : Bool :=
+    let found : List TextSpan := text_occurrences "xx name xx" "name" in
+    Bool.and (I64.beq (List.length found) 1)
+        (Bool.and (I64.beq (nth_start found 0) 3) (I64.beq (nth_stop found 0) 7))
+
+/// The `n`-th span's stop, or `-1`.
+#[partial]
+def nth_stop (spans : List TextSpan) (n : I64) : I64 :=
+    match spans {
+        List.empty => 0 - 1,
+        List.cons one rest =>
+            if I64.beq n 0 then text_span_stop one else nth_stop rest (n - 1)
+    }
+
+/// An underscore is a name character, so `my_def` is one name and `my` does not match
+/// inside it.
+#[test]
+def test_an_underscore_is_a_name_character : Bool :=
+    Bool.and (text_is_name_byte "a_b" 1) (I64.beq (List.length (text_occurrences "my_def" "my")) 0)
+
+/// A comma or a space is not, so `x` matches in `(x)`.
+#[test]
+def test_a_paren_is_not_a_name_character : Bool :=
+    Bool.and (Bool.not (text_is_name_byte "(" 0))
+        (I64.beq (List.length (text_occurrences "(x)" "x")) 1)
+
+// --- The completion word list ---
+
+/// The keyword table is non-empty and names the constructs a user types first, which is
+/// the whole reason a server-side list exists: a new buffer has no declarations to
+/// offer.
+#[test]
+def test_the_completion_words_cover_the_core_keywords : Bool :=
+    Bool.and (lt_has monad_completion_words "def")
+        (Bool.and (lt_has monad_completion_words "match")
+            (lt_has monad_completion_words "type"))
+
+/// A word list is read once per call, so the membership test walks it.
+#[partial]
+def lt_has (xs : List String) (want : String) : Bool :=
+    match xs {
+        List.empty => false,
+        List.cons one rest => if String.beq one want then true else lt_has rest want
+    }
+
 // --- The handshake ---
 
 #[test]
@@ -159,14 +265,21 @@ def test_initialize_defaults_to_utf16_for_a_pre_317_client : IO Bool := do {
     return (String.contains (st_body_of a) "\"positionEncoding\":\"utf-16\"")
 }
 
-/// The capabilities are a promise: a client that sees a provider it did not see here
-/// will not ask for it, and one that sees `completionProvider` would put a popup in
-/// front of the user that this server cannot fill.
+/// The capabilities are a promise, and this is the test that holds both directions of
+/// it: a provider advertised here must have a handler in `server.mo`'s router.
+///
+/// IT USED TO ASSERT `completionProvider` WAS ABSENT, because it was -- the router
+/// answered `method_not_found`. Now that both are implemented, asserting absence would
+/// be asserting a bug. So the test names the two providers that are NEW and requires
+/// them present, and `test_completion_is_answered_not_refused` /
+/// `test_references_is_answered_not_refused` above prove the handlers exist. The pair is
+/// the invariant: advertised-and-handled, never advertised-and-refused.
 #[test]
-def test_initialize_advertises_no_unimplemented_provider : IO Bool := do {
+def test_initialize_advertises_only_implemented_providers : IO Bool := do {
     let a <- st_ask lsp_server_new st_initialize_utf8;
     let f : String := st_body_of a;
-    return (Bool.not (String.contains f "completionProvider")
+    return (String.contains f "completionProvider"
+        && String.contains f "\"referencesProvider\":true"
         && String.contains f "\"hoverProvider\":true"
         && String.contains f "\"definitionProvider\":true"
         && String.contains f "\"documentSymbolProvider\":true"
@@ -209,7 +322,7 @@ def test_a_hover_is_answered_once_the_handshake_is_done : IO Bool := do {
 #[test]
 def test_an_unimplemented_request_is_answered_method_not_found : IO Bool := do {
     let st : ServerState <- st_handshake st_initialize_utf8;
-    let a <- st_ask st st_completion;
+    let a <- st_ask st st_unimplemented;
     return (String.contains (st_body_of a) "-32601")
 }
 
@@ -218,8 +331,30 @@ def test_an_unimplemented_request_is_answered_method_not_found : IO Bool := do {
 #[test]
 def test_a_reply_echoes_the_request_id : IO Bool := do {
     let st : ServerState <- st_handshake st_initialize_utf8;
-    let a <- st_ask st st_completion;
+    let a <- st_ask st st_unimplemented;
     return (String.contains (st_body_of a) "\"id\":4")
+}
+
+/// `textDocument/completion` IS ANSWERED NOW -- a `null` result with no document open,
+/// rather than `method_not_found`. This is the test that distinguishes "advertised and
+/// handled" from "advertised and refused", which is the failure the capability list is
+/// supposed to prevent.
+#[test]
+def test_completion_is_answered_not_refused : IO Bool := do {
+    let st : ServerState <- st_handshake st_initialize_utf8;
+    let a <- st_ask st st_completion;
+    let body : String := st_body_of a;
+    return (Bool.and (String.contains body "\"result\"") (Bool.not (String.contains body "-32601")))
+}
+
+/// `textDocument/references` likewise: with no document open it answers a `null` result
+/// rather than a refusal.
+#[test]
+def test_references_is_answered_not_refused : IO Bool := do {
+    let st : ServerState <- st_handshake st_initialize_utf8;
+    let a <- st_ask st st_references_bare;
+    let body : String := st_body_of a;
+    return (Bool.and (String.contains body "\"result\"") (Bool.not (String.contains body "-32601")))
 }
 
 // --- Notifications ---

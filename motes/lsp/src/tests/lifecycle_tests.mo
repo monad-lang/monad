@@ -226,18 +226,26 @@ def lc_utf8_offering : List String := List.cons "utf-8" lc_no_offerings
 /// THE CONTRACT. Every capability this server advertises, and nothing else.
 ///
 /// Keys are alphabetical because `Json.to_string` walks a `BTreeMap`, which is worth
-/// knowing when reading the literal: `definitionProvider` sorts before
-/// `documentFormattingProvider`/`documentSymbolProvider` because `e` is before `o` in
-/// the second word, and
-/// `textDocumentSync` sits between `positionEncoding` and `workspaceSymbolProvider`.
+/// knowing when reading the literal: `completionProvider` sorts before `definitionProvider`
+/// and `documentFormattingProvider` sorts before `documentSymbolProvider` (`g` before `y`
+/// in the second word). `completionProvider` is an OBJECT rather than `true`, because the
+/// specification gives completions an options object and a client reads the object to
+/// learn whether a character triggers it.
 def lc_caps_utf16 : String :=
-    "{\"definitionProvider\":true,\"documentFormattingProvider\":true,\"documentSymbolProvider\":true,\"hoverProvider\":true,\"positionEncoding\":\"utf-16\",\"textDocumentSync\":1,\"workspaceSymbolProvider\":true}"
+    "{\"completionProvider\":{\"triggerCharacters\":[]},\"definitionProvider\":true,\"documentFormattingProvider\":true,\"documentSymbolProvider\":true,\"hoverProvider\":true,\"positionEncoding\":\"utf-16\",\"referencesProvider\":true,\"textDocumentSync\":1,\"workspaceSymbolProvider\":true}"
 
 def lc_caps_utf8 : String :=
-    "{\"definitionProvider\":true,\"documentFormattingProvider\":true,\"documentSymbolProvider\":true,\"hoverProvider\":true,\"positionEncoding\":\"utf-8\",\"textDocumentSync\":1,\"workspaceSymbolProvider\":true}"
+    "{\"completionProvider\":{\"triggerCharacters\":[]},\"definitionProvider\":true,\"documentFormattingProvider\":true,\"documentSymbolProvider\":true,\"hoverProvider\":true,\"positionEncoding\":\"utf-8\",\"referencesProvider\":true,\"textDocumentSync\":1,\"workspaceSymbolProvider\":true}"
 
+/// THE CAPABILITY SET, PINNED EXACTLY, because advertising more than is implemented is
+/// the one mistake here that cannot be walked back: a client believes the list.
+///
+/// `referencesProvider` AND `completionProvider` ARE NEW and must stay in step with
+/// `server.mo`'s router. Before they were advertised the router answered
+/// `method_not_found` -- which was correct, and is the reason advertising without a
+/// handler is not a smaller error than a missing handler.
 #[test]
-def test_the_capabilities_are_exactly_these_six : Bool :=
+def test_the_capabilities_are_exactly_these : Bool :=
     String.beq (Json.to_string (lsp_capabilities_json PositionEncoding.utf16)) lc_caps_utf16
         && String.beq (Json.to_string (lsp_capabilities_json PositionEncoding.utf8)) lc_caps_utf8
 

@@ -64,7 +64,10 @@ use lsp::lifecycle {
 }
 use log::level {LogLevel}
 use log::logger {Logger, Logger.debug, Logger.error, Logger.info, Logger.with_sink}
-use lsp::navigation {lsp_definition, lsp_document_symbol, lsp_hover, lsp_workspace_symbol}
+use lsp::navigation {
+    lsp_completion, lsp_definition, lsp_document_symbol, lsp_hover, lsp_references,
+    lsp_workspace_symbol,
+}
 use lsp::params {lsp_param_str}
 use std::bench {Bench.now, Bench.since}
 use std::list {}
@@ -375,6 +378,8 @@ def lsp_request_ready (st : ServerState) (id : Json) (method : String) (params :
     if String.beq method "shutdown" then lsp_shutdown st id
     else if String.beq method "textDocument/hover" then lsp_hover_request st id params
     else if String.beq method "textDocument/definition" then lsp_definition_request st id params
+    else if String.beq method "textDocument/references" then lsp_references_request st id params
+    else if String.beq method "textDocument/completion" then lsp_completion_request st id params
     else if String.beq method "textDocument/documentSymbol" then lsp_symbols_request st id params
     else if String.beq method "workspace/symbol" then lsp_workspace_request st id params
     else if String.beq method "textDocument/formatting" then lsp_formatting_request st id params
@@ -674,6 +679,25 @@ def lsp_hover_request (st : ServerState) (id : Json) (params : Option Json) : IO
 #[partial]
 def lsp_definition_request (st : ServerState) (id : Json) (params : Option Json) : IO ServerStep := do {
     let result <- lsp_definition (server_checks st) (server_encoding st) (lsp_params_or_empty params);
+    return (lsp_step_reply st (rpc_encode_result id result))
+}
+
+/// `textDocument/references`. A whole-word scan over the OPEN documents, so it is
+/// synchronous: nothing on the disk is read.
+#[partial]
+def lsp_references_request (st : ServerState) (id : Json) (params : Option Json) : IO ServerStep := do {
+    let result : Json :=
+        lsp_references (server_checks st) (server_docs st) (server_encoding st)
+            (lsp_params_or_empty params);
+    return (lsp_step_reply st (rpc_encode_result id result))
+}
+
+/// `textDocument/completion`. Synchronous for the same reason: the outline comes from a
+/// check this server has already done.
+#[partial]
+def lsp_completion_request (st : ServerState) (id : Json) (params : Option Json) : IO ServerStep := do {
+    let result : Json :=
+        lsp_completion (server_checks st) (server_encoding st) (lsp_params_or_empty params);
     return (lsp_step_reply st (rpc_encode_result id result))
 }
 

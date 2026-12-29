@@ -5,10 +5,12 @@
 /// advertising `completionProvider` and then answering `Method not found` puts a
 /// completion popup in front of the user that fails on every keystroke, and
 /// advertising `codeActionProvider` makes a client offer refactors this server
-/// would have to refuse. The six capabilities below are exactly the six methods
-/// `server.mo` answers -- diagnostics arrive as a notification and so are not
-/// advertised at all -- and the list and the dispatcher are meant to be read
-/// together.
+/// would have to refuse. The capabilities below are exactly the methods
+/// `server.mo`'s router answers -- diagnostics arrive as a notification and so are
+/// not advertised at all -- and the list and the dispatcher are meant to be read
+/// together. `textDocument/references` and `textDocument/completion` joined the list
+/// with their handlers; before that, a client asking for either got a
+/// `method_not_found`, which is what `lsp_unknown_request` is for.
 ///
 /// ONE THING IS ADVERTISED THAT THE RUST SERVER DID NOT: `positionEncoding`. Its
 /// absence is not neutral. A client that sees no `positionEncoding` in the result
@@ -153,9 +155,21 @@ pub def lsp_capabilities_json (enc : PositionEncoding) : Json :=
         Pair.pair "textDocumentSync" (Json.make_num_int lsp_sync_full),
         Pair.pair "hoverProvider" (Json.make_bool true),
         Pair.pair "definitionProvider" (Json.make_bool true),
+        Pair.pair "referencesProvider" (Json.make_bool true),
+        Pair.pair "completionProvider" lsp_completion_options,
         Pair.pair "documentSymbolProvider" (Json.make_bool true),
         Pair.pair "workspaceSymbolProvider" (Json.make_bool true),
         Pair.pair "documentFormattingProvider" (Json.make_bool true),
+    ]
+
+/// `completionProvider` takes an OPTIONS OBJECT, not a boolean, and an empty one is not
+/// the same as `false`: it says "completions are supported, with no trigger characters
+/// and no resolve step", which is exactly this server. A client reads the object and
+/// asks on its own schedule instead of waiting for a character that never arrives.
+#[partial]
+pub def lsp_completion_options : Json :=
+    rpc_object [
+        Pair.pair "triggerCharacters" (Json.make_array List.empty),
     ]
 
 #[partial]
