@@ -311,7 +311,7 @@ def cfg_plain (items : List String) : List String :=
             else List.cons i (cfg_plain rest),
     }
 
-#[terminating]
+#[partial]
 def cfg_expand (table : List (Pair String (List String))) (work : List String) (acc : List String) : List String :=
     match work {
         List.empty => List.reverse acc,

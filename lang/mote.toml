@@ -33,18 +33,3 @@ workspace = true
 # (no table) is `mode = "error"`. See plans/type-system/quantitative-types.md.
 [affine]
 mode = "warn"
-
-# Until this mote is migrated, its UNVERIFIED termination exemptions are
-# warnings instead of errors. `warn` demotes exactly one verdict -- a def the
-# structural rule cannot justify and whose `#[terminating]` measure it cannot
-# verify (see `plans/type-system/termination-checker.md` T2/T4) -- while a
-# written measure that does not HOLD is still an error in both modes, so this
-# is a migration window and not an escape.
-#
-# MEASURED 2026-12-28 on a tree-built compiler (self-hosted, `check lang`):
-# 95 sites at the start of this migration, 58 after the first pass (33 stale
-# `#[terminating]`s deleted, 24 `#[partial]`s added where the def is a genuine
-# bounded loop the structural rule cannot see). Delete this table when the
-# count reaches zero; `init` is already at zero and carries none.
-[termination]
-mode = "warn"

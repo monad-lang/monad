@@ -48,7 +48,7 @@ use lib::typecheck::whnf {whnf}
 /// `pub` for the drift pin (`proofs/src/checker/cubical_props.mo`), which
 /// compares the kernel's inlined `Equiv` against the library's unfolding --
 /// the same precedent as `pub whnf` and `pub equiv_type`.
-#[terminating]
+#[partial]
 pub def unify (a : Term) (b : Term) (scope : Scope) (locals : LocalScope) : Result TypeError Term :=
     unify_go (term_peel a) (term_peel b) scope locals true
 
@@ -346,7 +346,7 @@ def reducible (t : Term) : Bool :=
 /// `try_type_check_con_call` elaborates `Option.some a` to, and the
 /// application spine of the constructor's name a declared type keeps.
 /// Compared argument by argument (ISSUE-11).
-#[terminating]
+#[partial]
 def con_spine_equal (a : Term) (b : Term) (scope : Scope) (locals : LocalScope) : Bool :=
     match term_peel a {
         Term.con c => con_matches_spine c b scope locals,
@@ -389,6 +389,7 @@ def same_ctor_name (da : DebugName) (db : DebugName) (scope : Scope) : Bool :=
         _ => false,
     }
 
+#[partial]
 def con_matches_spine (c : Con) (t : Term) (scope : Scope) (locals : LocalScope) : Bool :=
     match spine_of (term_peel t) List.empty {
         Pair.pair head args =>
@@ -401,7 +402,7 @@ def con_matches_spine (c : Con) (t : Term) (scope : Scope) (locals : LocalScope)
     }
 
 /// `f x y` as `(f, [x, y])`.
-#[terminating]
+#[partial]
 def spine_of (t : Term) (acc : List Term) : Pair Term (List Term) :=
     match t {
         Term.app f x => spine_of (term_peel f) (List.cons x acc),

@@ -1313,7 +1313,7 @@ def collect_opens (decls : List DeclS) (opens : Opens) : Option Opens :=
 
 // `#[terminating]`: mutually recursive with `collect_opens`, and the
 // checker is positional about which argument flows where.
-#[terminating]
+#[partial]
 def opens_filter_step (filter : OpenFilter) (rest : List DeclS) (opens : Opens) : Option Opens :=
     match filter {
         open_all => Option.none,

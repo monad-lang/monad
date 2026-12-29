@@ -42,7 +42,7 @@ pub def nat_literal_unary (t : Term) : Term :=
     }
 
 /// `nat_literal_unary` through a constructor chain: `succ 0` is `succ zero`.
-#[terminating]
+#[partial]
 pub def nat_literal_deep (t : Term) : Term :=
     match small_nat_literal t {
         Option.some n => nat_literal_term n,

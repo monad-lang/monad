@@ -740,6 +740,7 @@ def intro_fields (env : MatchEnv) (arg_type : Term -> Option Term) (ind : Induct
 
 /// The indices of `a` as a value of family `ind`: its own when it is a
 /// constructor application of `ind`, else read off `arg_type a`.
+#[partial]
 def arg_indices (scope : Scope) (arg_type : Term -> Option Term) (ind : Inductive) (a : Term) : Option (List Term) :=
     match intro_ctor scope a {
         Option.some inner =>

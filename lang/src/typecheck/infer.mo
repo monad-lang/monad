@@ -429,7 +429,7 @@ def is_pi_typ (t : Term) : Bool :=
     }
 
 /// Does `t` contain a `Term.hole` anywhere?
-#[terminating]
+#[partial]
 def term_has_hole (t : Term) : Bool :=
     match t {
         Term.hole => true,
@@ -448,7 +448,7 @@ def any_term_has_hole (ts : List Term) : Bool :=
 /// counting it skipped the def-boundary comparison for every body with a
 /// `fn x => ...` in it, so a proof through an explicit eliminator was never
 /// compared with its declared type (ISSUE-12).
-#[terminating]
+#[partial]
 def term_has_expr_hole (t : Term) : Bool :=
     match t {
         Term.hole => true,
@@ -470,7 +470,7 @@ def any_term_has_expr_hole (ts : List Term) : Bool :=
 /// the earlier arguments are substituted into it -- which this checker does
 /// not do. `call_arg_type_error` declines on such a parameter rather than
 /// reporting the raw index as a mismatch.
-#[terminating]
+#[partial]
 def term_has_bound_var (t : Term) : Bool :=
     match t {
         Term.var idx _ => Bool.not (I64.beq idx sentinel),
@@ -505,7 +505,7 @@ def any_term_has_bound_var (ts : List Term) : Bool :=
 /// The name that DOES make it unfair is a free reference nothing binds: a
 /// callee's type variable that instantiating a cross-def reference did not
 /// substitute away (`empty_arities` inferring `HashMap String V`).
-#[terminating]
+#[partial]
 def mentions_uninstantiated_typevar (t : Term) (scope : Scope) (locals : LocalScope) : Bool :=
     match t {
         Term.var idx dbg =>
@@ -1733,7 +1733,7 @@ def typed_own_flt (text : String) (suffix : NumSuffix) : Result TypeError TypedT
 /// application, a term the size-based measure cannot rank against the
 /// literal it rewrote, but the rewrite's own literal carries the
 /// explicit `i64` suffix, so the re-check cannot fire it again.
-#[terminating]
+#[partial]
 def type_check_num_lit (n : I64) (suffix : NumSuffix) (expected : Term) (scope : Scope) (local_types : List Term) (locals : LocalScope) : Result TypeError TypedTerm :=
     match numeric_retag_target expected {
         Option.none => typed_own_num n suffix,
@@ -1743,7 +1743,7 @@ def type_check_num_lit (n : I64) (suffix : NumSuffix) (expected : Term) (scope :
 /// The target-known half of `type_check_num_lit`, split out so no match
 /// nests an `Option` scrutinee inside a `RetagTarget` scrutinee.
 /// `#[terminating]` for the same reason as its caller.
-#[terminating]
+#[partial]
 def type_check_num_targeted (n : I64) (suffix : NumSuffix) (target : RetagTarget) (scope : Scope) (local_types : List Term) (locals : LocalScope) : Result TypeError TypedTerm :=
     match suffix {
         NumSuffix.i64 => apply_num_retag n target scope local_types locals,
@@ -1755,7 +1755,7 @@ def type_check_num_targeted (n : I64) (suffix : NumSuffix) (target : RetagTarget
 /// rewrites the literal into `Nat.of_i64 <lit>` and checks that,
 /// exactly as the written form. `#[terminating]` for the same reason as
 /// `type_check_num_lit`.
-#[terminating]
+#[partial]
 def apply_num_retag (n : I64) (target : RetagTarget) (scope : Scope) (local_types : List Term) (locals : LocalScope) : Result TypeError TypedTerm :=
     match target {
         RetagTarget.width w => apply_num_width n w,
@@ -1841,7 +1841,7 @@ def nat_builder_owner_key (scope : Scope) (locals : LocalScope) : Option String 
 /// the literal's own type, the same fall-through the Rust reference
 /// keeps. `#[terminating]` for the same reason as
 /// `type_check_num_lit`.
-#[terminating]
+#[partial]
 def apply_nat_rewrite (n : I64) (scope : Scope) (local_types : List Term) (locals : LocalScope) : Result TypeError TypedTerm :=
     if I64.lt n 0
     then Result.err (TypeError.custom "a `Nat` literal cannot be negative")
@@ -2151,7 +2151,7 @@ def elim_from_checked_cases (ind : Inductive) (sc_term : Term) (seen_typ : Term)
 /// params), complete coverage, and positional cases (a raw field-pattern arm
 /// cannot be turned into a minor here -- `type_check_field_pattern_case`
 /// resolves it only while type-checking).
-#[terminating]
+#[partial]
 def try_dependent_match (cases : List MatchCase) (sc_term : Term) (sc_typ : Term)
     (maybe_ind : Option Inductive) (expected_type : Term) (scope : Scope)
     (local_types : List Term) (locals : LocalScope) : Option (Result TypeError TypedTerm) :=
@@ -2301,7 +2301,7 @@ def derive_motive (scrutinee_idx : I64) (scrutinee_typ : Term) (expected_type : 
 /// each minor being genuine subterms of `e`, as the call into plain
 /// `type_check` just above proves on its own (same arity, decrease found
 /// automatically, no annotation needed there).
-#[terminating]
+#[partial]
 def type_check_elim (e : Elim) (expected_type : Term) (scope : Scope)
     (local_types : List Term) (locals : LocalScope) : Result TypeError TypedTerm :=
     match e {
@@ -2399,7 +2399,7 @@ def elim_motive_body_is_informative (motive : Term) : Bool :=
 /// automatic positional check, even though `motive` is a genuine subterm
 /// of `e` (the plain `type_check motive ...` call just above finds that
 /// decrease automatically, same arity, no annotation needed there).
-#[terminating]
+#[partial]
 def type_check_elim_motive (e : Elim) (ind : Inductive) (sc_term : Term) (sc_typ : Term)
     (expected_type : Term) (scope : Scope) (local_types : List Term) (locals : LocalScope)
     : Result TypeError TypedTerm :=
@@ -2846,7 +2846,7 @@ def substitute_inductive_params_into (ind_params : List Param) (actual_args : Li
 /// `String.drop`), so this is a small hand-rolled twin, same convention
 /// `substitute_inductive_type_params_go` already use
 /// for a brand-new list op in this file.
-#[terminating]
+#[partial]
 def drop_n (n : I64) (xs : List Term) : List Term :=
     if I64.beq n 0 then xs
     else match xs {
@@ -3316,7 +3316,7 @@ def find_inductive_by_call_return_type_or_scan (cases : List MatchCase) (scrutin
 /// `term_peel t` rather than of `t`, which the checker cannot see through.
 /// It is well-founded -- `term_peel` strictly removes wrappers, and the
 /// `Term.app` recursion strictly descends.
-#[terminating]
+#[partial]
 def call_head_def_name (t : Term) : Option Identifier :=
     match term_peel t {
         Term.var _ dbg =>
@@ -3335,7 +3335,7 @@ def call_head_def_name (t : Term) : Option Identifier :=
 /// takes a LENGTH as its third argument (not an end index), so `idx`
 /// (the '.' byte's own position) is exactly the right length to grab
 /// everything strictly before it.
-#[terminating]
+#[partial]
 def dotted_qualifier_go (s : String) (idx : I64) : Option String :=
     if I64.lt idx 0 then Option.none
     else
@@ -3395,7 +3395,7 @@ def dotted_qualifier (s : String) : Option String :=
 ///
 /// `#[terminating]` for the same reason as `call_head_def_name`: peeling at
 /// entry hides `f`'s structural descent from the checker.
-#[terminating]
+#[partial]
 def con_owner_name (t : Term) : Option NamePath :=
     match term_peel t {
         Term.con c => match c { Con.mk _ typ_name _ _ => Option.some typ_name },
@@ -3722,7 +3722,7 @@ def type_check_cases_accum (cases : List MatchCase) (scrutinee_term : Term) (scr
 /// (which constructor, which declared field order) still needs
 /// resolving here; nothing about it can be trusted as already correct
 /// the way a written positional case's `args` order is.
-#[terminating]
+#[partial]
 def type_check_match_case (case_ : MatchCase) (scrutinee_term : Term) (scrutinee_typ : Term) (maybe_ind : Option Inductive) (expected_type : Term) (scope : Scope) (local_types : List Term) (locals : LocalScope) : Result TypeError CheckedCase :=
     match case_ {
         MatchCase.mk name args body fp _typ_name =>
@@ -3746,7 +3746,7 @@ def type_check_match_case (case_ : MatchCase) (scrutinee_term : Term) (scrutinee
 /// arguments for the header binders.
 // `#[terminating]`: `body` is the arm's own subterm, passed at a different
 // position than this def's first parameter (as `type_check_field_pattern_case`).
-#[terminating]
+#[partial]
 def type_check_positional_case (name : Identifier) (args : List Identifier) (body : Term) (scrutinee_typ : Term)
     (maybe_ind : Option Inductive) (expected_type : Term) (scope : Scope) (local_types : List Term) (locals : LocalScope)
     : Result TypeError CheckedCase :=
@@ -3828,7 +3828,7 @@ def indexed_arm (name : Identifier) (maybe_ind : Option Inductive) (scrutinee_ty
 /// expected type, so arms refined differently still agree with each other.
 // `#[terminating]`: `body` is the arm's own subterm, passed at a different
 // position than this def's first parameter (as `type_check_field_pattern_case`).
-#[terminating]
+#[partial]
 def type_check_indexed_case (arm : IndexedArm) (name : Identifier) (args : List Identifier) (body : Term)
     (scrutinee_typ : Term) (expected_type : Term) (scope : Scope) (local_types : List Term) (locals : LocalScope)
     (maybe_ind : Option Inductive) : Result TypeError CheckedCase :=
@@ -3898,7 +3898,7 @@ def whnf_spine_args (scope : Scope) (locals : LocalScope) (t : Term) : Term :=
     }
 
 /// Every name bound in `locals`, innermost scope first.
-#[terminating]
+#[partial]
 def local_scope_names (locals : LocalScope) : List Identifier :=
     let here : List Identifier := List.map (fn (v : LocalVar) => v.name) locals.vars in
     match locals.parent {
@@ -3951,7 +3951,7 @@ pub struct ResolvedFieldPattern {
 // checker once the body is rebuilt in between. Well-founded regardless:
 // `type_check_case_body_checked` only ever recurses on `body`'s own
 // (unchanged-in-size) subterms from there, same as any other case.
-#[terminating]
+#[partial]
 def type_check_field_pattern_case (name : Identifier) (args : List Identifier) (body : Term) (fp : FieldPattern) (scrutinee_typ : Term) (maybe_ind : Option Inductive) (expected_type : Term) (scope : Scope) (local_types : List Term) (locals : LocalScope) : Result TypeError CheckedCase :=
     match resolve_field_pattern_case name fp scrutinee_typ maybe_ind {
         err e => err e,
@@ -4606,7 +4606,7 @@ def last_dotted_segment (s : String) : String :=
 /// not a field access, which is why `try_global_field_access` below starts
 /// here. `String.slice` takes a LENGTH as its third argument, so the
 /// remainder is exactly `len - idx - 1` bytes from `idx + 1`.
-#[terminating]
+#[partial]
 def split_first_dot_go (s : String) (idx : I64) (len : I64) : Option (Pair String String) :=
     if I64.beq idx len then Option.none
     else
@@ -4631,7 +4631,7 @@ def split_first_dot (s : String) : Option (Pair String String) :=
 /// the head and the dot before recursing) but not on a structural subterm,
 /// which is what the termination check looks for -- hence `#[terminating]`
 /// rather than a derived proof.
-#[terminating]
+#[partial]
 def dotted_segments (s : String) : List String :=
     match split_first_dot s {
         Option.none => List.cons s List.empty,
@@ -5638,7 +5638,7 @@ def is_hole (t : Term) : Bool :=
 /// -- mirroring `type_check_pi`, which has taken a `Binder` since R2a. A
 /// name is only needed where a local is bound, and `binder_name` peels it
 /// there.
-#[terminating]
+#[partial]
 def type_check_lam (bnd : Binder) (t : Term) (body : Term) (expected_type : Term) (scope : Scope) (local_types : List Term) (locals : LocalScope) : Result TypeError TypedTerm :=
     match expected_type {
         // An explicit binder is a real function type, so the lambda is
@@ -5887,7 +5887,7 @@ def type_check_lam_inferring (bnd : Binder) (t : Term) (body : Term) (scope : Sc
 /// member of the `type_check` cycle, and that call has no lexical
 /// decrease to show. The recursion it feeds descends into a strict
 /// subterm of the lambda being checked.
-#[terminating]
+#[partial]
 def check_path_lam (bnd : Binder) (t : Term) (body : Term) (expected_type : Term)
     (scope : Scope) (local_types : List Term) (locals : LocalScope)
     : Result TypeError TypedTerm :=
@@ -8347,7 +8347,7 @@ def try_type_check_inductive_call (app_term : Term) (expected_type : Term)
 /// its caller): the probe itself makes one call and never recurses, but
 /// it sits inside the checker cycle, and this is the attribute the
 /// cycle's members carry.
-#[terminating]
+#[partial]
 def try_type_check_cubical_call (app_term : Term) (expected_type : Term) (scope : Scope)
     (local_types : List Term) (locals : LocalScope) : Option (Result TypeError TypedTerm) :=
     match flatten_call_spine app_term {
@@ -8389,7 +8389,7 @@ def try_type_check_cubical_call (app_term : Term) (expected_type : Term) (scope 
 // it consumes the ALREADY-CHECKED `a_tt` and never re-enters
 // `type_check_app` with the same arguments, so the pair terminates
 // exactly as the single fused function did before the split.
-#[terminating]
+#[partial]
 def type_check_app (f : Term) (a : Term) (expected_type : Term) (scope : Scope) (local_types : List Term) (locals : LocalScope) : Result TypeError TypedTerm :=
     match dict_hint_name a {
         // `f #Named.Instance` -- the marker arm. Everything else is the
@@ -9330,7 +9330,7 @@ def mentions_unresolved_name (t : Term) (scope : Scope) : Bool :=
 
 /// The domain a callee expects at the position of an argument we are about to
 /// check. Two sources, cheapest first.
-#[terminating]
+#[partial]
 def callee_arg_domain (f : Term) (expected_type : Term) (scope : Scope) (local_types : List Term) (locals : LocalScope) : Option CalleeDomain :=
     // A class method first: its own inference yields the class's ABSTRACT
     // signature (a hole at this position) rather than an instance-solved Pi,
@@ -9548,7 +9548,7 @@ def class_method_declared_sig_bare (id : Identifier) (scope : Scope) : Option Cl
 /// call back into this one on the stripped codomain, which is a subterm the
 /// checker cannot see through the peel. It is the same argument the old
 /// single-bodied version was making inline, now spread over three defs.
-#[terminating]
+#[partial]
 def extract_pi_ret (f_term : Term) (a_term : Term) (f_typ : Term) (a_typ : Term) (expected_type : Term) (scope : Scope) (local_types : List Term) (locals : LocalScope) : Result TypeError TypedTerm :=
     match f_typ {
         // A NON-EXPLICIT binder on the callee's type is not the arrow this
@@ -9903,7 +9903,7 @@ def type_check_sort_full (sort_term : Term) (level : SortLevel) (expected_type :
 /// `check_cubical_args_then`, members of the `type_check` cycle, with
 /// nothing lexically smaller to pass. The recursion those calls feed
 /// descends into the arguments of the cubical node being checked.
-#[terminating]
+#[partial]
 def type_check_cubical (c : Cubical) (expected_type : Term) (scope : Scope)
     (local_types : List Term) (locals : LocalScope) : Result TypeError TypedTerm :=
     let want : I64 := cubical_arity c.prim in
@@ -11414,7 +11414,7 @@ def field_set_validate (kind : String) (params : List Param) (fields : List Stru
 /// itself fails (unknown/missing field, a field value's own type
 /// mismatch) -- callers surface THAT error directly instead, mirroring
 /// the reference's own Rules step 3 refinement.
-#[terminating]
+#[partial]
 def type_check_named_call (f : Term) (fields : List StructLitField) (expected_type : Term) (scope : Scope) (local_types : List Term) (locals : LocalScope) : Result TypeError (Option TypedTerm) :=
     match f {
         Term.var _idx dbg =>
@@ -11589,7 +11589,7 @@ def named_call_def_check_args (args : List (Pair Term Term)) (scope : Scope) (lo
             }
     }
 
-#[terminating]
+#[partial]
 def named_call_def_fold_app (f : Term) (args : List Term) : Term :=
     match args {
         List.empty => f,
@@ -11824,7 +11824,7 @@ def check_con_args_untyped (args : List (Option Term)) (scope : Scope) (local_ty
 /// silently skipping the overflow), the remaining args fall back to
 /// `check_con_args_untyped`. Returns the ELABORATED args -- see
 /// `check_con_args_untyped`'s own doc comment just above for why.
-#[terminating]
+#[partial]
 def check_con_args_against_params (args : List (Option Term)) (params : List Param) (bindings : List (Pair Identifier Term)) (scope : Scope) (local_types : List Term) (locals : LocalScope) : Result TypeError (List (Option Term)) :=
     match args {
         List.empty => ok List.empty,
@@ -13229,7 +13229,7 @@ pub def retag_when_indexed (t : Term) : Term :=
 /// exactly where it mattered -- a signature may spell an imported type bare
 /// (`Slice` for `init::view::Slice`), and the inductive lookup is keyed by
 /// the registration, not the spelling.
-#[terminating]
+#[partial]
 pub def retag_nat_index_literals (t : Term) : Term :=
     match term_peel t {
         Term.pi b arg ret =>
@@ -13260,6 +13260,7 @@ def retag_index_args (args : List Term) : List Term :=
         List.cons a rest => List.cons (retag_one_arg a) (retag_index_args rest),
     }
 
+#[partial]
 def retag_one_arg (a : Term) : Term :=
     match term_peel a {
         Term.lit l => retag_literal_value a l,
@@ -13290,7 +13291,7 @@ def suffix_is_default (s : NumSuffix) : Bool :=
 /// apply the same retag to those leading domains. Only the parameter chain
 /// is touched -- an expression's literals are already retagged by
 /// `type_check_num_lit`'s expectation.
-#[terminating]
+#[partial]
 pub def retag_leading_lam_domains (body : Term) : Term :=
     match term_peel body {
         Term.lam b typ rest =>

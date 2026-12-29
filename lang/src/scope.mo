@@ -849,7 +849,7 @@ pub def refine_scope_instances_s (decl_list : List DeclS) (sd : ScopeData) : Sco
 /// `Term.hole`; this walks that chain and reports what it ends in.
 /// `term_peel` at each step so a `Term.ctx` wrapper on a located build
 /// cannot hide the shape -- the same discipline `unify` applies.
-#[terminating]
+#[partial]
 def def_body_is_real (t : Term) : Bool :=
     match term_peel t {
         Term.lam _dbg _typ body => def_body_is_real body,

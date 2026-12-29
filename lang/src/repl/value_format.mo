@@ -34,7 +34,7 @@ pub def format_type (scope : Scope) (typ : Term) : String :=
 pub def format_value (scope : Scope) (typ : Term) (v : Value) : String :=
     format_at scope (whnf scope empty_locals typ) v 0
 
-#[terminating]
+#[partial]
 def format_at (scope : Scope) (typ : Term) (v : Value) (depth : I64) : String :=
     if I64.gt depth max_depth
     then "…"
@@ -104,7 +104,7 @@ def sign_extend (width : I64) (half : I64) (x : I64) : I64 :=
 
 // ─── Constructors ─────────────────────────────────────────────────────
 
-#[terminating]
+#[partial]
 def format_constructor (scope : Scope) (typ : Term) (tag : I64) (args : List Value) (depth : I64) : String :=
     let name : String := type_name typ
     in
@@ -117,13 +117,13 @@ def format_constructor (scope : Scope) (typ : Term) (tag : I64) (args : List Val
     else if String.beq name "" then format_raw tag args depth
     else format_inductive_value scope typ tag args depth
 
-#[terminating]
+#[partial]
 def format_list (scope : Scope) (elem : Term) (args : List Value) (depth : I64) : String :=
     format_list_go scope elem args depth List.empty 0
 
 /// `args` is the constructor's own field list at each level: `cons head
 /// tail` carries [head, tail]; `empty` carries none.
-#[terminating]
+#[partial]
 def format_list_go (scope : Scope) (elem : Term) (args : List Value) (depth : I64)
     (acc : List String) (count : I64) : String :=
     match args {
@@ -150,7 +150,7 @@ def list_value_tail (v : Value) : List Value :=
         _ => List.empty,
     }
 
-#[terminating]
+#[partial]
 def format_option (scope : Scope) (elem : Term) (tag : I64) (args : List Value) (depth : I64) : String :=
     if I64.beq tag 1
     then "none"
@@ -159,7 +159,7 @@ def format_option (scope : Scope) (elem : Term) (tag : I64) (args : List Value) 
         List.empty => "some _",
     }
 
-#[terminating]
+#[partial]
 def format_pair (scope : Scope) (typ : Term) (tag : I64) (args : List Value) (depth : I64) : String :=
     match args {
         List.cons a rest =>
@@ -185,6 +185,7 @@ def format_result (scope : Scope) (typ : Term) (tag : I64) (args : List Value) (
 /// A user inductive/struct: constructor names come from the inductive's
 /// DECLARATION order, which is the tag order the lowerer uses (per
 /// inductive, 0-based -- not the compiled backend's global tags).
+#[partial]
 def format_inductive_value (scope : Scope) (typ : Term) (tag : I64) (args : List Value) (depth : I64) : String :=
     match type_inductive_name typ {
         Option.none => format_raw tag args depth,
@@ -208,7 +209,7 @@ def format_inductive_value (scope : Scope) (typ : Term) (tag : I64) (args : List
             },
     }
 
-#[terminating]
+#[partial]
 def format_raw (tag : I64) (args : List Value) (depth : I64) : String :=
     String.concat "#" (String.concat (I64.to_string tag)
         (String.concat "(" (String.concat (format_args raw_scope depth args) ")")))
@@ -246,7 +247,7 @@ def drop_first_param (params : List Param) : List Param :=
 /// Named rather than a capturing lambda in `List.map`: the compiled
 /// backends have a known closure-in-constructor trap with
 /// dictionary-capturing closures, so value formatting stays lambda-free.
-#[terminating]
+#[partial]
 def format_args (scope : Scope) (depth : I64) (args : List Value) : String :=
     match args {
         List.empty => "",

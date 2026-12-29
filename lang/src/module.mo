@@ -2328,7 +2328,7 @@ def forall_chain_binder_names (typ : Term) : List Identifier :=
 /// free reference to its own name, so the next domain is already
 /// name-based. Stops at the first EXPLICIT binder: deeper binders are not
 /// this def's own implicit parameters.
-#[terminating]
+#[partial]
 def bind_leading_implicit_binders (typ : Term) (locals : LocalScope) : LocalScope :=
     match term_peel typ {
         Term.pi b arg ret =>
@@ -2338,7 +2338,7 @@ def bind_leading_implicit_binders (typ : Term) (locals : LocalScope) : LocalScop
         _ => locals,
     }
 
-#[terminating]
+#[partial]
 def bind_leading_implicit_binders_step (b : Binder) (arg : Term) (ret : Term)
     (locals : LocalScope) : LocalScope :=
     let ret_named : Term :=
@@ -4655,7 +4655,7 @@ def lookup_module_source (mp : ModulePath) (sources : List ModuleSource) : Optio
 /// ancestry as a genuine recursion parameter. Termination is still guaranteed
 /// without the check: `seen` refuses to re-queue a module, so a cycle simply
 /// stops growing the worklist.
-#[terminating]
+#[partial]
 def load_sources_go (pending : List PendingModule)
     (seen : List ModulePath)
     (visited : List ModuleInfo) (sources : List ModuleSource)

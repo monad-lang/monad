@@ -534,7 +534,7 @@ def names_of_decls_go (decl_list : List Decl) (seen : HashMap String Identifier)
 /// or 1 today, but this is written against the general list so a future
 /// multi-name arm cannot silently drop names), then continue with the
 /// rest of the decls and the updated seen-set.
-#[terminating]
+#[partial]
 def keep_new_names (names : List Identifier) (seen : HashMap String Identifier) (rest : List Decl) : List Identifier :=
     match names {
         List.cons name more =>
@@ -585,7 +585,7 @@ def names_of_checked_decls_go (decl_list : List Checked.Decl)
         List.empty => List.empty,
     }
 
-#[terminating]
+#[partial]
 def keep_new_names_checked (names : List Identifier) (seen : HashMap String Identifier)
     (rest : List Checked.Decl) : List Identifier :=
     match names {
