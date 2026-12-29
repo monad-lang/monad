@@ -10556,6 +10556,27 @@ def test_class_default_uses_superclass_method : IO Bool := do {
     return (match diags { List.empty => true, List.cons _ _ => false })
 }
 
+/// A def constrained only by a SUBCLASS entails its superclass: a
+/// `[Mono A]` body may call a `[Semi A]`-constrained def.
+///
+/// The CHECKER half of this is what
+/// `plans/implementations/superclass-constrained-defs-lose-the-superclass-dict.md`
+/// records as misleading: the entailment resolves here, and then lowering and
+/// codegen fail because nothing carries the superclass DICTIONARY. Pinned so a
+/// future fix must keep this accepted -- rejecting it would break the
+/// hierarchy the prelude already declares (`init/src/foldable.mo` and
+/// `std/src/base.mo` both write `class [Semigroup A] Monoid A`).
+#[test]
+def test_subclass_constraint_entails_superclass : IO Bool := do {
+    let src : String :=
+        "class Semi A { def op (a : A) (b : A) : A }\n" ++
+        "class [Semi A] Mono A { def e : A }\n" ++
+        "def lift [Semi A] (x : A) (y : A) : A := op x y\n" ++
+        "def via_mono [Mono A] (x : A) (y : A) : A := lift x y";
+    let diags <- check_synthetic_source src;
+    return (match diags { List.empty => true, List.cons _ _ => false })
+}
+
 /// A class default body is type-checked: an unbound name inside it is an
 /// error (it used to be discarded unchecked).
 #[test]

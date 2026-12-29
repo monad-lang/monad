@@ -12,12 +12,22 @@
 # What it is NOT, each for a measured reason (see plans/library-ideas/
 # momath-review.md):
 #
-#   * No type-class algebraic hierarchy. A class METHOD may not return a
-#     `Prop`-valued record (`def laws : GroupLaw A op e inv` is rejected with
-#     `expected (A -> A -> A), found Prop`), and a method whose type nests two
-#     function-typed class parameters (`Path A (op (inv a) a) e`) is rejected
-#     with `expected A, found Prop`. So laws are plain `Prop`-valued defs over
-#     EXPLICIT operations, and theorems take the law record as a hypothesis.
+#   * No type-class algebraic hierarchy -- for a NARROWER reason than this
+#     file used to give. The old claim was that the class-level SHAPE was
+#     impossible (a method returning a `Prop`-valued record, or one nesting two
+#     function-typed class parameters). That is no longer true: both shapes
+#     check clean today, with the real `Path` from `init::equiv`, and the
+#     prelude itself declares `class [Semigroup A] Monoid A`
+#     (`init/src/foldable.mo`, `std/src/base.mo`).
+#     The blocker is using the hierarchy: a top-level def constrained only by
+#     the SUBCLASS cannot call a superclass method. `monad check` accepts it,
+#     then lowering reports `unresolved name op` and the back end
+#     `call to undefined symbol(s): op`, because nothing carries the
+#     superclass dictionary (the dict constructor has no superclass field, and
+#     the dict environment is seeded only from the def's own declared
+#     constraints). So laws are plain `Prop`-valued defs over EXPLICIT
+#     operations, and theorems take the law record as a hypothesis.
+#     See plans/implementations/superclass-constrained-defs-lose-the-superclass-dict.md.
 #
 #   * No tactics yet. `omega`/`simp`/`ring` need to CONSTRUCT proof terms; over
 #     `Nat` that is feasible through `proofs/src/nat.mo`'s `nat_elim`, over an
