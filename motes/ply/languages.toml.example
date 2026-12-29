@@ -6,19 +6,32 @@
 # WINS for a language it names, and both files are merged, so a project row only has to
 # repeat the fields it changes.
 #
-# ply works with no `languages.toml` at all: its built-in `monad` and `text` tables are
-# the fallback, and an unknown language paints plain. This file is additive.
+# ply works with no `languages.toml` at all: a built-in `monad` row points at
+# `monad lsp`, and any language this file does not claim falls back to plain text. This
+# file is additive.
 #
-# ── The shape, and why it is not Helix's ───────────────────────────────────
+# ── The shape is HELIX'S ───────────────────────────────────────────────────
 #
-# One `[[language]]` table per language. A language server's settings are spelled as
-# `server_command` / `server_args` / `server_language_id` / `root_markers` BESIDE the
-# other fields rather than as a nested `[language-server.X]` table, because ply's TOML
-# reader handles sub-tables and arrays-of-tables but ply does not (yet) read a
-# table-of-tables keyed by an arbitrary name. A `languages.toml` written for Helix will
-# not load here; this is the honest statement of that, not an oversight.
+# Servers are declared once, in `[language-server.<name>]`, and a language names one
+# with `server = "<name>"`. Several languages naming the same server get ONE server
+# process, which is why the server is a separate table and not four inline fields.
 #
-# Every field except `name` is optional. Defaults, in the order they matter:
+#     [language-server.rust-analyzer]
+#     command = "rust-analyzer"
+#     args = ["--stdio"]
+#     root_markers = ["Cargo.toml"]
+#
+#     [[language]]
+#     name = "rust"
+#     extensions = ["rs"]
+#     server = "rust-analyzer"
+#
+# A file written for Helix loads here. Earlier versions of ply documented the
+# opposite -- that `[language-server.X]` did not load and that a Helix file would be
+# refused -- which was wrong: `motes/toml` builds a table of tables from a dotted
+# header and always did.
+#
+# ── Every language field, and its default ──────────────────────────────────
 #
 #   extensions       []        matched against the file's extension, no dot, case-insensitive
 #   filenames        []        whole names (`Makefile`) -- the only way to claim a file with no extension
@@ -29,10 +42,14 @@
 #   numbers          true      whether a digit starts a number token
 #   grammar          ""        the tree-sitter grammar `.so`; "" means "use the lexical table"
 #   grammar_symbol   tree_sitter_<name>   the grammar's exported language function
-#   server_command   ""        "" means "no language server for this language"
-#   server_args      []
-#   server_language_id   <name>   the `languageId` sent in initialize/didOpen
-#   root_markers     []        files whose presence marks a workspace root; [] means cwd
+#   server           ""        the NAME of a `[language-server.<name>]` row; "" means "no server"
+#
+# ── Every server field, and its default ────────────────────────────────────
+#
+#   command          (required)  the program to spawn; a row without one is ignored
+#   args             []          arguments after the command
+#   language_id      <server name>   the `languageId` sent in initialize/didOpen
+#   root_markers     []          files whose presence marks a workspace root; [] means cwd
 #
 # ── `[options]` in config.toml, for reference ──────────────────────────────
 #
@@ -44,7 +61,47 @@
 #   scroll_lines = 3
 #   max_revisions = 1000   # undo depth; 0 keeps everything (unbounded memory)
 
-# ── Monad, spelled out (this is what the built-in table already does) ──────
+# ── Rust: rust-analyzer + the tree-sitter grammar ──────────────────────────
+#
+# THE FULL RUST SETUP, which is the one most people want. All three parts are
+# independent -- any subset works, and each missing piece falls back rather than
+# failing:
+#
+#   * `rust-analyzer` must be on PATH for the server half;
+#   * the grammar needs `scripts/build-ply-ts-shim.sh` to have been run (the shim is
+#     what `dlopen`s grammars), and a `rust.so` built from the tree-sitter grammar;
+#   * without either, the row still colors comments and keywords lexically.
+
+[language-server.rust-analyzer]
+command = "rust-analyzer"
+# `--stdio` is rust-analyzer's default transport, and passing it explicitly is what
+# makes an unexpected protocol message on stdout a parse error rather than a guess.
+args = ["--stdio"]
+language_id = "rust"
+# The file whose presence makes this directory the project root. Without it
+# rust-analyzer treats the editor's working directory as the workspace, which for a
+# monorepo means it indexes the wrong crate.
+root_markers = ["Cargo.toml", "rust-project.json"]
+
+[[language]]
+name = "rust"
+extensions = ["rs"]
+line_comment = "//"
+keywords = [
+    "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else",
+    "enum", "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop",
+    "match", "mod", "move", "mut", "pub", "ref", "return", "self", "Self", "static",
+    "struct", "super", "trait", "true", "type", "unsafe", "use", "where", "while",
+]
+quotes = ["\""]
+numbers = true
+# THE GRAMMAR IS OPTIONAL AND THE PATH IS YOURS. Nothing in this repo builds it; see
+# the tree-sitter section below for how. Delete this line to use the lexical table.
+grammar = "~/.local/share/tree-sitter/librust.so"
+grammar_symbol = "tree_sitter_rust"
+server = "rust-analyzer"
+
+# ── Monad, spelled out (the built-in row already points at `monad lsp`) ────
 
 [[language]]
 name = "monad"
@@ -58,11 +115,13 @@ keywords = [
 ]
 quotes = ["\""]
 numbers = true
-# A language server, if you have one on PATH:
-#   server_command = "monad-lsp"
-#   server_args = ["--stdio"]
-#   server_language_id = "monad"
-#   root_markers = ["mote.toml"]
+server = "monad"
+
+[language-server.monad]
+command = "monad"
+args = ["lsp"]
+language_id = "monad"
+root_markers = ["mote.toml"]
 
 # ── A tree-sitter language ─────────────────────────────────────────────────
 #
@@ -82,19 +141,6 @@ numbers = true
 # Grammar `.so` naming varies by distribution: some ship `grammars/rust.so`, some
 # `librust.so`, some only a Rust crate you must build yourself with `tree-sitter build`.
 # Whatever your system has, this is the path to it.
-#
-# [[language]]
-# name = "rust"
-# extensions = ["rs"]
-# line_comment = "//"
-# keywords = ["fn", "let", "mut", "impl", "struct", "enum", "trait", "match", "pub", "use", "mod"]
-# quotes = ["\""]
-# grammar = "/usr/lib/tree-sitter/rust.so"
-# # grammar_symbol defaults to "tree_sitter_rust", which is what every published
-# # grammar exports; spell it out only when a grammar disagrees with its file name.
-# server_command = "rust-analyzer"
-# server_language_id = "rust"
-# root_markers = ["Cargo.toml"]
 
 # ── A language with no server, no grammar, just a comment token ────────────
 #
@@ -108,8 +154,11 @@ numbers = true
 # keywords = ["def", "class", "import", "from", "return", "if", "elif", "else", "for", "while", "with", "as", "try", "except", "raise", "yield", "lambda", "and", "or", "not", "in", "is", "None", "True", "False"]
 # quotes = ["\"", "'"]
 # numbers = true
-# server_command = "pylsp"
-# server_language_id = "python"
+# server = "pylsp"
+
+# [language-server.pylsp]
+# command = "pylsp"
+# language_id = "python"
 # root_markers = ["pyproject.toml", "setup.py"]
 
 # ── A language with no comments at all ─────────────────────────────────────
@@ -123,9 +172,12 @@ numbers = true
 # line_comment = ""
 # quotes = ["\""]
 # numbers = true
-# server_command = "vscode-json-language-server"
-# server_args = ["--stdio"]
-# server_language_id = "json"
+# server = "json-ls"
+
+# [language-server.json-ls]
+# command = "vscode-json-language-server"
+# args = ["--stdio"]
+# language_id = "json"
 
 # ── A case-insensitive language ────────────────────────────────────────────
 #
@@ -150,3 +202,28 @@ numbers = true
 # filenames = ["Makefile", "GNUmakefile", "makefile"]
 # extensions = ["mk"]
 # line_comment = "#"
+
+# ── Two languages sharing one server ───────────────────────────────────────
+#
+# The reason the server is a separate table: naming one server from two languages gets
+# ONE process, not two. `typescript` and `tsx` are the case in point -- the server is
+# the same program, but `tsx` files want a different `languageId`, so the second row
+# needs its own `[language-server.tsx]` ONLY if the wire id differs. Here it does not.
+
+# [language-server.typescript]
+# command = "typescript-language-server"
+# args = ["--stdio"]
+# language_id = "typescript"
+# root_markers = ["tsconfig.json", "package.json"]
+
+# [[language]]
+# name = "typescript"
+# extensions = ["ts", "mts", "cts"]
+# line_comment = "//"
+# server = "typescript"
+
+# [[language]]
+# name = "tsx"
+# extensions = ["tsx"]
+# line_comment = "//"
+# server = "typescript"

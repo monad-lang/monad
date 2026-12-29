@@ -8,13 +8,16 @@
 // the recorded `#[test]` + struct-field codegen hazard.
 
 use lib::languages {
-    Languages, LanguageSpec, LoadedLanguages, Languages.empty, Languages.mk,
+    Languages, LanguageSpec, LanguageServer, LoadedLanguages, Languages.empty, Languages.mk,
     Languages.merge, Languages.parse, Languages.spec_for, Languages.spec_for_go,
-    Languages.language_for_path, LanguageSpec.name_of, LanguageSpec.extensions_of,
-    LanguageSpec.line_comment_of, LanguageSpec.keywords_of, LanguageSpec.server_command_of,
-    LanguageSpec.server_args_of, LanguageSpec.server_language_id_of, LanguageSpec.case_sensitive_of,
+    Languages.language_for_path, Languages.server_for, Languages.server_for_spec,
+    Languages.languages_for_server, Languages.specs_of, Languages.servers_of,
+    Languages.builtin, LanguageSpec.name_of, LanguageSpec.extensions_of,
+    LanguageSpec.line_comment_of, LanguageSpec.keywords_of, LanguageSpec.server_of,
+    LanguageSpec.case_sensitive_of,
     LanguageSpec.grammar_path_of, LanguageSpec.grammar_symbol_of, LanguageSpec.numbers_of,
-    LanguageSpec.quotes_of, LanguageSpec.server_root_markers_of,
+    LanguageSpec.quotes_of, LanguageServer.name_of, LanguageServer.command_of,
+    LanguageServer.args_of, LanguageServer.language_id_of, LanguageServer.root_markers_of,
     ParseProblems, ParseProblems.show, ply_basename, ply_extension, LoadedLanguages.registry_of,
     LoadedLanguages.problems_of,
 }
@@ -24,23 +27,27 @@ use lib::instances {}
 
 // ── Fixtures ──────────────────────────────────────────────────────────────
 
-/// A two-language file in the documented shape.
+/// A two-language file in the HELIX shape: the server defined once under
+/// `[language-server.<name>]` and named from the language row.
 def lg_fixture : String :=
-    String.concat "[[language]]\n"
-        (String.concat "name = \"monad\"\n"
-            (String.concat "extensions = [\"mo\"]\n"
-                (String.concat "line_comment = \"//\"\n"
-                    (String.concat "keywords = [\"def\", \"let\"]\n"
-                        (String.concat "quotes = [\"\\\"\"]\n"
-                            (String.concat "numbers = true\n"
-                                (String.concat "\n[[language]]\n"
-                                    (String.concat "name = \"rust\"\n"
-                                        (String.concat "extensions = [\"rs\"]\n"
-                                            (String.concat "line_comment = \"//\"\n"
-                                                (String.concat "server_command = \"rust-analyzer\"\n"
-                                                    (String.concat "server_args = [\"--no-log\"]\n"
-                                                        (String.concat "root_markers = [\"Cargo.toml\"]\n"
-                                                            "")))))))))))))
+    String.concat_all [
+        "[language-server.rust-analyzer]\n",
+        "command = \"rust-analyzer\"\n",
+        "args = [\"--no-log\"]\n",
+        "root_markers = [\"Cargo.toml\"]\n",
+        "\n[[language]]\n",
+        "name = \"monad\"\n",
+        "extensions = [\"mo\"]\n",
+        "line_comment = \"//\"\n",
+        "keywords = [\"def\", \"let\"]\n",
+        "quotes = [\"\\\"\"]\n",
+        "numbers = true\n",
+        "\n[[language]]\n",
+        "name = \"rust\"\n",
+        "extensions = [\"rs\"]\n",
+        "line_comment = \"//\"\n",
+        "server = \"rust-analyzer\"\n",
+    ]
 
 /// The registry the fixture produces, or the empty one when it did not parse.
 def lg_registry (text : String) : Languages :=
@@ -68,13 +75,25 @@ def lg_field_of (s : LanguageSpec) (which : String) : String :=
     if String.beq which "comment"
     then LanguageSpec.line_comment_of s
     else if String.beq which "server"
-    then LanguageSpec.server_command_of s
-    else if String.beq which "language_id"
-    then LanguageSpec.server_language_id_of s
+    then LanguageSpec.server_of s
     else if String.beq which "grammar"
     then LanguageSpec.grammar_path_of s
     else if String.beq which "symbol"
     then LanguageSpec.grammar_symbol_of s
+    else "?"
+
+/// One field of a named SERVER, or `"<none>"`.
+def lg_server_field (l : Languages) (name : String) (which : String) : String :=
+    match Languages.server_for l name {
+        Option.none => "<none>",
+        Option.some s => lg_server_field_of s which
+    }
+
+def lg_server_field_of (s : LanguageServer) (which : String) : String :=
+    if String.beq which "command"
+    then LanguageServer.command_of s
+    else if String.beq which "language_id"
+    then LanguageServer.language_id_of s
     else "?"
 
 /// Is `want` in `xs` (a plain membership test, since `List` has no `beq` for `String`)?
@@ -115,27 +134,115 @@ def test_keywords_are_parsed : Bool :=
                 (lg_list_has (LanguageSpec.keywords_of one) "let")
     }
 
-/// A row with no `server_command` answers `""` -- "no server", not an error.
+/// A row with no `server` answers `""` -- "no server", not an error.
 #[test]
 def test_a_row_without_a_server_is_fine : Bool :=
     String.beq (lg_field (lg_registry lg_fixture) "monad" "server") ""
 
-/// The server's four fields come through.
+/// THE SERVER IS DEFINED ONCE, UNDER `[language-server.<name>]`, and the language
+/// row only NAMES it. That is the shape this module used to refuse; the fields come
+/// through the separate table now.
 #[test]
-def test_server_fields_are_parsed : Bool :=
+def test_a_server_is_read_from_its_own_table : Bool :=
     let l : Languages := lg_registry lg_fixture in
     Bool.and
+        (String.beq (lg_server_field l "rust-analyzer" "command") "rust-analyzer")
         (String.beq (lg_field l "rust" "server") "rust-analyzer")
-        (Bool.and
-            (String.beq (lg_field l "rust" "language_id") "rust")
-            (match Languages.spec_for l "rust" {
+
+/// The server's `args` and `root_markers` come through the same table.
+#[test]
+def test_server_arguments_and_root_markers_are_parsed : Bool :=
+    let l : Languages := lg_registry lg_fixture in
+    match Languages.server_for l "rust-analyzer" {
+        Option.none => false,
+        Option.some s =>
+            let one := s in
+            Bool.and
+                (lg_list_has (LanguageServer.args_of one) "--no-log")
+                (lg_list_has (LanguageServer.root_markers_of one) "Cargo.toml")
+    }
+
+/// THE NAMED SERVER RESOLVES FROM THE LANGUAGE, which is the lookup the attach pass
+/// needs: a language row says `server = "x"`, and `Languages.server_for_spec` answers
+/// the command to spawn.
+#[test]
+def test_a_language_resolves_to_its_server : Bool :=
+    let l : Languages := lg_registry lg_fixture in
+    match Languages.spec_for l "rust" {
+        Option.none => false,
+        Option.some s =>
+            let one := s in
+            match Languages.server_for_spec l one {
                 Option.none => false,
-                Option.some s =>
-                    let one := s in
-                    Bool.and
-                        (lg_list_has (LanguageSpec.server_args_of one) "--no-log")
-                        (lg_list_has (LanguageSpec.server_root_markers_of one) "Cargo.toml")
-            }))
+                Option.some srv => String.beq (LanguageServer.command_of srv) "rust-analyzer"
+            }
+    }
+
+/// A language naming a server no row defines ANSWERS `none` rather than failing: a
+/// hand-edited file with one stale name must not stop the editor opening a file.
+#[test]
+def test_a_dangling_server_name_is_no_server : Bool :=
+    let text : String :=
+        String.concat "[[language]]\n"
+            (String.concat "name = \"orphan\"\n"
+                (String.concat "extensions = [\"o\"]\n" "server = \"nowhere\"\n")) in
+    let l : Languages := lg_registry text in
+    match Languages.spec_for l "orphan" {
+        Option.none => false,
+        Option.some s =>
+            let one := s in
+            match Languages.server_for_spec l one {
+                Option.none => true,
+                Option.some _ => false
+            }
+    }
+
+/// TWO LANGUAGES SHARING ONE SERVER is what the shared-table shape makes visible:
+/// `Languages.languages_for_server` answers both names, so the attach pass can spawn
+/// one process for the pair.
+#[test]
+def test_two_languages_can_name_one_server : Bool :=
+    let text : String :=
+        String.concat_all [
+            "[language-server.shared]\ncommand = \"shared-ls\"\n\n",
+            "[[language]]\nname = \"alpha\"\nextensions = [\"a\"]\nserver = \"shared\"\n\n",
+            "[[language]]\nname = \"beta\"\nextensions = [\"b\"]\nserver = \"shared\"\n",
+        ] in
+    let l : Languages := lg_registry text in
+    let names : List String := Languages.languages_for_server l "shared" in
+    lg_both names "alpha" "beta"
+
+/// Both names present, consuming the list once for `a` and passing the rest on.
+#[terminating]
+def lg_both (names : List String) (a : String) (b : String) : Bool :=
+    match names {
+        List.empty => false,
+        List.cons one rest =>
+            if String.beq one a then lg_list_has rest b else lg_both rest a b
+    }
+
+/// A `[language-server.x]` row with NO `command` is dropped: a server that cannot be
+/// spawned is not a server, and keeping it would make `server_for` answer a row whose
+/// command is `""`.
+#[test]
+def test_a_server_without_a_command_is_dropped : Bool :=
+    let text : String := String.concat "[language-server.empty]\nargs = [\"--x\"]\n" in
+    let l : Languages := lg_registry text in
+    match Languages.server_for l "empty" {
+        Option.none => true,
+        Option.some _ => false
+    }
+
+/// THE BUILT-IN REGISTRY serves `monad` with `monad lsp`, so a `.mo` file has a
+/// language server with no config file at all -- and it has exactly ONE language, so
+/// installing ply never claims a language the user did not ask for.
+#[test]
+def test_the_builtin_registry_serves_monad : Bool :=
+    Bool.and
+        (String.beq (lg_server_field Languages.builtin "monad" "command") "monad")
+        (Bool.and
+            (String.beq (lg_server_field Languages.builtin "monad" "language_id") "monad")
+            (I64.beq (List.length (Languages.specs_of Languages.builtin)) 1))
 
 /// An EMPTY file is a valid, empty registry: a user who creates `languages.toml`
 /// and has not filled it in has not made an error.

@@ -9,15 +9,30 @@
 // grammar and its language server, and both the highlighter and the LSP client read
 // the answer from here.
 //
-// SHAPE, AND WHY IT IS NOT HELIX'S. A Helix `languages.toml` is a TOML array of
-// tables with a `[[language]]` header per language and nested sub-tables for
-// `language-server` and `grammar`. `ply`'s TOML reader handles scalar values,
-// sub-tables and arrays of tables (`motes/toml`), but the `[language-server.X]`
-// table-of-tables form is a deeper nesting than any existing ply config uses, so
-// this file takes the SIMPLER shape and documents it: one `[[language]]` header per
-// language, with the server's four fields spelled `server_command`,
-// `server_args`, `server_language_id` and `server_root_markers` beside them. A file
-// written for Helix does not load here, and that is stated rather than half-honored.
+// SHAPE: HELIX'S, because a file written for Helix should load here. A TOML array of
+// tables carries one `[[language]]` header per language, and the servers live in a
+// separate table of tables, `[language-server.<name>]`, which each language names
+// with `server = "<name>"`:
+//
+//     [language-server.rust-analyzer]
+//     command = "rust-analyzer"
+//     args = ["--stdio"]
+//     root_markers = ["Cargo.toml"]
+//
+//     [[language]]
+//     name = "rust"
+//     extensions = ["rs"]
+//     server = "rust-analyzer"
+//
+// THIS FILE USED TO DOCUMENT THE OPPOSITE -- that `[language-server.X]` "is a deeper
+// nesting than any existing ply config uses, so this file takes the SIMPLER shape",
+// with four inline `server_*` fields per language, and that "a file written for
+// Helix does not load here". The reader was never the obstacle: `motes/toml` builds a
+// table of tables from a dotted header, which its own tests pin
+// (`test_a_header_builds_a_table_of_tables`). Writing the same server out once per
+// language also made "these two languages share one server" a fact no code could
+// see, which is what `Languages.languages_for_server` needs to spawn one process
+// instead of one per language.
 //
 // NO IO HERE. Reading the files is `main.mo`'s job; this module is pure, so a test
 // drives the whole parse, the layer merge and the lookups with string fixtures --
@@ -37,13 +52,41 @@ use toml::toml {
 
 // ── The shape ─────────────────────────────────────────────────────────────
 
+/// A LANGUAGE SERVER, as data: the program, its arguments, the wire `languageId`
+/// and the files that mark a workspace root.
+///
+/// A SEPARATE RECORD FROM `LanguageSpec`, AND THE POINT OF THIS MODULE'S RESHAPE.
+/// Helix spells a server once, in `[language-server.<name>]`, and names it from each
+/// language with `server = "<name>"`, so five languages sharing `rust-analyzer` are
+/// five names and one definition. Spelled inline (the old `server_command`/
+/// `server_args`/... fields) the same server had to be written out per language, and
+/// "the same server" was a fact no code could see.
+pub struct LanguageServer {
+    /// The key under `[language-server.<name>]` and the value of a language's
+    /// `server`. Folded to lower case by the reader, like a language name.
+    name : String,
+    /// The program to spawn. Empty means the row names nothing runnable, which is
+    /// skipped at the call site rather than spawned as `""`.
+    command : String,
+    /// The arguments, after `command`.
+    args : List String,
+    /// The `languageId` the server is told in `initialize`/`didOpen`. Some servers
+    /// want `typescriptreact` where the file says `tsx`, so this is explicit rather
+    /// than derived from `name`.
+    language_id : String,
+    /// Files whose presence marks a workspace root for this server, searched upward
+    /// from the buffer. Empty means "use the working directory", the single-root
+    /// behaviour the editor had before.
+    root_markers : List String
+}
+
 /// One language, as the editor needs it.
 ///
 /// EVERY FIELD IS A VALUE THE TWO CONSUMERS ALREADY HAD: the highlighting half wants
 /// keywords, quote characters, a comment token and a number flag (exactly
-/// `highlight.mo`'s `LanguageConfig`), and the LSP half wants a command, arguments,
-/// the wire `languageId` and the files whose presence marks a workspace root. The
-/// registry is the join of the two, not a third vocabulary.
+/// `highlight.mo`'s `LanguageConfig`), and the LSP half wants the NAME of a server to
+/// look up in the same file. The registry is the join of the two, not a third
+/// vocabulary.
 pub struct LanguageSpec {
     /// The name a buffer's `Document.language` holds and a config row is looked up
     /// by. Always lower case: `languages.toml` folds it, so `Monad` and `monad` are
@@ -77,29 +120,30 @@ pub struct LanguageSpec {
     /// `tree_sitter_<name>`. Spelled out because a grammar whose symbol disagrees
     /// with its file name is otherwise unresolvable.
     grammar_symbol : String,
-    /// THE LANGUAGE SERVER: the program to spawn. Empty means "no server for this
-    /// language", which is not an error -- an editor highlights a language it cannot
-    /// ask about.
-    server_command : String,
-    server_args : List String,
-    /// The `languageId` the server is told in `initialize`/`didOpen`. Some servers
-    /// want `typescriptreact` where the file says `tsx`, so this is explicit rather
-    /// than derived from `name`.
-    server_language_id : String,
-    /// Files whose presence marks a workspace root for this server, searched upward
-    /// from the buffer. Empty means "use the working directory", the single-root
-    /// behaviour the editor had before.
-    server_root_markers : List String
+    /// THE LANGUAGE SERVER'S NAME -- a key under `[language-server.<name>]`, NOT a
+    /// command. Empty means "no server for this language", which is not an error: an
+    /// editor highlights a language it cannot ask about.
+    ///
+    /// A NAME RATHER THAN FOUR INLINE FIELDS, so one `[language-server.X]` row can be
+    /// named by many languages -- and so "which languages share a server" is a
+    /// question this module can answer (`Languages.languages_for_server`).
+    server : String
 }
 
-/// The registry: the languages the editor knows, in load order.
+/// The registry: the languages the editor knows and the servers they name, in load
+/// order.
 ///
 /// A `List`, not a map: the lookup is by name and there are tens of languages, so a
 /// linear scan is a handful of string comparisons per buffer switch -- and a `List`
 /// keeps the "last row for a name wins" merge rule a simple rightmost-match walk,
 /// which is exactly `Keymap.resolve`'s rule and needs no map update semantics.
 pub struct Languages {
-    specs : List LanguageSpec
+    specs : List LanguageSpec,
+    /// The `[language-server.<name>]` rows, under the same rightmost-wins rule. Kept
+    /// beside the specs rather than inside them because one server is named by many
+    /// languages and merging it per language would let two languages disagree about
+    /// the same server.
+    servers : List LanguageServer
 }
 
 /// The specs, read once (the accessor rule: a def that reads a `Languages` twice
@@ -107,8 +151,12 @@ pub struct Languages {
 pub def Languages.specs_of (l : Languages) : List LanguageSpec :=
     match l { { specs, .. } => specs }
 
+/// The server rows, read once.
+pub def Languages.servers_of (l : Languages) : List LanguageServer :=
+    match l { { servers, .. } => servers }
+
 /// An empty registry: every language falls back to `text`.
-pub def Languages.empty : Languages := { specs := List.empty }
+pub def Languages.empty : Languages := { specs := List.empty, servers := List.empty }
 
 /// A registry is a `List` of immutable specs, so a duplicate SHARES the list
 /// rather than copying it -- the record is never mutated in place, so aliasing
@@ -119,8 +167,8 @@ pub def Languages.empty : Languages := { specs := List.empty }
 /// `let one := l` alias at every site. A `Copy` instance states the fact once.
 pub instance Copy Languages {
     def copy (l : Languages) : Pair Languages Languages :=
-        let one : Languages := { specs := l.specs } in
-        let two : Languages := { specs := l.specs } in
+        let one : Languages := { specs := l.specs, servers := l.servers } in
+        let two : Languages := { specs := l.specs, servers := l.servers } in
         Pair.pair one two
 }
 
@@ -135,10 +183,6 @@ pub def LanguageSpec.extensions_of (s : LanguageSpec) : List String :=
 /// The filenames, read once.
 pub def LanguageSpec.filenames_of (s : LanguageSpec) : List String :=
     match s { { filenames, .. } => filenames }
-
-/// The server command, read once.
-pub def LanguageSpec.server_command_of (s : LanguageSpec) : String :=
-    match s { { server_command, .. } => server_command }
 
 /// The grammar path, read once.
 pub def LanguageSpec.grammar_path_of (s : LanguageSpec) : String :=
@@ -168,17 +212,46 @@ pub def LanguageSpec.quotes_of (s : LanguageSpec) : List String :=
 pub def LanguageSpec.numbers_of (s : LanguageSpec) : Bool :=
     match s { { numbers, .. } => numbers }
 
-/// The server arguments, read once.
-pub def LanguageSpec.server_args_of (s : LanguageSpec) : List String :=
-    match s { { server_args, .. } => server_args }
+/// The server's NAME (a `[language-server.<name>]` key), read once. `""` when this
+/// language has no server.
+pub def LanguageSpec.server_of (s : LanguageSpec) : String :=
+    match s { { server, .. } => server }
+
+/// The server's name, read once. The accessor names are `LanguageServer.*` so a
+/// reader never confuses a server's `name` with a language's.
+pub def LanguageServer.name_of (s : LanguageServer) : String :=
+    match s { { name, .. } => name }
+
+/// The program to spawn, read once.
+pub def LanguageServer.command_of (s : LanguageServer) : String :=
+    match s { { command, .. } => command }
+
+/// The arguments, read once.
+pub def LanguageServer.args_of (s : LanguageServer) : List String :=
+    match s { { args, .. } => args }
 
 /// The wire `languageId`, read once.
-pub def LanguageSpec.server_language_id_of (s : LanguageSpec) : String :=
-    match s { { server_language_id, .. } => server_language_id }
+pub def LanguageServer.language_id_of (s : LanguageServer) : String :=
+    match s { { language_id, .. } => language_id }
 
 /// The root markers, read once.
-pub def LanguageSpec.server_root_markers_of (s : LanguageSpec) : List String :=
-    match s { { server_root_markers, .. } => server_root_markers }
+pub def LanguageServer.root_markers_of (s : LanguageServer) : List String :=
+    match s { { root_markers, .. } => root_markers }
+
+/// A server row is immutable data read several times (`Languages.server_for` scans
+/// past it, and a caller then reads four fields), so it is `Copy` for the reason
+/// `LanguageSpec` is -- and it lives here, beside its type, for the same
+/// cycle-avoidance reason.
+pub instance Copy LanguageServer {
+    def copy (s : LanguageServer) : Pair LanguageServer LanguageServer :=
+        let one : LanguageServer :=
+            { name := s.name, command := s.command, args := s.args,
+                language_id := s.language_id, root_markers := s.root_markers } in
+        let two : LanguageServer :=
+            { name := s.name, command := s.command, args := s.args,
+                language_id := s.language_id, root_markers := s.root_markers } in
+        Pair.pair one two
+}
 
 /// `LanguageSpec` is a value the registry hands out and a caller reads several
 /// times (the highlighter wants four fields of it, the LSP client three).
@@ -200,17 +273,13 @@ pub instance Copy LanguageSpec {
                 line_comment := s.line_comment, keywords := s.keywords,
                 case_sensitive := s.case_sensitive, quotes := s.quotes,
                 numbers := s.numbers, grammar_path := s.grammar_path,
-                grammar_symbol := s.grammar_symbol, server_command := s.server_command,
-                server_args := s.server_args, server_language_id := s.server_language_id,
-                server_root_markers := s.server_root_markers } in
+                grammar_symbol := s.grammar_symbol, server := s.server } in
         let two : LanguageSpec :=
             { name := s.name, extensions := s.extensions, filenames := s.filenames,
                 line_comment := s.line_comment, keywords := s.keywords,
                 case_sensitive := s.case_sensitive, quotes := s.quotes,
                 numbers := s.numbers, grammar_path := s.grammar_path,
-                grammar_symbol := s.grammar_symbol, server_command := s.server_command,
-                server_args := s.server_args, server_language_id := s.server_language_id,
-                server_root_markers := s.server_root_markers } in
+                grammar_symbol := s.grammar_symbol, server := s.server } in
         Pair.pair one two
 }
 
@@ -359,16 +428,72 @@ pub def Languages.parse (text : String) : Result ParseProblems Languages :=
     match Toml.parse text {
         Result.err e =>
             Result.err (ParseProblems.invalid_toml (Toml.ParseError.to_string e)),
-        Result.ok root => Result.ok (Languages.mk (Languages.specs_from (Toml.array_at "language" root)))
+        Result.ok root => Result.ok (Languages.of_root root)
     }
 
+/// A parsed document as a registry: the `[[language]]` rows and the
+/// `[language-server.<name>]` rows.
+///
+/// THE SERVER TABLE IS `[language-server.X]`, THE HELIX FORM, and it reads as an
+/// ordinary nested table -- `[a.b]` builds a table of tables, which `motes/toml` pins
+/// (`test_a_header_builds_a_table_of_tables`). This module used to document the
+/// opposite and require four inline fields per language; the reader was never the
+/// obstacle.
+def Languages.of_root (root : BTreeMap String Toml.Value) : Languages :=
+    let shared := Shared.of root in
+    let specs := Languages.specs_from (Shared.read shared (fn m => Toml.array_at "language" m)) in
+    Languages.mk specs
+        (LanguageServers.from_root (Shared.read shared (fn m => Toml.table_get "language-server" m)))
+
 /// `Languages.mk`, so the constructor is named once.
-pub def Languages.mk (specs : List LanguageSpec) : Languages := { specs := specs }
+pub def Languages.mk (specs : List LanguageSpec) (servers : List LanguageServer) : Languages :=
+    { specs := specs, servers := servers }
+
+/// THE BUILT-IN REGISTRY: one language and one server, so `monad lsp` works on a
+/// Monad source file with no `languages.toml` at all.
+///
+/// ONE ROW AND NOT A TABLE OF LANGUAGES, deliberately: a built-in `rust` row naming
+/// `rust-analyzer` would tell every user who installs ply that their `.rs` files have
+/// a language server, and on a machine without `rust-analyzer` the first keystroke
+/// would report a spawn failure the user never asked for. `monad` is different -- the
+/// `monad` binary is the one that is running the editor, so `monad lsp` is always
+/// present. Everything else is a `languages.toml` row, which is what
+/// `languages.toml.example` is for.
+///
+/// THE PRELUDE ROW IS `[language-server.monad]` + `[[language]] name = "monad"`, but
+/// written as VALUES rather than as TOML text: this is a default, not a file, and
+/// parsing a string to get it would make the built-in answer depend on the reader
+/// agreeing with the writer.
+pub def Languages.builtin : Languages :=
+    let server : LanguageServer :=
+        { name := "monad",
+            command := "monad",
+            args := List.cons "lsp" List.empty,
+            language_id := "monad",
+            root_markers := List.cons "mote.toml" List.empty } in
+    let spec : LanguageSpec :=
+        { name := "monad",
+            extensions := List.cons "mo" List.empty,
+            filenames := List.empty,
+            line_comment := "//",
+            keywords := List.empty,
+            case_sensitive := true,
+            quotes := List.cons "\"" List.empty,
+            numbers := true,
+            grammar_path := "",
+            grammar_symbol := "",
+            server := "monad" } in
+    Languages.mk (List.cons spec List.empty) (List.cons server List.empty)
 
 /// Two registries in load order: the second's rows after the first's, so
-/// `Languages.spec_for`'s rightmost match makes `later` the more specific file.
+/// `Languages.spec_for`'s rightmost match makes `later` the more specific file. The
+/// server rows merge the same way, for the same reason.
 pub def Languages.merge (earlier : Languages) (later : Languages) : Languages :=
-    Languages.mk (List.append (Languages.specs_of earlier) (Languages.specs_of later))
+    let a := earlier in
+    let b := later in
+    Languages.mk
+        (List.append (Languages.specs_of a) (Languages.specs_of b))
+        (List.append (Languages.servers_of a) (Languages.servers_of b))
 
 /// Every row a spec, dropping the rows that cannot be one.
 ///
@@ -464,12 +589,126 @@ def Languages.spec_of_named (t : Shared (BTreeMap String Toml.Value)) (name : St
         grammar_symbol :=
             field_string t "grammar_symbol"
                 (if String.is_empty grammar then "" else String.concat "tree_sitter_" name),
-        server_command := field_string t "server_command" "",
-        server_args := field_strings t "server_args",
-        server_language_id := field_string t "server_language_id" name,
-        server_root_markers := field_strings t "root_markers" }
+        server := lower (field_string t "server" "") }
 
-// ── Field readers ─────────────────────────────────────────────────────────
+// ── Reading `[language-server.<name>]` ────────────────────────────────────
+
+/// Every `[language-server.<name>]` child as a server row.
+///
+/// GENERIC OVER THE CHILDREN, which is the whole point of the shape: the walk reads
+/// the table's pairs and uses each child's KEY as the server's name, so
+/// `[language-server.rust-analyzer]` needs no code that mentions `rust-analyzer`.
+/// That is the difference between "a new language is a config edit" and "a new
+/// language is a source edit" -- the reason this module exists.
+def LanguageServers.from_root (found : Option Toml.Value) : List LanguageServer :=
+    match found {
+        none => List.empty,
+        some v => LanguageServers.from_value v
+    }
+
+/// The `language-server` value, when it is a table.
+def LanguageServers.from_value (v : Toml.Value) : List LanguageServer :=
+    match Toml.get_table v {
+        err _ => List.empty,
+        ok m => LanguageServers.of_pairs (BTreeMap.to_list m)
+    }
+
+/// Each `(name, value)` pair as zero or one rows, keeping the map's order.
+#[terminating]
+def LanguageServers.of_pairs (pairs : List (Pair String Toml.Value)) : List LanguageServer :=
+    match pairs {
+        List.empty => List.empty,
+        List.cons p rest =>
+            match p {
+                Pair.pair name v =>
+                    List.append (LanguageServers.row name v) (LanguageServers.of_pairs rest)
+            }
+    }
+
+/// One child as a row: `[]` when it is not a table, or names no `command`.
+///
+/// THE TABLE RIDES A `Shared` HANDLE for the reason `Languages.spec_of_table`
+/// documents: a `BTreeMap` is affine with no `Copy`, and this reads five fields of
+/// it. `Shared A` is `Copy` whatever `A` is, so one handle serves the whole row.
+def LanguageServers.row (name : String) (v : Toml.Value) : List LanguageServer :=
+    match Toml.get_table v {
+        err _ => List.empty,
+        ok t => LanguageServers.row_of name (Shared.of t)
+    }
+
+/// The row, once its table is known to be one. A row with no `command` is DROPPED
+/// rather than kept with an empty one: a server that cannot be spawned is not a
+/// server, and the caller's `Option` is the honest answer.
+def LanguageServers.row_of (name : String) (t : Shared (BTreeMap String Toml.Value))
+    : List LanguageServer :=
+    let cmd : String := field_string t "command" "" in
+    if String.is_empty cmd
+    then List.empty
+    else List.cons (LanguageServers.made (lower name) t cmd) List.empty
+
+/// The `language_id` default is the SERVER's name, not a language's: a server names
+/// its own wire id, and a language that wants a different one (a `tsx` file speaking
+/// `typescriptreact`) overrides it on the server row.
+def LanguageServers.made (name : String) (t : Shared (BTreeMap String Toml.Value))
+    (command : String) : LanguageServer :=
+    { name := name,
+        command := command,
+        args := field_strings t "args",
+        language_id := field_string t "language_id" name,
+        root_markers := field_strings t "root_markers" }
+
+// ── Server lookups ────────────────────────────────────────────────────────
+
+/// The server named `name`, or the LAST one that is -- the same rightmost-wins rule
+/// `Languages.spec_for` applies to languages, so a project file can redefine a
+/// server the user file also defines.
+pub def Languages.server_for (l : Languages) (name : String) : Option LanguageServer :=
+    Languages.server_for_go (Languages.servers_of l) name Option.none
+
+#[terminating]
+def Languages.server_for_go (servers : List LanguageServer) (name : String)
+    (best : Option LanguageServer) : Option LanguageServer :=
+    match servers {
+        List.empty => best,
+        List.cons one rest =>
+            if String.beq (LanguageServer.name_of one) name
+            then Languages.server_for_go rest name (Option.some one)
+            else Languages.server_for_go rest name best
+    }
+
+/// The server a LANGUAGE names, resolved: `none` when the language names none or
+/// names one no `[language-server.<x>]` row defines.
+///
+/// A DANGLING NAME IS `none` RATHER THAN AN ERROR: the same rule a bad row gets
+/// (`Languages.parse`'s doc) -- a hand-edited file with one stale name must not stop
+/// the editor from opening a file. The absence is visible as "no server", which is
+/// what `lsp_unavailable` says.
+pub def Languages.server_for_spec (l : Languages) (s : LanguageSpec) : Option LanguageServer :=
+    let name : String := LanguageSpec.server_of s in
+    if String.is_empty name
+    then Option.none
+    else Languages.server_for l name
+
+/// The language NAMES that name `server_name`, in registry order.
+///
+/// THIS IS WHAT THE SHARED-SERVER SHAPE BUYS: one `rust-analyzer` row can be named by
+/// `rust` and by `rust`-adjacent languages, and the attach pass needs to know which
+/// languages one process serves so it spawns one process, not one per language.
+#[terminating]
+pub def Languages.languages_for_server (l : Languages) (server_name : String) : List String :=
+    Languages.languages_for_server_go (Languages.specs_of l) server_name
+
+#[terminating]
+def Languages.languages_for_server_go (specs : List LanguageSpec) (server_name : String)
+    : List String :=
+    match specs {
+        List.empty => List.empty,
+        List.cons one rest =>
+            if String.beq (LanguageSpec.server_of one) server_name
+            then List.cons (LanguageSpec.name_of one)
+                (Languages.languages_for_server_go rest server_name)
+            else Languages.languages_for_server_go rest server_name
+    }
 
 /// `key` as a string, or `fallback` -- and `""` when the key is absent.
 def field_string (t : Shared (BTreeMap String Toml.Value)) (key : String) (fallback : String)
