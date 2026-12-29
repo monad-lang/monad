@@ -1806,6 +1806,13 @@ int64_t monad_dl_call1_sv(rt_word f, rt_str a) {
 int64_t monad_dl_call2_ii(rt_word f, int64_t a, int64_t b) {
     return ((int64_t (*)(int64_t, int64_t)) RT_PTR(f))(a, b);
 }
+/* `Dl.call2_si`: a STRING and a word. The string crosses as the runtime's own
+   `(char*, length)` representation, so the callee receives the buffer's bytes and
+   the word beside them; a `char*` alone would be wrong for a buffer holding a NUL.
+   `ply`'s tree-sitter `parse(parser, text_ptr, len)` is the call this exists for. */
+int64_t monad_dl_call2_si(rt_word f, rt_str a, int64_t b) {
+    return ((int64_t (*)(char *, int64_t)) RT_PTR(f))(RT_PTR(a), b);
+}
 int64_t monad_dl_call0_s(rt_word f) {
     return (int64_t)(intptr_t)((monad_dl_fn0_s) RT_PTR(f))();
 }

@@ -50,3 +50,17 @@ ffi_example/buf-param
 # When a nightly carries the wiring, delete this line and add `contract` to
 # `cli/mote.toml`'s `default`.
 cli/contract
+
+# `std::dl`'s `Dl.call2_si`: a STRING and a word, wired in this tree (both
+# backends) but not in a published nightly -- `ply`'s tree-sitter `parse` is the call
+# that needs it. Delete this line and un-gate `std/src/dl.mo` once a nightly carries
+# the bridge.
+# THE SPELLING IS THE BARE FEATURE NAME, with no `mote/` prefix, and that is measured
+# rather than assumed: the gate `#[cfg {feature := "std/call2si"}]` in `std/src/dl.mo`
+# reads `m`, the mote name from the manifest the FILE belongs to -- `std` -- and asks
+# whether `m` is the feature's own mote half. The value after the first `/` therefore has
+# to equal the mote name, so a bare `call2si` matches wherever the gate reads mote `std`,
+# while `std/call2si` does NOT (it asks for mote `std`, feature `std/call2si`, and the
+# request never matches). Verified: `MONAD_FEATURES="call2si"` resolves `Sym.call2_si`,
+# and with no flag the declaration is absent.
+call2si

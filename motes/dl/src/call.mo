@@ -39,6 +39,8 @@
 // in a fixed order, so threading is one extra `Pair.pair`/`Pair` destructure per
 // call and the type checker then proves the slot's shape at every use.
 use std::dl {Dl.call0_i, Dl.call0_s, Dl.call0_v, Dl.call1_i, Dl.call1_s, Dl.call1_v, Dl.call1_sv, Dl.call2_ii}
+#[cfg {feature := "std/call2si"}]
+use std::dl {Dl.call2_si}
 use lib::sym {Sym, Sym.raw_of}
 
 /// `I64` out, no argument. Returns the symbol so the caller can call again.
@@ -95,5 +97,22 @@ pub def Sym.call1_sv (f : Sym (String -> Unit)) (a : String) : IO (Sym (String -
 pub def Sym.call2_ii (f : Sym (I64 -> I64 -> I64)) (a : I64) (b : I64)
     : IO (Pair I64 (Sym (I64 -> I64 -> I64))) := do {
     let v <- Dl.call2_ii (Sym.raw_of f) a b;
+    IO.pure (Pair.pair v f)
+}
+
+/// `String -> I64 -> I64`: a STRING and a word. Threads the symbol like the others.
+///
+/// THE ONLY BRIDGE THAT CARRIES TEXT ALONGSIDE A WORD, which is what a parser call is: the
+/// text to parse and the parser cookie to parse it with. A `char*` argument is not enough
+/// (the buffer may contain NULs and the callee needs the length), and two words are not
+/// enough (the text has to cross). The `String` crosses through the runtime's own string
+/// representation, which is why this is a bridge rather than a cast at the call site.
+///
+/// GATED WITH THE NATIVE IT CALLS: without the feature `Dl.call2_si` does not exist, so
+/// this wrapper cannot either. A caller that wants it enables `std/call2si`.
+#[cfg {feature := "std/call2si"}]
+pub def Sym.call2_si (f : Sym (String -> I64 -> I64)) (a : String) (b : I64)
+    : IO (Pair I64 (Sym (String -> I64 -> I64))) := do {
+    let v <- Dl.call2_si (Sym.raw_of f) a b;
     IO.pure (Pair.pair v f)
 }

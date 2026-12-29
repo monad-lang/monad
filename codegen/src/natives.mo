@@ -862,6 +862,8 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
                 then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call0_v")
             else if String.beq target "dl_call2_ii"
                 then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call2_ii")
+            else if String.beq target "dl_call2_si"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call2_si")
             // The CAPABILITY calls (`motes/dl`'s `Capabilities`): the address of
             // a host function the loader was handed as a plain C function
             // pointer, not a DSO symbol. Same shape as the `dl_call*` bridges
@@ -1335,6 +1337,7 @@ pub def runtime_declarations_for_with_ownership (kind : TargetKind) (ownership_o
     let dcap_count := mk_decl "monad_cap_alloc_count" List.empty "i64" in
     let dptr_of := mk_decl "monad_ptr_of_word" (List.cons "i64" List.empty) "i64" in
     let dword_of := mk_decl "monad_word_of_ptr" (List.cons "i64" List.empty) "i64" in
+    let d_call2_si := mk_decl "monad_dl_call2_si" (List.cons "i64" (List.cons "i64" List.empty)) "i64" in
     let d80h := mk_decl "monad_dl_call1_s" (List.cons "i64" (List.cons "i64" List.empty)) "i64" in
     let d80i := mk_decl "monad_dl_call1_v" (List.cons "i64" (List.cons "i64" List.empty)) "i64" in
     let d80j := mk_decl "monad_dl_call1_sv" (List.cons "i64" (List.cons "i64" List.empty)) "i64" in
@@ -1627,6 +1630,7 @@ def wasm_os_only_natives : List String := [
     // prelude, so gating it would refuse `Ptr.is_null` in a portable program.
     "dl_library_is_null", "dl_sym_is_null",
     "dl_call0_i", "dl_call1_i", "dl_call1_s", "dl_call1_v", "dl_call1_sv", "dl_call0_v", "dl_call0_s",
+    "dl_call2_si",
 ]
 
 /// Natives whose C implementation needs `strtod`; the web profile is
@@ -1683,6 +1687,7 @@ def windows_os_only_natives : List String := [
     // defers), so the same reasoning as the wasm list applies.
     "dl_library_is_null", "dl_sym_is_null",
     "dl_call0_i", "dl_call1_i", "dl_call1_s", "dl_call1_v", "dl_call1_sv", "dl_call0_v", "dl_call0_s",
+    "dl_call2_si",
 ]
 
 #[terminating]

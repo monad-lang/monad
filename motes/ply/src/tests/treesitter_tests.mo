@@ -194,14 +194,16 @@ def test_every_single_tree_slot_takes_an_argument : Bool :=
         (Bool.and (String.ends_with (export_line_of "ply_ts_root_named_children") " i64 -> i64")
             (String.ends_with (export_line_of "ply_ts_has_error") " i64 -> i64"))
 
-/// `ply_ts_parse` TAKES THREE WORDS: the parser cookie, a text pointer and a length.
-/// The broken contract declared two, which no bridge could have called anyway -- but a
-/// contract that describes a slot with the wrong arity is a gate that accepts the
-/// wrong shim.
+/// `ply_ts_parse` CARRIES THE TEXT: `bytes,i64 -> i64`, which is the runtime's own
+/// `(char*, length)` for a `String` plus one word for the parser cookie.
+///
+/// It was declared `i64,i64 -> i64` before, which no bridge could call: `Dl.call2_ii`
+/// passes two words and no text, so the slot was describable and unusable. `bytes` is
+/// what makes it callable through `Sym.call2_si`.
 #[test]
-def test_the_parse_slot_declares_three_parameters : Bool :=
+def test_the_parse_slot_carries_the_text : Bool :=
     String.beq (export_line_of "ply_ts_parse")
-        "export ply_ts_parse ply_ts_parse i64,i64,i64 -> i64"
+        "export ply_ts_parse ply_ts_parse bytes,i64 -> i64"
 
 /// THE NAMED-CHILD SLOT IS IN THE CONTRACT AT ALL. It was in the C string and absent
 /// here, so `mount` would have refused every shim.
@@ -260,7 +262,7 @@ pub def ply_ts_contract_text : String :=
         "export ply_ts_class_at ply_ts_class_at i64,i64 -> i64\n",
         "export ply_ts_has_error ply_ts_has_error i64 -> i64\n",
         "export ply_ts_node_at ply_ts_node_at i64,i64 -> i64\n",
-        "export ply_ts_parse ply_ts_parse i64,i64,i64 -> i64\n",
+        "export ply_ts_parse ply_ts_parse bytes,i64 -> i64\n",
         "export ply_ts_parser_free ply_ts_parser_free i64 -> unit\n",
         "export ply_ts_parser_new ply_ts_parser_new -> i64\n",
         "export ply_ts_parser_set_language ply_ts_parser_set_language i64,i64 -> i64\n",

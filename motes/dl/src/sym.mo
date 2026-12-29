@@ -83,6 +83,10 @@ pub type Marshal {
     /// `I64 -> I64 -> I64`. Two words, because a capability slot needs an
     /// ADDRESS and a size, and one is not enough.
     ss2_i_ii,
+    /// `String -> I64 -> I64`. A STRING AND A WORD, which is what a parser call needs:
+    /// the text plus one cookie. `ts_bytes` in the contract's vocabulary, because a
+    /// Monad `String` crosses as `(char*, length)` and the length is the second word.
+    ss2_s_ii,
     ss_unknown,
 }
 
@@ -108,6 +112,7 @@ pub def Marshal.render (s : Marshal) : String := match s {
     Marshal.ss1_s_v => "fn(bytes)->unit",
     Marshal.ss0_v => "fn()->unit",
     Marshal.ss2_i_ii => "fn(i64,i64)->i64",
+    Marshal.ss2_s_ii => "fn(bytes,i64)->i64",
     Marshal.ss_unknown => "unknown",
 }
 
@@ -124,6 +129,7 @@ pub def Marshal.same (a : Marshal) (b : Marshal) : Bool := match a {
     Marshal.ss1_s_v => match b { Marshal.ss1_s_v => true, _ => false },
     Marshal.ss0_v => match b { Marshal.ss0_v => true, _ => false },
     Marshal.ss2_i_ii => match b { Marshal.ss2_i_ii => true, _ => false },
+    Marshal.ss2_s_ii => match b { Marshal.ss2_s_ii => true, _ => false },
     Marshal.ss_unknown => match b { Marshal.ss_unknown => true, _ => false },
 }
 
@@ -148,6 +154,7 @@ pub def param_shape (s : Marshal) : List AbiShape := match s {
     Marshal.ss1_s_v => [AbiShape.ts_bytes],
     Marshal.ss0_v => List.empty,
     Marshal.ss2_i_ii => [AbiShape.ts_i64, AbiShape.ts_i64],
+    Marshal.ss2_s_ii => [AbiShape.ts_bytes, AbiShape.ts_i64],
     Marshal.ss_unknown => List.empty,
 }
 
@@ -166,6 +173,7 @@ pub def ret_shape (s : Marshal) : AbiShape := match s {
     Marshal.ss1_s_v => AbiShape.ts_unit,
     Marshal.ss0_v => AbiShape.ts_unit,
     Marshal.ss2_i_ii => AbiShape.ts_i64,
+    Marshal.ss2_s_ii => AbiShape.ts_i64,
     Marshal.ss_unknown => AbiShape.ts_unit,
 }
 
@@ -199,6 +207,7 @@ pub def Marshal.shapes_of (s : Marshal) : Pair (List AbiShape) AbiShape := match
     Marshal.ss1_i_v => Pair.pair [AbiShape.ts_i64] AbiShape.ts_unit,
     Marshal.ss1_s_v => Pair.pair [AbiShape.ts_bytes] AbiShape.ts_unit,
     Marshal.ss2_i_ii => Pair.pair [AbiShape.ts_i64, AbiShape.ts_i64] AbiShape.ts_i64,
+    Marshal.ss2_s_ii => Pair.pair [AbiShape.ts_bytes, AbiShape.ts_i64] AbiShape.ts_i64,
     Marshal.ss0_v => Pair.pair List.empty AbiShape.ts_unit,
     Marshal.ss_unknown => Pair.pair List.empty AbiShape.ts_unit,
 }
@@ -251,6 +260,16 @@ pub def Signature.string_to_unit : SymSignature (String -> Unit) :=
 /// measured demand stops here.
 pub def Signature.i64_i64_to_i64 : SymSignature (I64 -> I64 -> I64) :=
     SymSignature.sym_sig Marshal.ss2_i_ii
+
+/// `String -> I64 -> I64`: `Dl.call2_si`'s shape -- a STRING and a word.
+///
+/// A string crosses as `(char*, length)`, so this is the only shape that can hand text to
+/// a foreign slot: `ss1_s_i` gives the text and no second word, and `ss2_i_ii` gives two
+/// words and no text. `ply`'s tree-sitter `parse` is the call that needs both -- a parser
+/// cookie plus the source -- which is why `motes/ply`'s contract could describe that slot
+/// but could not call it.
+pub def Signature.string_i64_to_i64 : SymSignature (String -> I64 -> I64) :=
+    SymSignature.sym_sig Marshal.ss2_s_ii
 
 /// `Unit -> Unit`: `Dl.call0_v`'s shape.
 pub def Signature.unit_to_unit : SymSignature (Unit -> Unit) :=

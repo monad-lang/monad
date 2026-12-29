@@ -320,6 +320,24 @@ priv def dl_call2_ii_raw (f : DlSym) (a : I64) (b : I64) : RawIO I64
 
 pub def Dl.call2_ii (f : DlSym) (a : I64) (b : I64) : IO I64 := IO.mk (dl_call2_ii_raw f a b)
 
+/// `int64_t (char*, int64_t)`: a STRING and a word.
+///
+/// THE TEXT CROSSES AS THE RUNTIME'S OWN STRING, which is the only way to hand a slot both
+/// a buffer's bytes and a length: `Dl.call1_s` gives the text and no second word, and
+/// `Dl.call2_ii` gives two words and no text. A parser call needs exactly this pair -- the
+/// source and the parser cookie -- and a `char*` alone would be wrong for a buffer holding
+/// a NUL.
+///
+/// Wired under the `dl_call2_si` feature rather than plainly, because the pinned nightly's
+/// codegen predates it: `bootstrap/next-features.txt` names it, so rung 1 compiles without
+/// it and rung 2 proves it. Delete the gate and drop the line once a nightly carries it.
+#[native "dl_call2_si"]
+#[cfg {feature := "std/call2si"}]
+priv def dl_call2_si_raw (f : DlSym) (a : String) (b : I64) : RawIO I64
+
+#[cfg {feature := "std/call2si"}]
+pub def Dl.call2_si (f : DlSym) (a : String) (b : I64) : IO I64 := IO.mk (dl_call2_si_raw f a b)
+
 #[native "dl_call0_s"]
 priv def dl_call0_s_raw (f : DlSym) : RawIO Ptr
 

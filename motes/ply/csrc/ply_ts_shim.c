@@ -397,7 +397,7 @@ static const char* const PLY_TS_CONTRACT =
     "export ply_ts_class_at ply_ts_class_at i64,i64 -> i64\n"
     "export ply_ts_has_error ply_ts_has_error i64 -> i64\n"
     "export ply_ts_node_at ply_ts_node_at i64,i64 -> i64\n"
-    "export ply_ts_parse ply_ts_parse i64,i64,i64 -> i64\n"
+    "export ply_ts_parse ply_ts_parse bytes,i64 -> i64\n"
     "export ply_ts_parser_free ply_ts_parser_free i64 -> unit\n"
     "export ply_ts_parser_new ply_ts_parser_new -> i64\n"
     "export ply_ts_parser_set_language ply_ts_parser_set_language i64,i64 -> i64\n"

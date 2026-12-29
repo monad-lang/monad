@@ -119,21 +119,6 @@ def ts_two_i64_sig : SymSignature (I64 -> I64 -> I64) := Signature.i64_i64_to_i6
 /// because `mount` is never called (see this file's header).
 def ts_one_i64_sig : SymSignature (I64 -> I64) := Signature.i64_to_i64
 
-/// `ply_ts_parse`'s REAL shape: THREE words. Its C signature is
-/// `(parser_cookie, text_ptr, len)`, and text cannot cross any existing bridge --
-/// `Dl.call2_ii` is `fn(i64,i64)->i64`, so the text pointer is a word the Monad
-/// side has no way to produce. The contract can still DESCRIBE the slot (a
-/// contract describes a surface; `Dl.lookup` and the call bridges are what refuse
-/// an unusable shape), and describing it correctly is what makes `mount` succeed
-/// so the slots that ARE callable can be used.
-///
-/// Built from `ts_sig` rather than from a `Marshal` because no `Marshal` names
-/// three words, and widening the marshal algebra for one slot would add a bridge,
-/// a codegen row and a runtime function that nothing calls yet.
-pub def ts_export_three (name : String) : SymSig :=
-    ts_sig name
-        [AbiShape.ts_i64, AbiShape.ts_i64, AbiShape.ts_i64] AbiShape.ts_i64
-
 /// An export, from a `Marshal` rather than from hand-written shapes -- so the
 /// contract this module mounts against is built by the SAME function `Dl.lookup`
 /// builds each symbol's expectation from (`contract_sig`). That is the property that
@@ -158,7 +143,7 @@ pub def ts_contract : Contract :=
             ts_export "ply_ts_class_at" Marshal.ss2_i_ii,
             ts_export "ply_ts_has_error" Marshal.ss1_i_i,
             ts_export "ply_ts_node_at" Marshal.ss2_i_ii,
-            ts_export_three "ply_ts_parse",
+            ts_export "ply_ts_parse" Marshal.ss2_s_ii,
             ts_export "ply_ts_parser_free" Marshal.ss1_i_v,
             ts_export "ply_ts_parser_new" Marshal.ss0_i,
             ts_export "ply_ts_parser_set_language" Marshal.ss2_i_ii,

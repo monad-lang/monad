@@ -30,9 +30,11 @@ def test_every_marshal_shape_renders_distinctly : Bool :=
         Marshal.render Marshal.ss1_i_v,
         Marshal.render Marshal.ss1_s_v,
         Marshal.render Marshal.ss0_v,
+        Marshal.render Marshal.ss2_i_ii,
+        Marshal.render Marshal.ss2_s_ii,
         Marshal.render Marshal.ss_unknown,
     ] in
-    all_distinct_eight labels
+    all_distinct_n 9 labels
 
 /// Nine-or-so labels, all distinct, from ONE read: `List.length` then
 /// `all_distinct` would be two uses of one affine binder, and `Shared` cannot
@@ -40,14 +42,41 @@ def test_every_marshal_shape_renders_distinctly : Bool :=
 /// phantom). Folding both questions into one walk is the shape that spends the
 /// binder once.
 #[partial]
-def all_distinct_eight (xs : List String) : Bool :=
+def all_distinct_n (n : I64) (xs : List String) : Bool :=
     match xs {
         List.empty => false,
         List.cons head rest =>
-            Bool.and (Bool.and (I64.beq (List.length rest) 7)
+            Bool.and (Bool.and (I64.beq (List.length rest) n)
                 (Bool.not (List.any (fn (y : String) => String.beq head y) rest)))
                 (all_distinct rest),
     }
+
+/// THE `bytes,i64 -> i64` SHAPE, pinned as TEXT. `ply`'s tree-sitter `parse` slot is
+/// described with it, and `Dl.mount` compares rendered contracts BYTE FOR BYTE -- so the
+/// spelling is the interface, not a detail. `bytes` and not `ptr`: a Monad `String` crosses
+/// as `(char*, length)`, and the length is the second word.
+#[test]
+def test_the_string_and_word_shape_renders_bytes_then_i64 : Bool :=
+    String.beq (Marshal.render Marshal.ss2_s_ii) "fn(bytes,i64)->i64"
+
+/// And in a contract line, which is what the shim's own text must echo.
+#[test]
+def test_the_string_and_word_shape_renders_as_a_contract_export : Bool :=
+    String.beq (SymSig.render (contract_sig "ply_ts_parse" "ply_ts_parse" Marshal.ss2_s_ii))
+        "ply_ts_parse ply_ts_parse bytes,i64 -> i64"
+
+/// `ss2_s_ii` HAS A BRIDGE, so `Dl.lookup` may hand one out. A shape with a renderer and
+/// no bridge is the trap `ss_unknown` exists to name.
+#[test]
+def test_the_string_and_word_shape_is_marshallable : Bool :=
+    Marshal.marshallable Marshal.ss2_s_ii
+
+/// `ss2_s_ii` and `ss2_i_ii` DIFFER, though both are two arguments and an `I64`: the
+/// first argument's shape decides which C signature is called, and a lookup that confused
+/// them would call `(int64_t, int64_t)` with a `char*`.
+#[test]
+def test_the_string_and_word_shape_differs_from_two_words : Bool :=
+    Bool.not (Marshal.same Marshal.ss2_s_ii Marshal.ss2_i_ii)
 
 /// No label appears twice. O(n²) over eight elements, written out rather than
 /// pulled from `std::list`, so this file's dependencies stay at what it uses.
