@@ -388,7 +388,13 @@ pub def spine_of (t : Term) : Spine := Spine.mk (spine_head_of t) (spine_args_of
 def step_spine (defs : HashMap String Term) (hd : Term) (args : List Term) : Option Term :=
     match view_read_with_step hd args {
         Option.some fired => Option.some fired,
-        Option.none => step_spine_inner defs hd args,
+        Option.none => match view_map_step hd args {
+            Option.some fired => Option.some fired,
+            Option.none => match view_payload_step hd args {
+                Option.some fired => Option.some fired,
+                Option.none => step_spine_inner defs hd args,
+            },
+        },
     }
 
 /// The spine steps other than the view read: beta, native fold, iota, delta.
@@ -473,6 +479,45 @@ def iota_elim_or_buf (e : Elim) : Option Term :=
             Option.some t => Option.some t,
             Option.none => iota_shared_view e,
         },
+    }
+
+/// The inlined `View.map`: `view_map_raw v f` stands inside `View.read_with`'s
+/// own body, `View.clone (View.map f v)` = `view_payload_raw (view_map_raw v f)`.
+/// In the kernel subset BOTH of those natives erase to the identity: a `View`
+/// word IS its payload (the same erasure that collapses `Shared.of`), so
+/// mapping a function over it is applying the function, and the payload
+/// extraction returns the payload. Reducing `view_map_raw v f` to
+/// `f v` therefore leaves `view_payload_raw (f v)`, which `view_payload_step`
+/// then drops -- and what remains is `f v`, a first-order call the kernel
+/// emitter can handle.
+///
+/// NEEDED because `Shared.read` used to erase to `View.map` and stop there,
+/// while `Shared.read_with` is `View.read_with`, which continues through
+/// `View.clone`. Migrating the call sites without this step is what made
+/// `saxpy`/`matmul` report "not a kernel" at `view_payload_raw`.
+#[partial]
+def view_map_step (hd : Term) (args : List Term) : Option Term :=
+    let name : String := head_name hd in
+    if Bool.not (String.beq name "view_map_raw" || String.beq name "view_map")
+    then Option.none
+    else match args {
+        List.cons v rest => match rest {
+            List.cons f more => Option.some (reapply (Term.app f v) more),
+            List.empty => Option.none,
+        },
+        List.empty => Option.none,
+    }
+
+/// `view_payload_raw x` -- `View.clone`'s native -- erases to `x`: in the
+/// kernel subset the view word IS the payload, so extraction is the identity.
+#[partial]
+def view_payload_step (hd : Term) (args : List Term) : Option Term :=
+    let name : String := head_name hd in
+    if Bool.not (String.beq name "view_payload_raw" || String.beq name "view_payload")
+    then Option.none
+    else match args {
+        List.cons v rest => Option.some (reapply v rest),
+        List.empty => Option.none,
     }
 
 /// The inlined `Shared` destructure: `match s { Shared.of_view v => rest }`
