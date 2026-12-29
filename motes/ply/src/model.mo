@@ -300,6 +300,64 @@ pub def EditorState.no_path_status : String := "no path to write"
 pub def EditorState.dirty_quit_status : String := "unsaved changes; Space Q quits without saving"
 
 // ── The editor model (the plan's §3 remainder) ──────────────────────────
+
+/// ONE ATTACHED LANGUAGE SERVER: the process, the languages it serves, and the session
+/// that holds its answers.
+///
+/// `server` IS THE `[language-server.<name>]` KEY, and it is kept rather than derived
+/// from `languages` because a status line that says which server answered is more useful
+/// than one that says which language asked. `languages` is the set from
+/// `Languages.languages_for_server`, so a buffer finds its attachment by its own
+/// language name.
+pub struct Attachment {
+    /// The `[language-server.<name>]` key this attachment was spawned for.
+    server : String,
+    /// The language names this process serves, from the registry. A buffer whose
+    /// language is in here talks to this attachment.
+    languages : List String,
+    /// The running process, read through `Shared` because a handle is spawned once and
+    /// read by every request.
+    ///
+    /// `Option` BECAUSE A SESSION EXISTS BEFORE A PROCESS DOES: the handshake value can
+    /// be built and folded (and is, by every pure test of the session logic and by the
+    /// transport's own retry path) while no `Child` exists yet. An `Option` here is what
+    /// keeps that state representable rather than forcing a dummy handle, and
+    /// `Attachment.transport_of` answers the `Option` a caller already handles.
+    transport : Option (Shared Child),
+    /// The session: handshake status, negotiated encoding, ids in flight, last answers.
+    session : LspSession
+}
+
+/// The server's name, read once.
+pub def Attachment.server_of (a : Attachment) : String :=
+    match a { { server, .. } => server }
+
+/// The languages it serves, read once.
+pub def Attachment.languages_of (a : Attachment) : List String :=
+    match a { { languages, .. } => languages }
+
+/// The process, read once.
+pub def Attachment.transport_of (a : Attachment) : Option (Shared Child) :=
+    match a { { transport, .. } => transport }
+
+/// The session, read once.
+pub def Attachment.session_of (a : Attachment) : LspSession :=
+    match a { { session, .. } => session }
+
+/// An attachment is a name, a list of names, a shared handle and a `Copy` session -- all
+/// immutable values -- so a duplicate is field-wise sound. It exists for the same reason
+/// `Languages` does: every request reads the transport and the session, and the affine
+/// rule would otherwise demand an alias at each site.
+pub instance Copy Attachment {
+    def copy (a : Attachment) : Pair Attachment Attachment :=
+        let one : Attachment :=
+            { server := a.server, languages := a.languages, transport := a.transport,
+                session := a.session } in
+        let two : Attachment :=
+            { server := a.server, languages := a.languages, transport := a.transport,
+                session := a.session } in
+        Pair.pair one two
+}
 //
 // `EditorState` is the Elm model `update` folds. Modes are RUNTIME DATA,
 // not an indexed monad (Decision 3): the mode is chosen by the next
@@ -596,27 +654,24 @@ pub struct EditorState {
     /// `true` is forward (towards the buffer's end), the default a fresh `/`
     /// sets -- the same `n`/`N` rule every modal editor keeps.
     search_forward : Bool,
-    /// The LSP session, or `none` when no server is attached. Phase 6's client
-    /// is pure (`lsp_client.mo`), and its session is the whole of its state:
-    /// the handshake status, the negotiated encoding, the ids in flight and the
-    /// last answers. It lives here because the session OUTLIVES one keystroke,
-    /// and because `EditorMsg.lsp_frame` has to have somewhere to fold into.
+    /// THE ATTACHED LANGUAGE SERVERS, one per server the editor spawned.
     ///
-    /// THE TRANSPORT IS A SEPARATE FIELD, and it has to be.
-    /// `lsp_transport.mo` holds the running server's `Child`, which cannot
-    /// live inside `LspSession`: that record is `Copy` (a field-wise duplicate
-    /// is sound because every field is an immutable value), while a `Child` is
-    /// a live descriptor that must be spawned once and torn down once. Here it
-    /// is an `Option`, because a session exists before a server does -- a
-    /// buffer with no path, or an LSP-less run, has `none`.
+    /// A LIST RATHER THAN ONE HANDLE, because a `languages.toml` can name different
+    /// servers for different languages and a buffer in each should get answers from its
+    /// own. `languages.toml`'s shared-table shape is what makes "one server, many
+    /// languages" visible (`Languages.languages_for_server`), and an attachment records
+    /// the languages it serves so a buffer can find it by name.
+    ///
+    /// THE HANDLE CANNOT LIVE IN `LspSession`: that record is `Copy` (a field-wise
+    /// duplicate is sound because every field is an immutable value), while a `Child` is
+    /// a live descriptor that must be spawned once and torn down once. So the handle is
+    /// behind `Shared` here, and the session rides beside it.
     ///
     /// A `Ref` WOULD BE THE ALTERNATIVE, and it is deliberately not taken:
-    /// `Ref (Option Child)` would make `EditorState.init` an `IO` action and
-    /// pull IO into the pure update, which is the split this whole mote is
-    /// built on. `Copy` handles the duplicate instead, and `Shared`'s own
-    /// lifetime rule is why the runtime value stays behind the handle.
-    transport : Option (Shared Child),
-    lsp : Option LspSession,
+    /// `Ref (List Attachment)` would make `EditorState.init` an `IO` action and pull IO
+    /// into the pure update, which is the split this whole mote is built on. `Copy`
+    /// handles the duplicate instead.
+    attachments : List Attachment,
     /// A `gd` answer whose file is NOT open yet: the read is a `Cmd.perform`,
     /// so the caret cannot be placed in this frame. `fold_file_opened` consumes
     /// it when the buffer arrives.
@@ -784,8 +839,7 @@ pub def EditorState.init (doc : Document) (rows : I64) (cols : I64) : EditorStat
         picker_dir := "",
         search_query := "",
         search_forward := true,
-        transport := Option.none,
-        lsp := Option.none,
+        attachments := List.empty,
         pending_jump := Option.none,
         drag_anchor := Option.none,
         last_click := Option.none,
@@ -1112,37 +1166,179 @@ pub def EditorState.bindings_of (st : EditorState) : List Binding :=
 pub def EditorState.with_bindings (st : EditorState) (bs : List Binding) : EditorState :=
     { st with bindings := bs }
 
-/// The LSP session, or `none` when no server is attached.
+/// EVERY attached server, read once.
+pub def EditorState.attachments_of (st : EditorState) : List Attachment :=
+    match st { { attachments, .. } => attachments }
+
+/// The attachment serving `language`, or the FIRST attachment when none serves it.
+///
+/// THE FALLBACK IS THE PRE-SHARED-SERVER BEHAVIOUR, kept on purpose: a buffer whose
+/// language no `languages.toml` row claims is the ordinary case (a `.txt` file, or a
+/// language the user never configured), and answering `none` there would take LSP away
+/// from exactly the people who set one server up and did not enumerate every language.
+/// One attachment serves every language; two, and a buffer gets its own or the first.
+pub def EditorState.attachment_for (st : EditorState) (language : String) : Option Attachment :=
+    match EditorState.attachment_named st language {
+        Option.none => EditorState.attachment_first st,
+        Option.some a => Option.some a
+    }
+
+/// The attachment whose language list contains `language`.
+pub def EditorState.attachment_named (st : EditorState) (language : String)
+    : Option Attachment :=
+    EditorState.attachment_named_in (EditorState.attachments_of st) language
+
+#[terminating]
+def EditorState.attachment_named_in (as : List Attachment) (language : String)
+    : Option Attachment :=
+    match as {
+        List.empty => Option.none,
+        List.cons one rest =>
+            if List.contains_by String.beq language (Attachment.languages_of one)
+            then Option.some one
+            else EditorState.attachment_named_in rest language
+    }
+
+/// The first attachment, or `none`.
+pub def EditorState.attachment_first (st : EditorState) : Option Attachment :=
+    match EditorState.attachments_of st {
+        List.empty => Option.none,
+        List.cons one _ => Option.some one
+    }
+
+/// The language of the buffer in focus, or `""` when there is no buffer. `""` never
+/// matches a real language name, so a scratch buffer falls back to the first attachment.
+pub def EditorState.active_language (st : EditorState) : String :=
+    match EditorState.active_doc st {
+        Option.none => "",
+        Option.some doc => Document.language_of doc
+    }
+
+/// The LSP session of the server serving the ACTIVE buffer's language, or `none` when
+/// nothing is attached.
+///
+/// THE ACTIVE BUFFER'S SERVER, not "the" server: with two servers attached a `gd` in a
+/// Rust buffer must ask rust-analyzer and one in a Monad buffer must ask `monad lsp`, and
+/// the active document is what decides which. Every caller of this def is asking on
+/// behalf of the buffer the user is looking at, so the lookup belongs here rather than at
+/// twenty call sites.
 pub def EditorState.lsp_session_of (st : EditorState) : Option LspSession :=
-    match st { { lsp, .. } => lsp }
+    match EditorState.attachment_for st (EditorState.active_language st) {
+        Option.none => Option.none,
+        Option.some a => Option.some (Attachment.session_of a)
+    }
 
-/// The state with an LSP session -- what the attach path sets once the
-/// handshake's `initialize` response has arrived.
+/// The state with `session` folded into the attachment serving the active buffer's
+/// language.
+///
+/// A SESSION WITH NO ATTACHMENT CREATES A TRANSPORT-LESS ONE, on the active language.
+/// That is not a convenience: a session genuinely precedes its process (the handshake
+/// value is built, folded and tested with no `Child` anywhere), and a state that dropped
+/// such a session would make `with_lsp_update` a no-op exactly when a caller is preparing
+/// one. The attachment records `Option.none` as its transport, so every send path reports
+/// the honest "no process" rather than pretending.
 pub def EditorState.with_lsp_session (st : EditorState) (session : LspSession) : EditorState :=
-    { st with lsp := Option.some session }
+    EditorState.with_lsp_session_for st (EditorState.active_language st) session
 
-/// The LSP transport, or `none` when no server was spawned -- what
+/// The state with `session` recorded on the attachment serving `language`, creating a
+/// transport-less attachment when there is none.
+pub def EditorState.with_lsp_session_for (st : EditorState) (language : String)
+    (session : LspSession) : EditorState :=
+    match EditorState.attachment_for st language {
+        Option.none => EditorState.with_attachment st (EditorState.fresh_attachment language session),
+        Option.some a => EditorState.with_attachment_replaced st a session
+    }
+
+/// A transport-less attachment for `language`: the shape a session takes before a process
+/// exists, and the shape a test drives.
+def EditorState.fresh_attachment (language : String) (session : LspSession) : Attachment :=
+    let langs : List String :=
+        if String.is_empty language then List.empty else List.cons language List.empty in
+    { server := language, languages := langs, transport := Option.none, session := session }
+
+/// Replace the attachment whose server is `a`'s, leaving the others in place.
+#[partial]
+def EditorState.with_attachment_replaced (st : EditorState) (a : Attachment)
+    (session : LspSession) : EditorState :=
+    let name : String := Attachment.server_of a in
+    { st with attachments := EditorState.attachments_replacing (EditorState.attachments_of st)
+        name session }
+
+#[terminating]
+def EditorState.attachments_replacing (as : List Attachment) (server : String)
+    (session : LspSession) : List Attachment :=
+    match as {
+        List.empty => List.empty,
+        List.cons one rest =>
+            if String.beq (Attachment.server_of one) server
+            then List.cons (Attachment.with_session one session)
+                (EditorState.attachments_replacing rest server session)
+            else List.cons one (EditorState.attachments_replacing rest server session)
+    }
+
+/// `a` with `session` in place of its own.
+pub def Attachment.with_session (a : Attachment) (session : LspSession) : Attachment :=
+    { server := a.server, languages := a.languages, transport := a.transport,
+        session := session }
+
+/// `a` with no process: the state a session is in before a server was spawned, and after
+/// one was torn down.
+pub def Attachment.without_transport (a : Attachment) : Attachment :=
+    { server := a.server, languages := a.languages, transport := Option.none,
+        session := a.session }
+
+/// The transport of the server serving the ACTIVE buffer's language -- what
 /// `lsp_transport_gate` checks before it can send anything.
+///
+/// A TRANSPORT-LESS ATTACHMENT ANSWERS `none`, so a session with no process reads exactly
+/// like no session at all to every send path: that is the honest answer, and it is why
+/// the two `Option`s flatten into one.
 pub def EditorState.transport_of (st : EditorState) : Option (Shared Child) :=
-    match st { { transport, .. } => transport }
+    match EditorState.attachment_for st (EditorState.active_language st) {
+        Option.none => Option.none,
+        Option.some a => Attachment.transport_of a
+    }
 
-/// The state with a running server's handle. Called once, by the IO half, right
-/// after `LspTransport.start` succeeds and the handshake answers `ready`.
+/// The state with one more attachment: a server that has handshaked and serves
+/// `languages`. Called once per server by the IO half, right after
+/// `LspTransport.start` succeeds and the handshake answers `ready`.
+pub def EditorState.with_attachment (st : EditorState) (a : Attachment) : EditorState :=
+    { st with attachments := List.append (EditorState.attachments_of st)
+        (List.cons a List.empty) }
+
+/// The state with a running server's handle, serving `language` only.
+///
+/// THE SINGLE-LANGUAGE FORM, kept because it is what a caller that has just spawned one
+/// server knows: a new attachment serving `language`, with a fresh session. A caller with
+/// the registry in hand should prefer `Languages.languages_for_server` and
+/// `EditorState.with_attachment`.
+def EditorState.with_transport_for (st : EditorState) (language : String)
+    (t : Shared Child) (session : LspSession) : EditorState :=
+    let a : Attachment :=
+        { server := language, languages := List.cons language List.empty,
+            transport := Option.some t, session := session } in
+    EditorState.with_attachment st a
+
+/// The state with a running server's handle, on the attachment serving the active
+/// buffer's language. Called once, by the IO half, right after `LspTransport.start`
+/// succeeds and the handshake answers `ready`.
 pub def EditorState.with_transport (st : EditorState) (t : Shared Child) : EditorState :=
-    { st with transport := Option.some t }
+    EditorState.with_transport_for st (EditorState.active_language st) t
+        (LspSession.new (EditorState.rows_of st) (EditorState.cols_of st))
 
 /// The state with its LSP session FOLDED: `f` runs over the current session
 /// (or a fresh one, when `none`), so `lsp_frame`'s fold cannot forget to write
 /// the result back.
+///
+/// A FOLD WITH NO ATTACHMENT CHANGES NOTHING, rather than inventing a session with no
+/// process behind it: a session whose every request would report "not started" is not a
+/// session, and creating one would make `lsp_session_of` answer `some` on an LSP-less
+/// run.
 pub def EditorState.with_lsp_update (st : EditorState) (f : LspSession -> LspSession)
     : EditorState :=
-    match st {
-        { lsp, .. } =>
-            match lsp {
-                Option.none => st,
-                Option.some session =>
-                    { st with lsp := Option.some (f session) }
-            }
+    match EditorState.attachment_for st (EditorState.active_language st) {
+        Option.none => st,
+        Option.some a => EditorState.with_lsp_session st (f (Attachment.session_of a))
     }
 
 /// The jump waiting for its file to open, or `none`.
@@ -1392,7 +1588,7 @@ pub instance Copy EditorState {
         match st {
             { docs, active, mode, pending, bindings, status, selections, split, focus,
                 scroll, hscroll, rows, cols, registers, picker_files, picker_dir,
-                search_query, search_forward, transport, lsp, pending_jump, drag_anchor,
+                search_query, search_forward, attachments, pending_jump, drag_anchor,
                 last_click, frame, pending_frame, announced, completion_start,
                 lsp_command, options, visible_frame, languages } =>
 
@@ -1411,8 +1607,8 @@ pub instance Copy EditorState {
                         scroll := scroll, hscroll := hscroll, rows := rows, cols := cols,
                         registers := copy_list registers, picker_files := copy_list picker_files,
                         picker_dir := picker_dir, search_query := search_query,
-                        search_forward := search_forward, transport := transport,
-                        lsp := lsp, pending_jump := pending_jump,
+                        search_forward := search_forward, attachments := copy_list attachments,
+                        pending_jump := pending_jump,
                         drag_anchor := drag_anchor, last_click := last_click, frame := frame,
                         pending_frame := pending_frame, announced := copy_list announced,
                         completion_start := completion_start, lsp_command := lsp_command,
@@ -1426,8 +1622,8 @@ pub instance Copy EditorState {
                         scroll := scroll, hscroll := hscroll, rows := rows, cols := cols,
                         registers := copy_list registers, picker_files := copy_list picker_files,
                         picker_dir := picker_dir, search_query := search_query,
-                        search_forward := search_forward, transport := transport,
-                        lsp := lsp, pending_jump := pending_jump,
+                        search_forward := search_forward, attachments := copy_list attachments,
+                        pending_jump := pending_jump,
                         drag_anchor := drag_anchor, last_click := last_click, frame := frame,
                         pending_frame := pending_frame, announced := copy_list announced,
                         completion_start := completion_start, lsp_command := lsp_command,

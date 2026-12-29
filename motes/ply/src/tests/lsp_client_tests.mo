@@ -38,10 +38,24 @@ use tui::types {Key}
 use tui::widgets::dialog {DialogModel}
 use lib::types {Rope, Mode}
 use lib::rope {Rope.of_string, Rope.bytes}
-use lib::model {Document, Document.of_text, Document.with_path,
+use lib::model {Attachment, Document, Document.of_text, Document.with_path,
     Document.diagnostics_of, EditorState, EditorState.init, EditorState.active_doc,
-    EditorState.with_lsp_session, EditorState.lsp_session_of, EditorState.status_of,
-    EditorMsg}
+    EditorState.with_lsp_session, EditorState.with_lsp_session_for, EditorState.lsp_session_of,
+    EditorState.with_attachment, EditorState.attachments_of, EditorState.attachment_for,
+    EditorState.attachment_first, EditorState.status_of,
+    Attachment.server_of, Attachment.languages_of, EditorMsg}
+use lib::languages {Languages, LanguageServer, Languages.mk, Languages.server_for,
+    Languages.languages_for_server, Languages.spec_for, LanguageSpec.name_of}
+
+/// An attachment with no process, for `language`, carrying `session`. The transport is
+/// the empty `Option` deliberately: a session precedes its process, which is the state a
+/// test can build and what every routing test below needs.
+def lg_att (language : String) (session : LspSession) : Attachment :=
+    let langs : List String := List.cons language List.empty in
+    let a : Attachment :=
+        { server := language, languages := langs, transport := Option.none
+            , session := session } in
+    a
 use lib::commands {update, cmd_goto_definition, cmd_hover, cmd_goto_references,
     cmd_list_references, ply_last_segments, ply_strip_uri_scheme, lsp_transport_report}
 use toolkit::framing {FramingMode, FrameRead, framing_read, frame_body, frame_rest, is_need_more}
@@ -769,6 +783,131 @@ def lsp_ready_state_at (text : String) (path : String) : EditorState :=
 def session_pair (session : LspSession) : LspSession :=
     match session {
         _ => session
+    }
+
+// ── Routing: which server answers for which buffer ───────────────────────
+//
+// THE POINT OF THE ATTACHMENT LIST. With one server there is nothing to route; with two,
+// a `gd` in a Rust buffer must ask rust-analyzer and one in a Monad buffer must ask
+// `monad lsp`. These tests build both attachments and check the lookup picks by language.
+
+/// A named buffer with `language` set, over `text`.
+def lg_lang_state (language : String) (text : String) (path : String) : EditorState :=
+    let doc : Document := Document.with_path (Document.of_text text) path in
+    let d2 : Document := Document.with_language doc language in
+    EditorState.init d2 24 80
+
+/// Two attachments, and the state holding both: `rust` and `monad`.
+def lg_two_langs (language : String) : EditorState :=
+    let st0 : EditorState := lg_lang_state language "def x : I64 := 1" "/t/main.mo" in
+    let with_rust : EditorState :=
+        EditorState.with_attachment st0 (lg_att "rust" lsp_ready_session) in
+    EditorState.with_attachment with_rust
+        (lg_att "monad" (lsp_refs_waiting_of lsp_ready_session))
+
+/// A MONAD BUFFER GETS THE MONAD SESSION, by its own language, not the first attachment.
+/// The two sessions differ in what is in flight, so "the first one" is distinguishable
+/// from "the right one".
+#[test]
+def test_a_buffer_gets_the_server_for_its_language : Bool :=
+    let st : EditorState := lg_two_langs "monad" in
+    match EditorState.lsp_session_of st {
+        Option.none => false,
+        Option.some s => I64.beq (List.length (LspSession.inflight_of s)) 1
+    }
+
+/// A RUST BUFFER GETS THE RUST SESSION.
+#[test]
+def test_another_language_gets_its_own_server : Bool :=
+    let st : EditorState := lg_two_langs "rust" in
+    match EditorState.lsp_session_of st {
+        Option.none => false,
+        Option.some s => List.is_empty (LspSession.inflight_of s)
+    }
+
+/// A LANGUAGE NO ATTACHMENT CLAIMS FALLS BACK TO THE FIRST, which is the pre-registry
+/// behaviour: a user who set one server up and did not enumerate every language keeps
+/// their LSP.
+#[test]
+def test_an_unclaimed_language_falls_back_to_the_first : Bool :=
+    let st : EditorState := lg_two_langs "text" in
+    match EditorState.lsp_session_of st {
+        Option.none => false,
+        Option.some s => List.is_empty (LspSession.inflight_of s)
+    }
+
+/// NO ATTACHMENT IS `none`, not a fabricated session: an LSP-less run must report the
+/// gate rather than a session whose every request would say "not started".
+#[test]
+def test_no_attachment_is_no_session : Bool :=
+    let st : EditorState := EditorState.init (Document.of_text "x") 24 80 in
+    match EditorState.lsp_session_of st {
+        Option.none => true,
+        Option.some _ => false
+    }
+
+/// `with_lsp_session` ON A BARE STATE CREATES A TRANSPORT-LESS ATTACHMENT rather than
+/// silently dropping the session -- that is what keeps a session representable before its
+/// process exists.
+#[test]
+def test_recording_a_session_creates_a_transport_less_attachment : Bool :=
+    let st : EditorState := EditorState.init (Document.of_text "x") 24 80 in
+    let grown : EditorState := EditorState.with_lsp_session st lsp_ready_session in
+    Bool.and (I64.beq (List.length (EditorState.attachments_of grown)) 1)
+        (match EditorState.lsp_session_of grown {
+            Option.none => false,
+            Option.some _ => true
+        })
+
+/// A SESSION IS FOLDED INTO THE RIGHT ATTACHMENT, leaving the other one alone. The
+/// failure this pins: a fold that overwrote the first attachment would make a Monad
+/// request clobber rust-analyzer's session.
+#[test]
+def test_folding_a_session_leaves_the_other_server_alone : Bool :=
+    let st : EditorState := lg_two_langs "monad" in
+    let updated : EditorState :=
+        EditorState.with_lsp_session_for st "monad" (LspSession.new 24 80) in
+    match EditorState.lsp_session_of updated {
+        Option.none => false,
+        Option.some s => Bool.and (List.is_empty (LspSession.inflight_of s))
+            (I64.beq (List.length (EditorState.attachments_of updated)) 2)
+    }
+
+/// THE REGISTRY ANSWERS WHICH LANGUAGES ONE SERVER SERVES, so one process can be spawned
+/// for a pair -- the fact `languages.toml`'s shared-table shape exists to expose.
+#[test]
+def test_the_registry_lists_the_languages_one_server_serves : Bool :=
+    let text : String :=
+        String.concat_all [
+            "[language-server.shared]\ncommand = \"ls\"\n\n",
+            "[[language]]\nname = \"alpha\"\nextensions = [\"a\"]\nserver = \"shared\"\n\n",
+            "[[language]]\nname = \"beta\"\nextensions = [\"b\"]\nserver = \"shared\"\n",
+        ] in
+    match Languages.parse text {
+        Result.err _ => false,
+        Result.ok reg => lg_both_names (Languages.languages_for_server reg "shared")
+    }
+
+/// Both names present, consuming the list once.
+#[terminating]
+def lg_both_names (names : List String) : Bool :=
+    lg_has_name names "alpha" "beta"
+
+/// `alpha` then `beta`, each consuming the tail the previous left: two reads of one
+/// `List` binder would be the affine misuse.
+#[partial]
+def lg_has_name (names : List String) (a : String) (b : String) : Bool :=
+    match names {
+        List.empty => false,
+        List.cons one rest =>
+            if String.beq one a then lg_has_one rest b else lg_has_name rest a b
+    }
+
+#[partial]
+def lg_has_one (names : List String) (want : String) : Bool :=
+    match names {
+        List.empty => false,
+        List.cons one rest => if String.beq one want then true else lg_has_one rest want
     }
 
 // ── The fold: EditorMsg.lsp_frame ───────────────────────────────────────

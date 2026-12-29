@@ -22,10 +22,12 @@
 // nonexistent path as a scratch buffer would silently turn `ply typo.mo`
 // into an empty buffer whose save then creates the file.
 
-use lib::model {Document, Document.of_text, Document.of_file,
+use lib::model {Attachment, Document, Document.of_text, Document.of_file,
     Document.language_for_path, Document.language_of, Document.text_of,
     Document.path_of, EditorState, EditorState.init, EditorState.with_bindings,
     EditorState.with_options, EditorState.with_lsp_command,
+    EditorState.with_attachment, EditorState.attachments_of, EditorState.active_language,
+    EditorState.languages_of,
 
     EditorState.with_status, EditorState.with_announced, EditorMsg, on_event}
 use lib::commands {update, Registry.default, unknown_commands}
@@ -35,6 +37,8 @@ use lib::lsp_client {LspSession, LspSession.new}
 use lib::lsp_transport {LspTransport.start, LspTransport.handshake, LspTransport.dispose,
     LspTransport.did_open, LspTransport.close}
 use std::process {Child}
+
+use std::list {List.contains_by}
 use lib::config {Config, Config.empty, Config.parse, Config.merge, Config.bindings_of_all,
     Config.problems_of_all, Config.options_of_all, Config.lsp_of_all, Options,
     LspCommand}
@@ -42,8 +46,9 @@ use lib::config {Config, Config.empty, Config.parse, Config.merge, Config.bindin
 use std::path {Path}
 use toolkit::docstore {docstore_uri_of_path}
 use lib::keymap {Binding, Keymap.default_bindings}
-use lib::languages {Languages, LoadedLanguages, Languages.empty, Languages.merge,
-    Languages.parse, ParseProblems, ParseProblems.show}
+use lib::languages {Languages, LanguageServer, LoadedLanguages, Languages.empty,
+    Languages.merge, Languages.parse, Languages.servers_of, ParseProblems,
+    ParseProblems.show}
 use tui::tui {App, run_app}
 use tui::terminal {Terminal.size}
 use std::stream {StreamError, StreamError.is_not_found}
@@ -438,21 +443,42 @@ def run_editor (st : EditorState) : IO I64 := do {
     let attached <- lsp_attach st (EditorState.lsp_command_of st);
     let app : App EditorState EditorMsg := ply_app attached;
     let _ <- run_app app;
-    // THE SERVER IS CLOSED BEFORE THIS PROCESS EXITS, not left to reap itself.
-    // A spawned child outliving the loop means its pipe and any thread the
-    // runtime gave it are torn down by process exit rather than by us, which
-    // races the collector during teardown (the crash this def exists to stop).
-    // Closing here is one call and makes the ordering ours.
+    // THE SERVERS ARE CLOSED BEFORE THIS PROCESS EXITS, not left to reap themselves.
+    // A spawned child outliving the loop means its pipe and any thread the runtime
+    // gave it are torn down by process exit rather than by us, which races the
+    // collector during teardown (the crash this def exists to stop). Closing here is
+    // one call per attachment and makes the ordering ours.
     let _ <- lsp_close attached;
     return 0
 }
 
-/// Close the attached server, if any. `Proc.wait` reaps it; a scratch run with
-/// no server is `none` and costs one `match`.
+/// Close every attached server. `Proc.wait` reaps each; a scratch run with no server
+/// has an empty list and costs one `match`.
+///
+/// EVERY ATTACHMENT, not the first: with one server per language there is more than one
+/// process to reap, and reaping only the first would leave the others to process exit --
+/// the teardown race the comment in `run_editor` names.
 def lsp_close (st : EditorState) : IO I64 :=
-    match EditorState.transport_of st {
-        Option.none => IO.pure 0,
-        Option.some t => LspTransport.close t
+    lsp_close_all (EditorState.attachments_of st) 0
+
+#[terminating]
+def lsp_close_all (as : List Attachment) (last : I64) : IO I64 :=
+    match as {
+        List.empty => IO.pure last,
+        List.cons one rest => lsp_close_one rest (Attachment.transport_of one) last
+    }
+
+/// One attachment's process, when it has one. A transport-less attachment -- a session
+/// that never got a server -- has nothing to reap.
+#[partial]
+def lsp_close_one (rest : List Attachment) (found : Option (Shared Child)) (last : I64)
+    : IO I64 :=
+    match found {
+        Option.none => lsp_close_all rest last,
+        Option.some t => do {
+            let code <- LspTransport.close t;
+            lsp_close_all rest code
+        }
     }
 
 // ── Attaching the LSP server (Phase 6) ───────────────────────────────────
@@ -476,23 +502,150 @@ def lsp_close (st : EditorState) : IO I64 :=
 /// The server command's variable.
 pub def lsp_server_var : String := "PLY_LSP_SERVER"
 
-/// Attach a server when the config or the environment names one; otherwise return `st`.
+/// Attach the servers the registry names, plus the legacy configured one; otherwise
+/// return `st`.
 ///
-/// THE CONFIGURED COMMAND IS A PARAMETER rather than read here, because this def is IO
-/// and the config has already been parsed and merged by the caller -- reading the file a
-/// second time would be a second answer to the same question.
+/// TWO SOURCES, AND THE REGISTRY WINS. A `languages.toml` `[language-server.<name>]` row
+/// is the shape that can express several servers for several languages, so it is what
+/// this def spawns. The `[lsp]` table in `config.toml` and `PLY_LSP_SERVER` are kept as
+/// ONE MORE server -- the pre-registry surface, and the one the transport tests use --
+/// and are tried only when the registry named nothing. Spawning both when both exist
+/// would put two servers on one language, which is a coin flip for every request.
+///
+/// EVERY FAILURE IS A STATUS LINE and the other servers stay attached: one language's
+/// misconfigured command must not take the editor's LSP away from the others.
 def lsp_attach (st : EditorState) (configured : Option LspCommand) : IO EditorState :=
-    // THE CONFIG'S `[lsp]` TABLE WINS, and the environment is the fallback it has always
-    // been. That order is deliberate: a file in the project can pin the server the
-    // project's sources need, while an operator with no config file (or the transport
-    // tests) still names one variable.
-    //
-    // THE COMMAND IS SPLIT OUT FIRST, so the match branches on a plain value rather than
-    // reading a record inside each arm.
+    // THE CONFIG'S `[lsp]` TABLE WINS OVER THE ENVIRONMENT, and the environment is the
+    // fallback it has always been. That order is deliberate: a file in the project can
+    // pin the server the project's sources need, while an operator with no config file
+    // (or the transport tests) still names one variable.
     let named : Option (Pair String (List String)) := lsp_command_parts configured in
     match named {
-        Option.some parts => lsp_attach_split st parts,
+        Option.some parts => lsp_attach_all st parts,
         Option.none => lsp_attach_env st
+    }
+
+/// Spawn the registry's servers, then the configured one if the registry named none.
+///
+/// THE CONFIGURED SERVER IS NOT ADDED WHEN THE REGISTRY HAS ONE, which is the decision
+/// that keeps one process per language: a `languages.toml` that names `monad lsp` and a
+/// `config.toml` `[lsp]` that also names it would otherwise spawn it twice, and the
+/// second would refuse to start on the same root.
+def lsp_attach_all (st : EditorState) (parts : Pair String (List String)) : IO EditorState := do {
+    let from_registry <- lsp_attach_registry st;
+    match EditorState.attachments_of from_registry {
+        List.cons _ _ => return from_registry,
+        List.empty => lsp_attach_split from_registry parts
+    }
+}
+
+/// One attachment per `[language-server.<name>]` row, each spawned with the languages
+/// that name it.
+///
+/// THE LANGUAGE LIST IS `Languages.languages_for_server`, so a server two languages name
+/// gets ONE process serving both -- which is what `languages.toml`'s shared-table shape
+/// was for. A row whose command will not spawn is reported and skipped, leaving the rest.
+def lsp_attach_registry (st : EditorState) : IO EditorState :=
+    lsp_attach_servers st (Languages.servers_of (EditorState.languages_of st))
+
+#[partial]
+def lsp_attach_servers (st : EditorState) (servers : List LanguageServer) : IO EditorState :=
+    match servers {
+        List.empty => IO.pure st,
+        List.cons one rest => do {
+            let shared := one;
+            let name : String := LanguageServer.name_of shared;
+            let command : String := LanguageServer.command_of shared;
+            let args : List String := LanguageServer.args_of shared;
+            let langs : List String :=
+                Languages.languages_for_server (EditorState.languages_of st) name;
+            let grown <- lsp_attach_one st name command args langs;
+            lsp_attach_servers grown rest
+        }
+    }
+
+/// Spawn one server and handshake it; the state grows by an attachment on success and by
+/// a status line on failure.
+///
+/// THE LANGUAGE LIST IS PASSED THROUGH TO THE ATTACHMENT, so a buffer finds its server
+/// by its own language name. An EMPTY list is kept rather than replaced: it means no
+/// `[[language]]` row named this server, which is a real configuration (a row written
+/// ahead of the language that will use it), and the attachment is still the first one a
+/// buffer with no match falls back to.
+def lsp_attach_one (st : EditorState) (server : String) (command : String)
+    (args : List String) (langs : List String) : IO EditorState := do {
+    let spawned <- LspTransport.start command args;
+    match spawned {
+        Result.err e => return (EditorState.with_status st (lsp_attach_failed e)),
+        Result.ok t => lsp_attach_spawned st server langs t
+    }
+}
+
+/// The handshake for the process just spawned, then the attachment.
+def lsp_attach_spawned (st : EditorState) (server : String) (langs : List String)
+    (t : Shared Child) : IO EditorState := do {
+    let root : String := "file:///";
+    let got <- LspTransport.handshake t
+        (LspSession.new (EditorState.rows_of st) (EditorState.cols_of st)) root;
+    match got {
+        Result.err e => do {
+            // NOTHING TO KEEP: a session that could not handshake has no recoverable
+            // state, so its process is torn down rather than left holding a pipe nobody
+            // reads.
+            let _ <- LspTransport.dispose t;
+            return (EditorState.with_status st (lsp_attach_failed e))
+        },
+        Result.ok session => lsp_attach_kept st server langs t session
+    }
+}
+
+/// Keep the handshaked server: record the attachment, then tell it about the buffer.
+///
+/// `session` GOES TO AN ANNOTATED DEF for the reason the old attach path documented: a
+/// binder out of `Result`'s GENERIC field is attributed with the DECLARED type variable,
+/// so `LspSession`'s own `Copy` instance cannot match it in an unannotated position
+/// (`plans/type-system/univalence.md`). As a written-type parameter it can.
+def lsp_attach_kept (st : EditorState) (server : String) (langs : List String)
+    (t : Shared Child) (session : LspSession) : IO EditorState :=
+    let a : Attachment :=
+        { server := server, languages := langs, transport := Option.some t,
+            session := session } in
+    let attached : EditorState := EditorState.with_attachment st a in
+    // ANNOUNCE THE BUFFER TO THE SERVER THAT SERVES ITS LANGUAGE, and only to that one:
+    // a `didOpen` sent to a rust-analyzer for a Monad buffer would make it diagnose a
+    // language it cannot parse.
+    lsp_attach_announce attached t session (EditorState.active_language st)
+        (Attachment.languages_of a)
+
+/// The announcement decision, split out so `langs` reaches only ONE def: it is read for
+/// the membership test and nowhere else, because the attachment above already took it.
+def lsp_attach_announce (st : EditorState) (t : Shared Child) (session : LspSession)
+    (language : String) (langs : List String) : IO EditorState :=
+    if lsp_serves language langs
+    then lsp_open_buffers st t session
+    else IO.pure st
+
+/// Whether a server serving `langs` should be told about a buffer in `language`.
+///
+/// AN EMPTY LIST ANNOUNCES: it means no `[[language]]` row named this server, and such an
+/// attachment is the one a buffer with no match falls back to
+/// (`EditorState.attachment_for`), so it must be told about that buffer or the fallback
+/// would attach a server that knows nothing.
+def lsp_serves (language : String) (langs : List String) : Bool :=
+    match langs {
+        List.empty => true,
+        List.cons one rest => lsp_serves_any language rest (String.beq one language)
+    }
+
+/// The membership walk over the rest, carrying what was found so each def reads `langs`
+/// exactly once: reading it for `is_empty` and again for `contains` is two uses of one
+/// binder, which the affine rule refuses for a `List`.
+#[partial]
+def lsp_serves_any (language : String) (langs : List String) (found : Bool) : Bool :=
+    match langs {
+        List.empty => found,
+        List.cons one rest =>
+            lsp_serves_any language rest (Bool.or found (String.beq one language))
     }
 
 /// A configured command as `(program, args)`.
@@ -506,10 +659,15 @@ def lsp_command_parts (c : Option LspCommand) : Option (Pair String (List String
                 (LspCommand.args_of shared))
     }
 
-/// Spawn the configured server.
+/// Spawn the configured server, as a server whose language list is the ACTIVE buffer's.
+///
+/// THE LEGACY PATH GETS THE ACTIVE LANGUAGE rather than an empty list, so that a
+/// `config.toml` `[lsp]` run still routes: a buffer in that language finds the
+/// attachment, and one in another language falls back to it -- which is exactly the
+/// behaviour before the registry existed.
 def lsp_attach_split (st : EditorState) (parts : Pair String (List String)) : IO EditorState :=
     match parts {
-        Pair.pair command args => lsp_attach_named st command args
+        Pair.pair command args => lsp_attach_legacy st command args
     }
 
 /// The environment half of `lsp_attach`: `PLY_LSP_SERVER` and one argument.
@@ -517,72 +675,21 @@ def lsp_attach_env (st : EditorState) : IO EditorState := do {
     let cmd <- IO.get_env lsp_server_var;
     match cmd {
         Option.none => return st,
-        Option.some command => lsp_attach_command st command
+        Option.some command => lsp_attach_legacy st command ["lsp"]
     }
 }
 
-/// A configured server: run it with the arguments the file named.
+/// A configured or environment-named server: spawn it, handshake, attach.
 ///
-/// THE ARGUMENTS ARE THE FILE'S, so a server that needs `--stdio` gets it without anyone
-/// quoting it into one shell line. `lsp_attach_command` is the environment path's spawn and
-/// takes one argument by construction, so the two differ only in how the argv is built.
-def lsp_attach_named (st : EditorState) (command : String) (args : List String) : IO EditorState := do {
-    let spawned <- LspTransport.start command args;
-    match spawned {
-        Result.err e => return (EditorState.with_status st (lsp_attach_failed e)),
-        Result.ok t => lsp_attach_handshake st t
-    }
-}
-
-/// Spawn `command lsp`, handshake, and attach the handle. Every failure is a
-/// status line with the editor otherwise untouched.
-def lsp_attach_command (st : EditorState) (command : String) : IO EditorState := do {
-    let spawned <- LspTransport.start command ["lsp"];
-    match spawned {
-        Result.err e => return (EditorState.with_status st (lsp_attach_failed e)),
-        Result.ok t => lsp_attach_handshake st t
-    }
-}
-
-/// The handshake, once a process exists.
-def lsp_attach_handshake (st : EditorState) (t : Shared Child) : IO EditorState := do {
-    let root : String := "file:///";
-    let got <- LspTransport.handshake t (LspSession.new (EditorState.rows_of st) (EditorState.cols_of st)) root;
-    lsp_attach_result st t got
-}
-
-/// The handshake's outcome: attach on success, report and dispose otherwise.
-def lsp_attach_result (st : EditorState) (t : Shared Child) (got : Result String LspSession)
-    : IO EditorState := do {
-    match got {
-        Result.err e => do {
-            // NOTHING TO KEEP: a session that could not handshake has no
-            // recoverable state, so its process is torn down rather than left
-            // holding a pipe nobody reads.
-            let _ <- LspTransport.dispose t;
-            return (EditorState.with_status st (lsp_attach_failed e))
-        },
-        Result.ok session => do {
-            let with_transport : EditorState := EditorState.with_transport st t;
-            // THE SESSION GOES TO AN ANNOTATED DEF, which is where its type is
-            // written: a binder out of `Result`'s GENERIC field is attributed
-            // with the DECLARED type variable, so `LspSession`'s own `Copy`
-            // instance cannot match it here (`plans/type-system/univalence.md`).
-            // As a written-type parameter it can, and the two reads below are
-            // then ordinary shared reads.
-            lsp_attach_session with_transport t session
-        }
-    }
-}
-
-/// Attach a handshaked session: record it on the state, then tell the server
-/// about the first buffer. Split out so `session` carries a WRITTEN type and
-/// `Copy LspSession` resolves -- which is what lets the two reads below share it.
-def lsp_attach_session (st : EditorState) (t : Shared Child) (session : LspSession)
-    : IO EditorState := do {
-    let attached : EditorState := EditorState.with_lsp_session st session;
-    lsp_open_buffers attached t session
-}
+/// THE ARGUMENTS ARE THE FILE'S when the file named them, so a server that needs
+/// `--stdio` gets it without anyone quoting it into one shell line; the environment path
+/// passes `lsp`, which is this repository's own server's argument. The attachment records
+/// the ACTIVE buffer's language as the one it serves, so a buffer in another language
+/// falls back to it rather than being claimed by it -- the pre-registry behaviour.
+def lsp_attach_legacy (st : EditorState) (command : String) (args : List String)
+    : IO EditorState :=
+    lsp_attach_one st (EditorState.active_language st) command args
+        (List.cons (EditorState.active_language st) List.empty)
 
 /// TELL THE SERVER ABOUT THE FIRST BUFFER, or it has nothing to have an opinion
 /// about. A handshake only establishes who is talking; `didOpen` is what makes
