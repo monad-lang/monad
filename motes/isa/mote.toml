@@ -33,3 +33,15 @@ workspace = true
 
 [dependencies.std]
 workspace = true
+
+# A5 remainder: the ELF loader (`src/elf_load.mo`) reads the parsed
+# record from `motes/elf` (and `Endian` from `parsec`). The loader
+# itself is pure -- it takes the record and the file as a `List U8` --
+# so the native-backed `InputBytes`/`Buf` parse path stays at the
+# caller's boundary (the differential harness), exactly where the A2
+# harness used to trust llvm-objcopy.
+[dependencies.elf]
+workspace = true
+
+[dependencies.parsec]
+workspace = true

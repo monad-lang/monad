@@ -241,6 +241,9 @@ path = "motes/oak"
 [workspace.dependencies.oak_ui]
 path = "motes/oak_ui"
 
+[workspace.dependencies.elf]
+path = "motes/elf"
+
 [workspace.dependencies.parsec]
 path = "motes/parsec"
 
@@ -407,11 +410,12 @@ path = "motes/yaml"
 path = "motes/understory"
 
 # Formal ISA models -- Track A of
-# plans/bootstrapping/isa-formalization-and-verified-compiler.md. A pure
-# leaf over `init` (the model touches no native; the differential tests
-# against `U32` are the trusted boundary). `proofs/src/isa/` (A3) will be
-# its first consumer; like `understory`, nothing in the compiler imports
-# it yet, so the bootstrap scan is untouched.
+# plans/bootstrapping/isa-formalization-and-verified-compiler.md. The machine
+# model and the A5 ELF loader are pure (no native); the loader sits over
+# `motes/elf`/`parsec`, whose InputBytes parse path is native-backed and
+# stays at the caller's boundary. `proofs/src/isa/` (A3) will be its first
+# consumer; like `understory`, nothing in the compiler imports it yet, so
+# the bootstrap scan is untouched.
 [workspace.dependencies.isa]
 path = "motes/isa"
 

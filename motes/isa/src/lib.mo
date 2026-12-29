@@ -20,7 +20,13 @@ pub use lib::rv64 {
     rv64_state_mk, rv64_state_zero,
     rv64_decode, rv64_step, rv64_run, rv64_run_halt,
     rv64_reg, rv64_pc, rv64_mem_read, rv64_expect,
-    rv64_load, rv64_load_bytes, rv64_set_pc, rv64_set_reg,
+    rv64_load, rv64_load_bytes, rv64_write_byte, rv64_set_pc, rv64_set_reg,
     rv64_proc_mk, rv64_proc_zero, rv64_proc_step, rv64_proc_run_halt,
     rv64_proc_reg, rv64_proc_output, rv64_proc_output_beq, rv64_proc_expect,
+}
+
+// A5 remainder: ELF loading -- pure, over the parsed record and the
+// file bytes; the native-backed parse path stays at the caller.
+pub use lib::elf_load {
+    rv64_load_elf,
 }

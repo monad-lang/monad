@@ -729,6 +729,14 @@ pub def rv64_load_bytes (base : Word) (bytes : List Word) (s : RV64State) : RV64
             rv64_state_mk xregs pc (load_bytes_into base bytes memory)
     }
 
+/// Write one byte word at `addr` (the low 8 bits of `v` are stored).
+/// For the A5 ELF loader, which copies PT_LOAD segments byte by byte.
+pub def rv64_write_byte (addr : Word) (v : Word) (s : RV64State) : RV64State :=
+    match s {
+        { xregs, pc, memory } =>
+            rv64_state_mk xregs pc (mem_write addr (word_take n8 v) memory)
+    }
+
 /// `#[terminating bytes]`: same transformed-sibling shape as `load_into`
 /// above (address advanced, memory accumulated); the measure names the
 /// parameter that structurally descends, and it holds.
