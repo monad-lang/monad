@@ -252,7 +252,8 @@ def cb_vm_loop (vm : CbVm) : CbVmStop :=
 #[terminating]
 def cb_vm_dispatch (vm : CbVm) (w : I64) : CbVmStep :=
     if I64.beq w cb_op_halt then cb_vm_op_halt vm
-    else if I64.beq w cb_op_const_undefined then CbVmStep.cb_vm_go (cb_vm_push (cb_vm_advance vm 0i64) CbVal.cb_undefined)
+    else if I64.beq w cb_op_const_undefined then
+        CbVmStep.cb_vm_go (cb_vm_push (cb_vm_advance vm 0i64) CbVal.cb_undefined)
     else if I64.beq w cb_op_const_null then CbVmStep.cb_vm_go (cb_vm_push (cb_vm_advance vm 0i64) CbVal.cb_null)
     else if I64.beq w cb_op_const_true then CbVmStep.cb_vm_go (cb_vm_push (cb_vm_advance vm 0i64) (cb_bool_of true))
     else if I64.beq w cb_op_const_false then CbVmStep.cb_vm_go (cb_vm_push (cb_vm_advance vm 0i64) (cb_bool_of false))

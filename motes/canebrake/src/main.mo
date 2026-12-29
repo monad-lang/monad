@@ -24,7 +24,9 @@ use lib::ast {CbScript.render}
 use lib::test262 {cb_test262_run}
 
 def usage : String :=
-    "usage: canebrake run FILE [--fuel N] [--interp]\n       canebrake lex FILE\n       canebrake parse FILE\n       canebrake test262 DIR [--limit N] [--fuel N] [--harness DIR]"
+    String.concat "usage: canebrake run FILE [--fuel N] [--interp]\n       canebrake lex FILE\n"
+        (String.concat "       canebrake parse FILE\n"
+            "       canebrake test262 DIR [--limit N] [--fuel N] [--harness DIR]")
 
 def main (args : List String) : IO I64 :=
     match args {
