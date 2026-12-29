@@ -124,6 +124,33 @@ pub instance Copy NavModule {
     def copy (e : NavModule) : Pair NavModule NavModule := Pair.pair e e
 }
 
+/// `List NavModule` is `Copy`: an entry is two `String`s, so a duplicate shares
+/// one spine. REQUIRED, not decorative -- `sidebar` reads the nav list out of a
+/// `Shared` via `Shared.read_with (fn ns => ns)`, whose `[Copy B]` gate needs
+/// this instance.
+///
+/// The comment on `pages_for_modules` used to CLAIM this and `Copy (List Built)`
+/// were declared; neither was. The obligation was skipped rather than reported,
+/// because `read_with`'s lambda binder is unannotated, so the dictionary solver
+/// had no type to solve at -- and the emitted call then duplicated through a
+/// missing instance, which crashed the site build in `monad_get_tag` reading a
+/// sidebar entry. Measured; see `plans/type-system/view-read-map.md` §10.2 for
+/// the same gap reaching `Shared.read`'s replacements.
+///
+/// CONCRETE, not `[Copy A] Copy (List A)`: a parametric instance's premise is
+/// not discharged by this checker.
+pub instance Copy (List NavModule) {
+    def copy (ns : List NavModule) : Pair (List NavModule) (List NavModule) := Pair.pair ns ns
+}
+
+/// `List Built` is `Copy`: `Built` is an immutable path list plus one immutable
+/// markup tree, so a duplicate shares one spine. REQUIRED for
+/// `pages_for_modules`'s `Shared.read_with` result, for the reason
+/// `Copy (List NavModule)` gives.
+pub instance Copy (List Built) {
+    def copy (bs : List Built) : Pair (List Built) (List Built) := Pair.pair bs bs
+}
+
 /// Every module of a mote as a sidebar entry, in the mote's own order.
 #[partial]
 pub def DocRender.nav_modules (mods : List DocModule) : List NavModule :=
