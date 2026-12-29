@@ -47,8 +47,9 @@
 use init::shared {Shared}
 use dl::load {Contracted, Dl.mount, Dl.lookup, MountError, MountError.show}
 use dl::sym {Sym, Marshal, SymSignature, LookupError, LookupError.show, contract_sig,
-    Signature.unit_to_i64, Signature.i64_to_i64, Signature.i64_i64_to_i64}
-use dl::call {Sym.call0_i, Sym.call1_i, Sym.call2_ii}
+    Signature.unit_to_i64, Signature.i64_to_i64, Signature.i64_i64_to_i64,
+    Signature.string_i64_to_i64, Signature.i64_to_unit}
+use dl::call {Sym.call0_i, Sym.call1_i, Sym.call1_v, Sym.call2_ii, Sym.call2_si}
 use contract::contract {Contract, Assumptions, Identity, Contract.render}
 use contract::shape {SymSig, AbiShape}
 
@@ -56,7 +57,7 @@ use contract::shape {SymSig, AbiShape}
 // classes are mapped onto exactly these constructors, so the tree-sitter path and the
 // lexical path produce the SAME kind of token and `view.mo`'s three-layer merge needs
 // no second code path.
-use lib::highlight {TokenKind}
+use lib::highlight {Token, TokenKind}
 
 // ── The contract this module expects ──────────────────────────────────────
 
@@ -119,6 +120,14 @@ def ts_two_i64_sig : SymSignature (I64 -> I64 -> I64) := Signature.i64_i64_to_i6
 /// because `mount` is never called (see this file's header).
 def ts_one_i64_sig : SymSignature (I64 -> I64) := Signature.i64_to_i64
 
+/// `String -> I64 -> I64`: the parse slot's shape, and `Dl.call2_si`'s. A separate
+/// descriptor from `ts_two_i64_sig` on purpose -- both render two arguments and only the
+/// first one's SHAPE differs, which is exactly the confusion `Marshal.same` exists for.
+def ts_string_i64_sig : SymSignature (String -> I64 -> I64) := Signature.string_i64_to_i64
+
+/// `I64 -> Unit`: the tree free's shape.
+def ts_one_unit_sig : SymSignature (I64 -> Unit) := Signature.i64_to_unit
+
 /// An export, from a `Marshal` rather than from hand-written shapes -- so the
 /// contract this module mounts against is built by the SAME function `Dl.lookup`
 /// builds each symbol's expectation from (`contract_sig`). That is the property that
@@ -178,13 +187,22 @@ pub struct Shim {
     root_span : Sym (I64 -> I64),
     /// `ply_ts_root_named_child(tree, index) -> span`.
     named_child : Sym (I64 -> I64 -> I64),
+    /// `ply_ts_root_named_children(tree) -> count`. One argument: the C walks the ROOT.
+    named_children : Sym (I64 -> I64),
     /// `ply_ts_class_at(tree, offset) -> class`.
     class_at : Sym (I64 -> I64 -> I64),
     /// `ply_ts_has_error(tree) -> 0|1`. ONE ARGUMENT. The first cut declared this
     /// `Unit -> I64` while `Shim.syntax_error` took a `tree` it never passed --
     /// `Sym.call0_i` on a one-argument function, which is the measured
     /// `monad_get_field` crash `std::dl` documents, not merely a wrong answer.
-    has_error : Sym (I64 -> I64)
+    has_error : Sym (I64 -> I64),
+    /// `ply_ts_parse(parser, text, len) -> tree`, through `Sym.call2_si`: the text
+    /// crosses as the runtime's own `(char*, length)` and the parser cookie is the
+    /// second word. THIS SLOT IS WHY `Dl.call2_si` EXISTS -- before it, no bridge
+    /// passed a `String` and a word, so the slot was describable and uncallable.
+    parse : Sym (String -> I64 -> I64),
+    /// `ply_ts_tree_free(tree) -> ()`: the other half of `parse`, on the hot path.
+    tree_free : Sym (I64 -> Unit)
 }
 
 /// A `Shim` is a record of handles into a library that stays open for the editor's
@@ -194,11 +212,15 @@ pub instance Copy Shim {
         let one : Shim :=
             { parser_new := s.parser_new, set_language := s.set_language,
                 root_span := s.root_span, named_child := s.named_child,
-                class_at := s.class_at, has_error := s.has_error } in
+                named_children := s.named_children,
+                class_at := s.class_at, has_error := s.has_error, parse := s.parse,
+                tree_free := s.tree_free } in
         let two : Shim :=
             { parser_new := s.parser_new, set_language := s.set_language,
                 root_span := s.root_span, named_child := s.named_child,
-                class_at := s.class_at, has_error := s.has_error } in
+                named_children := s.named_children,
+                class_at := s.class_at, has_error := s.has_error, parse := s.parse,
+                tree_free := s.tree_free } in
         Pair.pair one two
 }
 
@@ -274,137 +296,133 @@ def ts_check_abi (c : Contracted) (abi_sym : Sym (Unit -> I64))
     }
 }
 
-/// Resolve the slots the hot path needs, one per def so each `Contracted` binder is
-/// spent on the single `Dl.lookup` that consumes it.
+/// Resolve every slot, one per def so each `Contracted` binder is spent on the single
+/// `Dl.lookup` that consumes it.
 ///
-/// `ply_ts_parse` IS NOT RESOLVED: its shape (three words, the middle one a text
-/// pointer) has no `Sym.call*` bridge, so a `Sym` for it could not be called. It is
-/// described in `ts_contract` so the mount gate agrees with the C side, and this
-/// list stops where callability stops.
-def ts_slots (c : Contracted) : IO (Result TsError Shim) := do {
-    let r1 <- Dl.lookup c "ply_ts_parser_new" ts_unit_i64_sig;
-    match r1 {
+/// NINE SLOTS, and the chain shape is forced rather than chosen: `Contracted` is affine
+/// (one `dlmount` per handle), so a def that looked two symbols up from the same binder
+/// would be an affine misuse. Each step therefore spends `c` once and hands the typed
+/// symbol to the next, which also means a missing slot fails with the name `Dl.lookup`
+/// reports rather than at the first call.
+///
+/// ORDER MATTERS ONLY FOR DIAGNOSTICS: the first missing slot is the one the error names,
+/// so the order is "the ones required for any use" first (`parser_new`, `parse`) and the
+/// refinements after.
+def ts_slots (c : Contracted) : IO (Result TsError Shim) :=
+    ts_lookup_1 c
+
+/// `ply_ts_parser_new`.
+def ts_lookup_1 (c : Contracted) : IO (Result TsError Shim) := do {
+    let r <- Dl.lookup c "ply_ts_parser_new" ts_unit_i64_sig;
+    match r {
         Result.err e => IO.pure (Result.err (TsError.lookup (LookupError.show e))),
-        Result.ok s1 => ts_slot2 c s1
+        Result.ok v => ts_lookup_2 c v
     }
 }
 
-/// The second slot.
-def ts_slot2 (c : Contracted) (parser_new : Sym (Unit -> I64))
+/// `ply_ts_parser_set_language`.
+def ts_lookup_2 (c : Contracted) (parser_new : Sym (Unit -> I64))
     : IO (Result TsError Shim) := do {
-    let r2 <- Dl.lookup c "ply_ts_parser_set_language" ts_two_i64_sig;
-    match r2 {
+    let r <- Dl.lookup c "ply_ts_parser_set_language" ts_two_i64_sig;
+    match r {
         Result.err e => IO.pure (Result.err (TsError.lookup (LookupError.show e))),
-        Result.ok s2 => ts_slot3 c parser_new s2
+        Result.ok v => ts_lookup_3 c parser_new v
     }
 }
 
-/// The third: the root span, a ONE-argument tree slot.
-def ts_slot3 (c : Contracted) (parser_new : Sym (Unit -> I64))
+/// `ply_ts_parse`: the slot that carries the text, `bytes,i64 -> i64`.
+def ts_lookup_3 (c : Contracted) (parser_new : Sym (Unit -> I64))
     (set_language : Sym (I64 -> I64 -> I64)) : IO (Result TsError Shim) := do {
-    let r3 <- Dl.lookup c "ply_ts_root_span" ts_one_i64_sig;
-    match r3 {
+    let r <- Dl.lookup c "ply_ts_parse" ts_string_i64_sig;
+    match r {
         Result.err e => IO.pure (Result.err (TsError.lookup (LookupError.show e))),
-        Result.ok s3 => ts_slot4 c parser_new set_language s3
+        Result.ok v => ts_lookup_4 c parser_new set_language v
     }
 }
 
-/// The fourth: named children of the root, by index.
-def ts_slot4 (c : Contracted) (parser_new : Sym (Unit -> I64))
-    (set_language : Sym (I64 -> I64 -> I64)) (root_span : Sym (I64 -> I64))
+/// `ply_ts_tree_free`.
+def ts_lookup_4 (c : Contracted) (parser_new : Sym (Unit -> I64))
+    (set_language : Sym (I64 -> I64 -> I64)) (parse : Sym (String -> I64 -> I64))
     : IO (Result TsError Shim) := do {
-    let r4 <- Dl.lookup c "ply_ts_root_named_child" ts_two_i64_sig;
-    match r4 {
+    let r <- Dl.lookup c "ply_ts_tree_free" ts_one_unit_sig;
+    match r {
         Result.err e => IO.pure (Result.err (TsError.lookup (LookupError.show e))),
-        Result.ok s4 => ts_slot5 c parser_new set_language root_span s4
+        Result.ok v => ts_lookup_5 c parser_new set_language parse v
     }
 }
 
-/// The fifth: the classifier, which is what the highlighter actually asks.
-def ts_slot5 (c : Contracted) (parser_new : Sym (Unit -> I64))
-    (set_language : Sym (I64 -> I64 -> I64)) (root_span : Sym (I64 -> I64))
-    (named_child : Sym (I64 -> I64 -> I64)) : IO (Result TsError Shim) := do {
-    let r5 <- Dl.lookup c "ply_ts_class_at" ts_two_i64_sig;
-    match r5 {
+/// `ply_ts_root_span`.
+def ts_lookup_5 (c : Contracted) (parser_new : Sym (Unit -> I64))
+    (set_language : Sym (I64 -> I64 -> I64)) (parse : Sym (String -> I64 -> I64))
+    (tree_free : Sym (I64 -> Unit)) : IO (Result TsError Shim) := do {
+    let r <- Dl.lookup c "ply_ts_root_span" ts_one_i64_sig;
+    match r {
         Result.err e => IO.pure (Result.err (TsError.lookup (LookupError.show e))),
-        Result.ok s5 => ts_slot6 c parser_new set_language root_span named_child s5
+        Result.ok v => ts_lookup_6 c parser_new set_language parse tree_free v
     }
 }
 
-/// The sixth, and the assembly. `c` is deliberately NOT shut down (see
-/// `ts_after_mount`), so it is passed and dropped -- naming that intent rather than
-/// leaving an unused affine binder for the checker to refuse.
-def ts_slot6 (c : Contracted) (parser_new : Sym (Unit -> I64))
-    (set_language : Sym (I64 -> I64 -> I64)) (root_span : Sym (I64 -> I64))
-    (named_child : Sym (I64 -> I64 -> I64)) (class_at : Sym (I64 -> I64 -> I64))
+/// `ply_ts_root_named_children`.
+def ts_lookup_6 (c : Contracted) (parser_new : Sym (Unit -> I64))
+    (set_language : Sym (I64 -> I64 -> I64)) (parse : Sym (String -> I64 -> I64))
+    (tree_free : Sym (I64 -> Unit)) (root_span : Sym (I64 -> I64))
     : IO (Result TsError Shim) := do {
-    let r6 <- Dl.lookup c "ply_ts_has_error" ts_one_i64_sig;
-    match r6 {
+    let r <- Dl.lookup c "ply_ts_root_named_children" ts_one_i64_sig;
+    match r {
         Result.err e => IO.pure (Result.err (TsError.lookup (LookupError.show e))),
-        Result.ok s6 =>
+        Result.ok v => ts_lookup_7 c parser_new set_language parse tree_free root_span v
+    }
+}
+
+/// `ply_ts_root_named_child`.
+def ts_lookup_7 (c : Contracted) (parser_new : Sym (Unit -> I64))
+    (set_language : Sym (I64 -> I64 -> I64)) (parse : Sym (String -> I64 -> I64))
+    (tree_free : Sym (I64 -> Unit)) (root_span : Sym (I64 -> I64))
+    (named_children : Sym (I64 -> I64)) : IO (Result TsError Shim) := do {
+    let r <- Dl.lookup c "ply_ts_root_named_child" ts_two_i64_sig;
+    match r {
+        Result.err e => IO.pure (Result.err (TsError.lookup (LookupError.show e))),
+        Result.ok v =>
+            ts_lookup_8 c parser_new set_language parse tree_free root_span named_children v
+    }
+}
+
+/// `ply_ts_class_at`.
+def ts_lookup_8 (c : Contracted) (parser_new : Sym (Unit -> I64))
+    (set_language : Sym (I64 -> I64 -> I64)) (parse : Sym (String -> I64 -> I64))
+    (tree_free : Sym (I64 -> Unit)) (root_span : Sym (I64 -> I64))
+    (named_children : Sym (I64 -> I64)) (named_child : Sym (I64 -> I64 -> I64))
+    : IO (Result TsError Shim) := do {
+    let r <- Dl.lookup c "ply_ts_class_at" ts_two_i64_sig;
+    match r {
+        Result.err e => IO.pure (Result.err (TsError.lookup (LookupError.show e))),
+        Result.ok v => ts_lookup_9 c parser_new set_language parse tree_free root_span
+            named_children named_child v
+    }
+}
+
+/// `ply_ts_has_error`, and the assembly.
+def ts_lookup_9 (c : Contracted) (parser_new : Sym (Unit -> I64))
+    (set_language : Sym (I64 -> I64 -> I64)) (parse : Sym (String -> I64 -> I64))
+    (tree_free : Sym (I64 -> Unit)) (root_span : Sym (I64 -> I64))
+    (named_children : Sym (I64 -> I64)) (named_child : Sym (I64 -> I64 -> I64))
+    (class_at : Sym (I64 -> I64 -> I64)) : IO (Result TsError Shim) := do {
+    let r <- Dl.lookup c "ply_ts_has_error" ts_one_i64_sig;
+    match r {
+        Result.err e => IO.pure (Result.err (TsError.lookup (LookupError.show e))),
+        Result.ok has_error =>
             let shim : Shim := {
                 parser_new := parser_new,
                 set_language := set_language,
                 root_span := root_span,
+                named_children := named_children,
                 named_child := named_child,
                 class_at := class_at,
-                has_error := s6,
+                has_error := has_error,
+                parse := parse,
+                tree_free := tree_free,
             } in
             IO.pure (Result.ok shim)
-    }
-}
-
-// ── Slots as typed calls ──────────────────────────────────────────────────
-
-/// Create a parser: `ply_ts_parser_new()`. 0 means "no cookie".
-///
-/// `Sym.call*` HANDS THE SYMBOL BACK rather than consuming it (`call.mo`'s header:
-/// "`Pair` is the threading shape -- `Shared` was an attempt to avoid it, and it does
-/// not work"), so each bridge below answers `(result, shim)` and the caller threads.
-pub def Shim.new_parser (s : Shim) : IO (Pair I64 Shim) := do {
-    let paired <- Sym.call0_i (Shim.parser_new_of s);
-    match paired {
-        Pair.pair v back => IO.pure (Pair.pair v (Shim.with_parser_new s back))
-    }
-}
-
-/// Point the parser at a grammar: the address `dlsym` produced for the grammar's
-/// exported language function. Answers 1 on success, 0 on failure.
-pub def Shim.attach (s : Shim) (parser : I64) (grammar_fn : I64)
-    : IO (Pair I64 Shim) := do {
-    let paired <- Sym.call2_ii (Shim.set_language_of s) parser grammar_fn;
-    match paired {
-        Pair.pair v back => IO.pure (Pair.pair v (Shim.with_set_language s back))
-    }
-}
-
-/// Whether the current tree has a syntax error anywhere -- the "the grammar is not
-/// keeping up" signal. A partial tree still colors correctly, so this is REPORTED,
-/// never used to suppress highlighting.
-pub def Shim.syntax_error (s : Shim) (tree : I64) : IO (Pair Bool Shim) := do {
-    let paired <- Sym.call1_i (Shim.has_error_of s) tree;
-    match paired {
-        Pair.pair v back =>
-            IO.pure (Pair.pair (Bool.not (I64.beq v 0)) (Shim.with_has_error s back))
-    }
-}
-
-/// The tree-sitter class of `offset`, as a `TokenKind`.
-///
-/// THE SHIM'S CLASS NUMBERS ARE THIS MOTE'S `TokenKind` NUMBERS BY CONSTRUCTION
-/// (`ply_ts_shim.c`'s `TS_CLASS_*` constants), so the mapping is a total match rather
-/// than a table -- and an unrecognized number falls back to `plain`, the safe way to
-/// be wrong.
-pub def Shim.kind_at (s : Shim) (tree : I64) (offset : I64)
-    : IO (Pair TokenKind Shim) := do {
-    let paired <- Sym.call2_ii (Shim.class_at_of s) tree offset;
-    match paired {
-        Pair.pair v back =>
-            // THE CLASS ARRIVES AS AN UNTYPED WORD, so it is named as one before the
-            // ladder reads it -- an inferred binder here is what made the checker
-            // refuse `ts_kind_of_class`.
-            let class_word : I64 := v in
-            IO.pure (Pair.pair (ts_kind_of_class class_word) (Shim.with_class_at s back))
     }
 }
 
@@ -442,40 +460,256 @@ pub def Shim.root_span_of (s : Shim) : Sym (I64 -> I64) :=
 pub def Shim.named_child_of (s : Shim) : Sym (I64 -> I64 -> I64) :=
     match s { { named_child, .. } => named_child }
 
+/// `ply_ts_root_named_children`: the ROOT C takes one cookie, so this is `I64 -> I64` --
+/// the same shape `root_span` has, not the two-word one its name might suggest.
+pub def Shim.named_children_of (s : Shim) : Sym (I64 -> I64) :=
+    match s { { named_children, .. } => named_children }
+
 pub def Shim.class_at_of (s : Shim) : Sym (I64 -> I64 -> I64) :=
     match s { { class_at, .. } => class_at }
 
 pub def Shim.has_error_of (s : Shim) : Sym (I64 -> I64) :=
     match s { { has_error, .. } => has_error }
 
+pub def Shim.parse_of (s : Shim) : Sym (String -> I64 -> I64) :=
+    match s { { parse, .. } => parse }
+
+pub def Shim.tree_free_of (s : Shim) : Sym (I64 -> Unit) :=
+    match s { { tree_free, .. } => tree_free }
+
+/// Parse `text` into a tree cookie, through the slot that carries the text.
+///
+/// THE WHOLE REASON `Dl.call2_si` EXISTS: `ply_ts_parse(parser, text, len)` needs the parser
+/// cookie AND the buffer's bytes, and no earlier bridge passed both. The answer is a tree
+/// cookie the caller owns and MUST free -- `Grammar.classes_of_text` does, on every path.
+pub def Shim.parse_text (s : Shim) (parser : I64) (text : String) : IO (Pair I64 Shim) := do {
+    let paired <- Sym.call2_si (Shim.parse_of s) text parser;
+    match paired {
+        Pair.pair tree back => IO.pure (Pair.pair tree (Shim.with_parse s back))
+    }
+}
+
+/// Free a tree cookie, threading the shim. A stale or zero cookie costs a null check in C,
+/// so a failed parse needs no separate path.
+pub def Shim.tree_free (s : Shim) (tree : I64) : IO Shim := do {
+    let _ <- Sym.call1_v (Shim.tree_free_of s) tree;
+    IO.pure s
+}
+
+pub def Shim.with_tree_free (s : Shim) (v : Sym (I64 -> Unit)) : Shim :=
+    let s2 := s in
+    match s2 {
+        { parser_new, set_language, root_span, named_child, named_children, class_at,
+            has_error, parse, .. } =>
+            { parser_new := parser_new, set_language := set_language, root_span := root_span,
+                named_child := named_child, named_children := named_children,
+                class_at := class_at, has_error := has_error,
+                parse := parse, tree_free := v }
+    }
+
 pub def Shim.with_parser_new (s : Shim) (v : Sym (Unit -> I64)) : Shim :=
     let s2 := s in
     match s2 {
-        { set_language, root_span, named_child, class_at, has_error, .. } =>
+        { set_language, root_span, named_child, named_children, class_at, has_error, parse, tree_free, .. } =>
             { parser_new := v, set_language := set_language, root_span := root_span,
-                named_child := named_child, class_at := class_at, has_error := has_error }
+                named_child := named_child, named_children := named_children,
+                class_at := class_at, has_error := has_error,
+                parse := parse, tree_free := tree_free }
     }
 
 pub def Shim.with_set_language (s : Shim) (v : Sym (I64 -> I64 -> I64)) : Shim :=
     let s2 := s in
     match s2 {
-        { parser_new, root_span, named_child, class_at, has_error, .. } =>
+        { parser_new, root_span, named_child, named_children, class_at, has_error, parse, tree_free, .. } =>
             { parser_new := parser_new, set_language := v, root_span := root_span,
-                named_child := named_child, class_at := class_at, has_error := has_error }
+                named_child := named_child, named_children := named_children,
+                class_at := class_at, has_error := has_error,
+                parse := parse, tree_free := tree_free }
     }
 
 pub def Shim.with_class_at (s : Shim) (v : Sym (I64 -> I64 -> I64)) : Shim :=
     let s2 := s in
     match s2 {
-        { parser_new, set_language, root_span, named_child, has_error, .. } =>
+        { parser_new, set_language, root_span, named_child, named_children, has_error, parse, tree_free, .. } =>
             { parser_new := parser_new, set_language := set_language, root_span := root_span,
-                named_child := named_child, class_at := v, has_error := has_error }
+                named_child := named_child, named_children := named_children,
+                class_at := v, has_error := has_error,
+                parse := parse, tree_free := tree_free }
     }
 
 pub def Shim.with_has_error (s : Shim) (v : Sym (I64 -> I64)) : Shim :=
     let s2 := s in
     match s2 {
-        { parser_new, set_language, root_span, named_child, class_at, .. } =>
+        { parser_new, set_language, root_span, named_child, named_children, class_at, parse, tree_free, .. } =>
             { parser_new := parser_new, set_language := set_language, root_span := root_span,
-                named_child := named_child, class_at := class_at, has_error := v }
+                named_child := named_child, named_children := named_children,
+                class_at := class_at, has_error := v,
+                parse := parse, tree_free := tree_free }
+    }
+
+pub def Shim.with_parse (s : Shim) (v : Sym (String -> I64 -> I64)) : Shim :=
+    let s2 := s in
+    match s2 {
+        { parser_new, set_language, root_span, named_child, named_children, class_at, has_error, tree_free, .. } =>
+            { parser_new := parser_new, set_language := set_language, root_span := root_span,
+                named_child := named_child, named_children := named_children,
+                class_at := class_at, has_error := has_error,
+                parse := v, tree_free := tree_free }
+    }
+
+// ── A mounted grammar ───────────────────────────────────────────────────────
+
+/// A GRAMMAR THAT IS READY TO PARSE: the shim it talks to, the parser cookie it owns, and
+/// the language it is for.
+///
+/// THE THING THE HIGHLIGHTER NEEDS, and the reason this type exists rather than a bare
+/// cookie: `class_at(tree, offset)` needs a freshly parsed tree, which needs the parser and
+/// the text. Bundling them makes "parse, classify, free" one call site instead of three,
+/// and makes the free impossible to forget.
+///
+/// A `parser` IS NEVER FREED BY THIS RECORD. `Mount.mount` owns the process-lifetime
+/// resources -- the library and the parser -- so a `Grammar` can be duplicated per frame
+/// without closing anything. `Copy` is sound for exactly that reason.
+pub struct Grammar {
+    /// The language this grammar parses, matching a `LanguageSpec.name`.
+    language : String,
+    /// The mounted shim: eight slots, all resolved.
+    shim : Shim,
+    /// The parser cookie from `ply_ts_parser_new`. Owned by the mount, not here.
+    parser : I64
+}
+
+pub def Grammar.language_of (g : Grammar) : String :=
+    match g { { language, .. } => language }
+
+pub def Grammar.shim_of (g : Grammar) : Shim :=
+    match g { { shim, .. } => shim }
+
+pub def Grammar.parser_of (g : Grammar) : I64 :=
+    match g { { parser, .. } => parser }
+
+pub instance Copy Grammar {
+    def copy (g : Grammar) : Pair Grammar Grammar :=
+        let one : Grammar := { language := g.language, shim := g.shim, parser := g.parser } in
+        let two : Grammar := { language := g.language, shim := g.shim, parser := g.parser } in
+        Pair.pair one two
+}
+
+/// A span cookie's start byte: the high 32 bits of `start << 32 | end`.
+///
+/// THE PACKING IS THE SHIM'S (`ply_ts_shim.c`'s `root_span`), chosen there so the whole
+/// node API fits `I64` shapes and needs no four-word `TSNode` marshal. A document over
+/// 4 GiB would overflow the halves; that is the shim's stated limit, not a new one.
+pub def ts_span_start (cookie : I64) : I64 := I64.shr cookie 32
+
+/// A span cookie's end byte: the low 32 bits, via `I64.and` with `0xFFFFFFFF`.
+///
+/// THERE IS NO `&` OPERATOR, only the `I64.and`/`I64.shr`/`I64.shl` natives in
+/// `init/src/number.mo` -- so the mask is spelled as a call. Two pure functions rather than
+/// an inline expression so a test can drive the packing without a mounted grammar.
+pub def ts_span_stop (cookie : I64) : I64 := I64.and cookie 0xFFFFFFFF
+
+/// ONE PARSE, ONE CLASSIFICATION PER NAMED NODE: the tree-sitter alternative to
+/// `Highlight.lex`'s state machine.
+///
+/// THE POINT OF MOUNTING A GRAMMAR is that the answer is syntax-aware where a lexer's is
+/// not: a keyword inside a string is a string to a parse and a keyword to a lexer. So this
+/// walks the root's named children once and answers `Token`s the renderer already knows
+/// how to place.
+///
+/// ONE PARSE, ONE CLASSIFICATION PER NAMED NODE: the tree-sitter alternative to
+/// `Highlight.lex`'s state machine.
+///
+/// THE POINT OF MOUNTING A GRAMMAR is that the answer is syntax-aware where a lexer's is
+/// not: a keyword inside a string is a string to a parse and a keyword to a lexer. So this
+/// walks the root's named children once and answers `Token`s the renderer already knows how
+/// to place.
+///
+/// A PARSE PER CALL, FREED BEFORE RETURNING, on every path that got a cookie. Full reparse
+/// rather than incremental because this is the call a caller can make with nothing but text;
+/// `reparse` is the one that needs a previous tree and an edit.
+pub def Grammar.classes_of_text (g : Grammar) (text : String) : IO (List Token) := do {
+    let parsed <- Shim.parse_text (Grammar.shim_of g) (Grammar.parser_of g) text;
+    match parsed {
+        Pair.pair tree shim => Grammar.classes_or_empty shim tree
+    }
+}
+
+/// An empty parse is no tokens; otherwise classify and free.
+///
+/// `tree` IS AFFINE, so testing it for zero and then handing it to the classifier would be
+/// two uses of one binder. This is the shape that spends it once: the zero case is decided
+/// here and the other branch owns the cookie.
+def Grammar.classes_or_empty (shim : Shim) (tree : I64) : IO (List Token) :=
+    if I64.beq tree 0
+    then IO.pure List.empty
+    else Grammar.classes_then_free shim tree
+
+/// Classify every named node, then FREE the tree -- one def, so no returning path can skip
+/// the free.
+def Grammar.classes_then_free (shim : Shim) (tree : I64) : IO (List Token) := do {
+    let spans <- Grammar.node_spans shim tree;
+    let _ <- Shim.tree_free shim tree;
+    IO.pure spans
+}
+
+/// The root's named children as `Token`s.
+///
+/// THE COUNT IS READ ONCE and the walk is bounded by it, so `ply_ts_root_named_children` is
+/// one call per parse rather than one per child.
+def Grammar.node_spans (shim : Shim) (tree : I64) : IO (List Token) := do {
+    let counted <- Sym.call1_i (Shim.named_children_of shim) tree;
+    match counted {
+        Pair.pair n _ => Grammar.walk_nodes shim tree 0 n List.empty
+    }
+}
+
+/// The bounded walk, `#[partial]` rather than measured: neither `i` (which grows) nor `n`
+/// (which is constant) is a subterm the structural rule can watch. It terminates because `i`
+/// strictly increases toward a constant `n`, which is a fact about the arithmetic.
+///
+/// `#[terminating n]` IS WRONG HERE and was tried: the checker wants the measure handed a
+/// strict subterm, and `n` is passed unchanged.
+#[partial]
+def Grammar.walk_nodes (shim : Shim) (tree : I64) (i : I64) (n : I64) (acc : List Token)
+    : IO (List Token) :=
+    if Bool.not (i < n)
+    then IO.pure (List.reverse acc)
+    else Grammar.walk_one shim tree i n acc
+
+/// One child, then on. `#[partial]` for the same reason `walk_nodes` is: it hands the walk
+/// back with `i + 1`, which no structural measure can watch.
+#[partial]
+def Grammar.walk_one (shim : Shim) (tree : I64) (i : I64) (n : I64) (acc : List Token)
+    : IO (List Token) := do {
+    let child <- Sym.call2_ii (Shim.named_child_of shim) tree i;
+    match child {
+        Pair.pair cookie _ => do {
+            let next <- Grammar.span_token shim tree cookie acc;
+            Grammar.walk_nodes shim tree (i + 1) n next
+        }
+    }
+}
+
+/// One child's span appended when it is non-empty.
+def Grammar.span_token (shim : Shim) (tree : I64) (cookie : I64) (acc : List Token)
+    : IO (List Token) :=
+    Grammar.span_token_at shim tree (ts_span_start cookie) (ts_span_stop cookie) acc
+
+/// The split span, so `start` and `stop` are plain words and a zero-width node costs no call:
+/// a token of no length cannot be painted, so it is skipped rather than classified.
+///
+/// THE CLASS IS ASKED AT THE SPAN'S START, which is the node's own first byte: `class_at` is
+/// an offset classifier, so asking elsewhere would answer the enclosing node's kind and paint
+/// every child alike.
+def Grammar.span_token_at (shim : Shim) (tree : I64) (start : I64) (stop : I64)
+    (acc : List Token) : IO (List Token) :=
+    if Bool.not (start < stop)
+    then IO.pure acc
+    else do {
+        let cls <- Sym.call2_ii (Shim.class_at_of shim) tree start;
+        match cls {
+            Pair.pair k _ =>
+                IO.pure (List.cons (Token.mk start (stop - start) (ts_kind_of_class k)) acc)
+        }
     }

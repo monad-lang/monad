@@ -55,12 +55,16 @@ cli/contract
 # backends) but not in a published nightly -- `ply`'s tree-sitter `parse` is the call
 # that needs it. Delete this line and un-gate `std/src/dl.mo` once a nightly carries
 # the bridge.
-# THE SPELLING IS THE BARE FEATURE NAME, with no `mote/` prefix, and that is measured
-# rather than assumed: the gate `#[cfg {feature := "std/call2si"}]` in `std/src/dl.mo`
-# reads `m`, the mote name from the manifest the FILE belongs to -- `std` -- and asks
-# whether `m` is the feature's own mote half. The value after the first `/` therefore has
-# to equal the mote name, so a bare `call2si` matches wherever the gate reads mote `std`,
-# while `std/call2si` does NOT (it asks for mote `std`, feature `std/call2si`, and the
-# request never matches). Verified: `MONAD_FEATURES="call2si"` resolves `Sym.call2_si`,
-# and with no flag the declaration is absent.
-call2si
+# `Dl.call2_si` (`String -> I64 -> I64`): the bridge that carries text AND a word, which
+# `ply`'s tree-sitter `parse` needs. Wired in both backends here, in no published nightly.
+#
+# THE SPELLING, MEASURED: `MONAD_FEATURES` is a comma-separated list of `mote/feature`
+# specs, matched by the mote DECLARING the gate -- so `std/call2si` enables the gate in
+# `std/src/dl.mo` and `dl/call2si` the one in `motes/dl/src/call.mo`. Both are needed,
+# because the native and its typed wrapper live in different motes. A spec without a `/`
+# is dropped, so a bare `call2si` enables nothing -- which is what made this look broken.
+#
+# Delete these two lines, `std/mote.toml`'s `call2si` entry, and both `#[cfg]` attributes
+# once a nightly carries the native.
+std/call2si
+dl/call2si

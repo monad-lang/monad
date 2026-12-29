@@ -27,6 +27,17 @@ path = "../../init"
 [dependencies.std]
 path = "../../std"
 
+# `contract` is imported by `src/treesitter.mo` (`use contract::shape` for `AbiShape`),
+# and this mote never declared it: it resolved only through `dl` re-exporting the same
+# names, so a build that touched `treesitter.mo` before `dl` failed. Declared here so the
+# dependency is the one the file actually names.
+[dependencies.contract]
+path = "../contract"
+# `dl` is not optional here: the tree-sitter shim is loaded through it, and `dl`'s
+# `Sym.call2_si` needs the `call2si` feature to exist at all (see `[dependencies.dl]`).
+[dependencies.dl]
+path = "../dl"
+
 # The terminal-UI library: the Elm-architecture loop (`run_app`), the
 # key/mouse decoder, the widget tree and its renderer. Phase 3 upstreams
 # one new `spans` leaf into it for per-span styling on a line.
@@ -51,20 +62,19 @@ path = "../toml"
 [dependencies.json]
 path = "../json"
 
-# The tree-sitter shim's ABI is DESCRIBED as a `Contract` (Phase 3), and
-# `motes/dl`'s mount gate compares it before calling a single slot -- so the
-# contract types are part of this mote's surface, not an implementation detail
-# hidden in `dl`. `dl` takes the same path itself.
-[dependencies.contract]
-path = "../contract"
-
-# `motes/dl`: the typed loader the tree-sitter shim is mounted through (Phase 3).
-# A LINK-TIME libtree-sitter would make every `ply` build and every `ply` test run
-# need the library; a `dlopen`ed shim keeps the default build dependency-free and
-# makes "add a language" a `languages.toml` edit. `DL` is compiled-backend only, so
-# the shim path is opt-in and the lexical highlighter stays the default.
-[dependencies.dl]
-path = "../dl"
+# THE TREE-SITTER BUILD NEEDS `MONAD_FEATURES`, and this table cannot supply it. The
+# shim's `parse` slot calls `Dl.call2_si`, which is gated because no published nightly's
+# codegen carries the native. `[[bin]] features` looks like it should enable it, but
+# MEASURED it does not: cfg resolution reads `MONAD_FEATURES` only, so a build of this
+# mote needs
+#
+#     MONAD_FEATURES="std/call2si,dl/call2si" monad build motes/ply --bin ply
+#
+# until a nightly carries the native and both gates are deleted. A plain build still
+# works for everything except the tree-sitter path, whose absence is a lexical fallback.
+[[bin]]
+name = "ply"
+path = "src/main.mo"
 
 # `llvm` and `runtime` are declared because `toolkit` depends on `lang`,
 # and `lang::module` -- where the checker's `Diagnostic` lives -- is not

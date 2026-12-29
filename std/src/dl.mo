@@ -328,14 +328,21 @@ pub def Dl.call2_ii (f : DlSym) (a : I64) (b : I64) : IO I64 := IO.mk (dl_call2_
 /// source and the parser cookie -- and a `char*` alone would be wrong for a buffer holding
 /// a NUL.
 ///
-/// Wired under the `dl_call2_si` feature rather than plainly, because the pinned nightly's
-/// codegen predates it: `bootstrap/next-features.txt` names it, so rung 1 compiles without
-/// it and rung 2 proves it. Delete the gate and drop the line once a nightly carries it.
+/// GATED, because the pinned nightly's codegen predates it. THE RULE, measured rather
+/// than inferred (it cost several experiments): the value inside `#[cfg]` is the BARE
+/// feature name, while `MONAD_FEATURES` is a comma-separated list of `mote/feature` specs
+/// matched against the mote DECLARING the gate. So `#[cfg {feature := "call2si"}]` here is
+/// enabled by `MONAD_FEATURES="std/call2si"`, and the same gate in `motes/dl` by
+/// `...,dl/call2si`. A bare `MONAD_FEATURES="call2si"` matches NOTHING -- a spec without a
+/// `/` is dropped -- which is the trap that made this look broken.
+///
+/// Delete the gate, `std/mote.toml`'s `call2si` entry and `bootstrap/next-features.txt`'s
+/// line once a nightly carries the native.
 #[native "dl_call2_si"]
-#[cfg {feature := "std/call2si"}]
+#[cfg {feature := "call2si"}]
 priv def dl_call2_si_raw (f : DlSym) (a : String) (b : I64) : RawIO I64
 
-#[cfg {feature := "std/call2si"}]
+#[cfg {feature := "call2si"}]
 pub def Dl.call2_si (f : DlSym) (a : String) (b : I64) : IO I64 := IO.mk (dl_call2_si_raw f a b)
 
 #[native "dl_call0_s"]

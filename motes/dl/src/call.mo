@@ -39,7 +39,7 @@
 // in a fixed order, so threading is one extra `Pair.pair`/`Pair` destructure per
 // call and the type checker then proves the slot's shape at every use.
 use std::dl {Dl.call0_i, Dl.call0_s, Dl.call0_v, Dl.call1_i, Dl.call1_s, Dl.call1_v, Dl.call1_sv, Dl.call2_ii}
-#[cfg {feature := "std/call2si"}]
+#[cfg {feature := "call2si"}]
 use std::dl {Dl.call2_si}
 use lib::sym {Sym, Sym.raw_of}
 
@@ -110,7 +110,7 @@ pub def Sym.call2_ii (f : Sym (I64 -> I64 -> I64)) (a : I64) (b : I64)
 ///
 /// GATED WITH THE NATIVE IT CALLS: without the feature `Dl.call2_si` does not exist, so
 /// this wrapper cannot either. A caller that wants it enables `std/call2si`.
-#[cfg {feature := "std/call2si"}]
+#[cfg {feature := "call2si"}]
 pub def Sym.call2_si (f : Sym (String -> I64 -> I64)) (a : String) (b : I64)
     : IO (Pair I64 (Sym (String -> I64 -> I64))) := do {
     let v <- Dl.call2_si (Sym.raw_of f) a b;
