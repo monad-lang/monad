@@ -2902,40 +2902,39 @@ def quit_on_save (cmd : Cmd EditorMsg) : Cmd EditorMsg :=
 /// own report so the status line explains itself.
 def write_then_quit (action : Unit -> IO EditorMsg) : IO EditorMsg := do {
     let msg <- action unit;
-    return (quit_msg_or msg)
+    match msg {
+        EditorMsg.save_result ok _ => return (quit_msg_or ok msg),
+        // Not a save report at all: there is nothing to override, so the
+        // message is the answer as it stands.
+        EditorMsg.key _ => return msg,
+        EditorMsg.resize _ _ => return msg,
+        EditorMsg.tick => return msg,
+        EditorMsg.lsp_idle => return msg,
+        EditorMsg.quit => return msg,
+        EditorMsg.lsp_frame _ => return msg,
+        EditorMsg.lsp_chunk _ => return msg,
+        EditorMsg.picker_files _ _ => return msg,
+        EditorMsg.file_opened _ _ => return msg,
+        EditorMsg.did_open _ _ _ => return msg,
+        EditorMsg.wheel_notches _ => return msg,
+        EditorMsg.click _ _ => return msg,
+        EditorMsg.drag _ _ => return msg,
+        EditorMsg.release _ _ => return msg,
+        EditorMsg.pasted _ => return msg
+    }
 }
 
 /// The save's answer as the message to fold: the quit on success, the report
 /// on failure.
-def quit_msg_or (msg : EditorMsg) : EditorMsg :=
-    // EVERY ARM REBUILDS, for the reason `quit_on_save` states: a match spends
-    // its scrutinee, so the arm's own sub-binders are the only copy of the
-    // payload there is. `EditorMsg`'s payloads include lists and `Cmd`s, so it
-    // has no `Copy` instance either -- an untouched arm re-applies its own
-    // constructor instead of answering `msg`.
-    match msg {
-        EditorMsg.save_result ok _ => quit_msg_after_save ok,
-        EditorMsg.key ev => EditorMsg.key ev,
-        EditorMsg.resize rows cols => EditorMsg.resize rows cols,
-        EditorMsg.tick => EditorMsg.tick,
-        EditorMsg.lsp_idle => EditorMsg.lsp_idle,
-        EditorMsg.quit => EditorMsg.quit,
-        EditorMsg.lsp_frame frame => EditorMsg.lsp_frame frame,
-        EditorMsg.lsp_chunk chunk => EditorMsg.lsp_chunk chunk,
-        EditorMsg.picker_files files query => EditorMsg.picker_files files query,
-        EditorMsg.file_opened outcome path => EditorMsg.file_opened outcome path,
-        EditorMsg.did_open doc error => EditorMsg.did_open doc error,
-        EditorMsg.wheel_notches n => EditorMsg.wheel_notches n,
-        EditorMsg.click row col => EditorMsg.click row col,
-        EditorMsg.drag row col => EditorMsg.drag row col,
-        EditorMsg.release row col => EditorMsg.release row col,
-        EditorMsg.pasted text => EditorMsg.pasted text
-    }
-
-/// A save that succeeded means the quit may proceed; one that failed leaves the
-/// quit message as it was. `ok` is the binder, read once.
-def quit_msg_after_save (ok : Bool) : EditorMsg :=
-    if ok then ply_quit_msg else EditorMsg.quit
+///
+/// ONE READ OF THE MESSAGE, decided by the CALLER. A `match` spends its
+/// scrutinee, so an arm that both tests `save_result`'s flag and returns the
+/// message in the other arm reads it twice -- and `EditorMsg` has no `Copy`
+/// instance. `write_then_quit` therefore inspects the flag it already holds the
+/// message for and passes the answer here, which leaves this def with nothing to
+/// match on: the message is either replaced or returned, never both.
+def quit_msg_or (saved : Bool) (msg : EditorMsg) : EditorMsg :=
+    if saved then ply_quit_msg else msg
 
 /// The quit message, built in its own def so the constructor is never
 /// spelled inline in a match arm (the constructor-shadowing risk).
@@ -4696,36 +4695,35 @@ def chord_dropped_status : String := "chord timed out -- keys cleared"
 /// THE SPELLING IS `keymap.mo`'s, so the title and the title-derived prefix keys
 /// cannot disagree.
 pub def pending_prefix_of (st : EditorState) : Option String :=
-    // THE SEQUENCE IS DUPLICATED ONCE, deliberately: the emptiness test needs a
-    // `List Key` and so does the spelling, and a `List` is not `Copy`. This is
-    // the affine rule's own sanctioned remedy (`Clone.clone` gives two owners
-    // out of one), and it is cheap -- the list is at most a chord's length.
-    let keys := (EditorState.pending_of st) in
-    match Clone.clone keys {
-        Pair.pair tested spelled =>
-            let empty : Bool := I64.beq (List.length tested) 0 in
-            if empty
-            then Option.none
-            else pending_spelled st spelled
-    }
+    // ONE READ OF THE SEQUENCE, and NO duplicate: the spelling is built FIRST,
+    // from the only owner there is, and the emptiness test then reads the
+    // RESULT (a `String`, which is `Copy`) rather than the list. `List Key` has
+    // no `Clone` instance reaching codegen, and an affine mote must not spend
+    // the binder twice, so shaping the computation around one use is the fix
+    // -- not a `Clone.clone` the dictionary cannot supply.
+    let spelled : String := ply_keys_name (EditorState.pending_of st) in
+    if I64.beq (String.length spelled) 0
+    then Option.none
+    else pending_spelled st (EditorState.pending_of st)
 
 /// The spelled form when the sequence is really a prefix, else `none`.
+///
+/// THE SEQUENCE IS SPELLED FIRST and the resolver is handed a FRESH read of it,
+/// so neither value is duplicated: `ply_keys_name` consumes the one owner and
+/// `EditorState.pending_of st` produces another (it is an accessor over a field
+/// of `st`, not a second use of a spent binder). `List Key` has no `Clone`
+/// instance that reaches codegen, and an affine mote cannot spend a binder
+/// twice, so the shape has to be one use per owner.
 def pending_spelled (st : EditorState) (keys : (List Key)) : Option String :=
-    // THE SEQUENCE IS DUPLICATED ONCE, exactly as `pending_prefix_of` states:
-    // the resolver spends one owner and the spelling needs the other. A `List
-    // Key` has no `Copy` instance, and `Clone.clone` is the sanctioned way to
-    // ask for two owners rather than the affine rule's escape hatch.
-    match Clone.clone keys {
-        Pair.pair resolved spelled =>
-            match Keymap.resolve (EditorState.bindings_of st) "normal" resolved {
-                // A COMPLETE BINDING IS NOT A PREFIX: `g` alone starts `g g`, but
-                // a sequence that already matches has been acted on and `pending`
-                // is empty. Answering it here would flash a box for a key that
-                // just did something.
-                KeyResult.matched _ => Option.none,
-                KeyResult.prefix => Option.some (ply_keys_name spelled),
-                KeyResult.unbound => Option.none
-            }
+    let spelled : String := ply_keys_name keys in
+    match Keymap.resolve (EditorState.bindings_of st) "normal" (EditorState.pending_of st) {
+        // A COMPLETE BINDING IS NOT A PREFIX: `g` alone starts `g g`, but a
+        // sequence that already matches has been acted on and `pending` is
+        // empty. Answering it here would flash a box for a key that just did
+        // something.
+        KeyResult.matched _ => Option.none,
+        KeyResult.prefix => Option.some spelled,
+        KeyResult.unbound => Option.none
     }
 
 /// The tick arm's guide step: open the box when the pending chord has been idle for

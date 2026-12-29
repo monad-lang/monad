@@ -20,7 +20,7 @@ use lib::types {Mode}
 use lib::instances {}
 use lib::view {View.view, ply_dialog_width, ply_dialog_height}
 use tui::types {Screen, Cell}
-use tui::core {mk_screen, mk_rect, screen_get_cell}
+use tui::core {mk_screen, mk_rect, screen_get_cell, cell_char_of}
 use init::shared {Shared, Shared.read, Shared.of}
 use tui::render {render}
 
@@ -209,8 +209,12 @@ def any_path (pred : String -> Bool) (files : List String) : Bool :=
 
 /// The char at `(row, col)`, or `"?"` when out of range.
 def cell_char (screen : Screen) (row : I64) (col : I64) : String :=
+    // `cell_char_of` (`tui::core`) rather than `c.char`: a binder out of
+    // `Option`'s GENERIC field is attributed with the DECLARED field type, so a
+    // field access on it does not resolve ("cannot resolve `{ .. }`"). It is
+    // also the accessor `tui` already exports for exactly this.
     match screen_get_cell screen row col {
-        Option.some c => c.char,
+        Option.some c => cell_char_of c,
         Option.none => "?"
     }
 
@@ -235,10 +239,11 @@ pub struct DialogBounds {
 /// shape every `Screen`-walking helper in this file would otherwise need. One
 /// handle, taken by every recursive call, is the affine rule's own remedy and
 /// costs one allocation for the whole test.
+#[terminating]
 def first_of_go (frame : Shared Screen) (row : I64) (from : I64) (cols : I64) (ch : String) : I64 :=
     if from >= cols
     then 0 - 1
-    else if Shared.read frame (fn s => cell_char s row from == ch)
+    else if Shared.read frame (fn (s : Screen) => cell_char s row from == ch)
     then from
     else first_of_go frame row (from + 1) cols ch
 
@@ -252,7 +257,7 @@ def first_of (screen : Screen) (row : I64) (from : I64) (cols : I64) (ch : Strin
 def find_top_go (frame : Shared Screen) (row : I64) (rows : I64) (cols : I64) : I64 :=
     if row >= rows
     then 0 - 1
-    else if Shared.read frame (fn s => first_of s row 0 cols "\u{256d}") >= 0
+    else if Shared.read frame (fn (s : Screen) => first_of s row 0 cols "\u{256d}") >= 0
     then row
     else find_top_go frame (row + 1) rows cols
 
@@ -264,7 +269,7 @@ def find_top (screen : Screen) (row : I64) (rows : I64) (cols : I64) : I64 :=
 def find_bottom_go (frame : Shared Screen) (row : I64) (cols : I64) : I64 :=
     if row < 0
     then 0 - 1
-    else if Shared.read frame (fn s => first_of s row 0 cols "\u{2570}") >= 0
+    else if Shared.read frame (fn (s : Screen) => first_of s row 0 cols "\u{2570}") >= 0
     then row
     else find_bottom_go frame (row - 1) cols
 
@@ -277,9 +282,9 @@ def find_bottom (screen : Screen) (row : I64) (cols : I64) : I64 :=
 /// expressions are wrong.
 def dialog_bounds (screen : Screen) (rows : I64) (cols : I64) : DialogBounds :=
     let frame : Shared Screen := Shared.of screen in
-    let top : I64 := Shared.read frame (fn s => find_top s 0 rows cols) in
-    let left : I64 := Shared.read frame (fn s => first_of s top 0 cols "\u{256d}") in
-    let bottom : I64 := Shared.read frame (fn s => find_bottom s (rows - 1) cols) in
-    let right : I64 := Shared.read frame (fn s => first_of s top 0 cols "\u{256e}") in
+    let top : I64 := Shared.read frame (fn (s : Screen) => find_top s 0 rows cols) in
+    let left : I64 := Shared.read frame (fn (s : Screen) => first_of s top 0 cols "\u{256d}") in
+    let bottom : I64 := Shared.read frame (fn (s : Screen) => find_bottom s (rows - 1) cols) in
+    let right : I64 := Shared.read frame (fn (s : Screen) => first_of s top 0 cols "\u{256e}") in
     let bounds : DialogBounds := { top := top, bottom := bottom, left := left, right := right } in
     bounds
