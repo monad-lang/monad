@@ -380,6 +380,12 @@ int64_t ply_ts_abi_version (void) { return PLY_TS_ABI; }
  * `import` lines would name the symbols this shim itself needs from libtree-sitter.
  * They are omitted because `libtree-sitter` is linked INTO the shim at build time
  * rather than resolved from the host, so nothing crosses this boundary inward. */
+/* THE ORDER OF THESE LINES IS LOAD-BEARING, not documentation. `Contract.render`
+ * runs `Contract.sorted`, which orders export lines by `String.lt` (`strcmp` on the
+ * plain name), and `Dl.text_agrees` then compares the rendered forms BYTE FOR BYTE.
+ * So this text must be in `strcmp` order or `mount` refuses the shim it was built
+ * for. `ply_ts_parse` sorts before `ply_ts_parser_free` because `parse` is a prefix
+ * of `parser_` and `'\0' < 'r'`. */
 static const char* const PLY_TS_CONTRACT =
     "contract 1\n"
     "triple x86_64-unknown-linux-gnu\n"
@@ -388,17 +394,17 @@ static const char* const PLY_TS_CONTRACT =
     /* The contract entry point itself, at its real shape. */
     "export monad_contract_v1 monad_contract_v1 -> ptr\n"
     "export ply_ts_abi_version ply_ts_abi_version -> i64\n"
-    "export ply_ts_parser_new ply_ts_parser_new -> i64\n"
-    "export ply_ts_parser_free ply_ts_parser_free i64 -> unit\n"
-    "export ply_ts_parser_set_language ply_ts_parser_set_language i64,i64 -> i64\n"
-    "export ply_ts_parse ply_ts_parse i64,i64,i64 -> i64\n"
-    "export ply_ts_tree_free ply_ts_tree_free i64 -> unit\n"
-    "export ply_ts_root_span ply_ts_root_span i64 -> i64\n"
-    "export ply_ts_root_named_children ply_ts_root_named_children i64 -> i64\n"
-    "export ply_ts_root_named_child ply_ts_root_named_child i64,i64 -> i64\n"
-    "export ply_ts_node_at ply_ts_node_at i64,i64 -> i64\n"
     "export ply_ts_class_at ply_ts_class_at i64,i64 -> i64\n"
     "export ply_ts_has_error ply_ts_has_error i64 -> i64\n"
+    "export ply_ts_node_at ply_ts_node_at i64,i64 -> i64\n"
+    "export ply_ts_parse ply_ts_parse i64,i64,i64 -> i64\n"
+    "export ply_ts_parser_free ply_ts_parser_free i64 -> unit\n"
+    "export ply_ts_parser_new ply_ts_parser_new -> i64\n"
+    "export ply_ts_parser_set_language ply_ts_parser_set_language i64,i64 -> i64\n"
+    "export ply_ts_root_named_child ply_ts_root_named_child i64,i64 -> i64\n"
+    "export ply_ts_root_named_children ply_ts_root_named_children i64 -> i64\n"
+    "export ply_ts_root_span ply_ts_root_span i64 -> i64\n"
+    "export ply_ts_tree_free ply_ts_tree_free i64 -> unit\n"
     "end\n";
 
 /* The contract text. `const char *` is `ptr` in the contract's own vocabulary, and

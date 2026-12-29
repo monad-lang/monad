@@ -35,13 +35,16 @@ use lib::highlight {TokenKind}
 def test_contract_opens_with_the_header : Bool :=
     String.starts_with "contract 1\n" (Contract.render ts_contract)
 
-/// TWELVE EXPORTS, and that is the number worth asserting: it is what catches an
+/// THIRTEEN EXPORTS, and that is the number worth asserting: it is what catches an
 /// added slot that only one of the two halves was updated for. A shim exporting
-/// fifteen symbols against a twelve-export contract is refused by `Dl.mount`, and this
-/// is the cheap way to notice the day someone adds a slot in C.
+/// fifteen symbols against a thirteen-export contract is refused by `Dl.mount`, and
+/// this is the cheap way to notice the day someone adds a slot in C.
+///
+/// THIRTEEN AND NOT TWELVE, which is what this test said before: `ply_ts_root_named_child`
+/// was in the C contract and absent here, so the two sides could never have agreed.
 #[test]
-def test_contract_has_twelve_exports : Bool :=
-    I64.beq (List.length (Contract.export_lines ts_contract)) 12
+def test_contract_has_thirteen_exports : Bool :=
+    I64.beq (List.length (Contract.export_lines ts_contract)) 13
 
 /// The ABI version the contract's identity records matches the one the code checks
 /// against `ply_ts_abi_version`. Two numbers that must agree and are written in
@@ -157,6 +160,123 @@ def one_export (s : SymSig) : Contract :=
         exports := List.cons s List.empty,
         imports := List.empty,
     } in c
+
+// ── The arities, which is where the contract was wrong ────────────────────
+//
+// THE FIVE TESTS BELOW PIN THE ARITIES THAT THE FIRST CONTRACT GOT WRONG. Three
+// tree-taking slots were declared zero-argument, `ply_ts_parse` was declared
+// two-argument when its C body takes three, and one slot was missing entirely. All
+// of it was invisible because `Dl.mount` is never called except against a real
+// `.so`, and the old test counted exports instead of reading them.
+
+/// THE LINE FOR `name`'s export, or `""` when the contract does not record it.
+/// Reading the rendered line rather than a field is deliberate: `SymSig`'s fields are
+/// what `render` assembles, and it is the RENDERED TEXT the gate compares.
+#[partial]
+def export_line_of (name : String) : String :=
+    find_export_line name (Contract.export_lines ts_contract)
+
+/// The first line whose third word is `name`.
+#[partial]
+def find_export_line (name : String) (lines : List String) : String :=
+    match lines {
+        List.empty => "",
+        List.cons one rest =>
+            if String.beq (words_at one 1) name then one else find_export_line name rest
+    }
+
+/// EVERY SLOT THAT TAKES A TREE TAKES AN ARGUMENT. `root_span`,
+/// `root_named_children` and `has_error` each read one tree cookie, so each renders
+/// ` i64 -> `. The broken contract rendered ` -> ` for all three.
+#[test]
+def test_every_single_tree_slot_takes_an_argument : Bool :=
+    Bool.and (String.ends_with (export_line_of "ply_ts_root_span") " i64 -> i64")
+        (Bool.and (String.ends_with (export_line_of "ply_ts_root_named_children") " i64 -> i64")
+            (String.ends_with (export_line_of "ply_ts_has_error") " i64 -> i64"))
+
+/// `ply_ts_parse` TAKES THREE WORDS: the parser cookie, a text pointer and a length.
+/// The broken contract declared two, which no bridge could have called anyway -- but a
+/// contract that describes a slot with the wrong arity is a gate that accepts the
+/// wrong shim.
+#[test]
+def test_the_parse_slot_declares_three_parameters : Bool :=
+    String.beq (export_line_of "ply_ts_parse")
+        "export ply_ts_parse ply_ts_parse i64,i64,i64 -> i64"
+
+/// THE NAMED-CHILD SLOT IS IN THE CONTRACT AT ALL. It was in the C string and absent
+/// here, so `mount` would have refused every shim.
+#[test]
+def test_the_named_child_slot_is_recorded : Bool :=
+    String.beq (export_line_of "ply_ts_root_named_child")
+        "export ply_ts_root_named_child ply_ts_root_named_child i64,i64 -> i64"
+
+/// THE CONTRACT IS IN `strcmp` ORDER, which is what `Contract.sorted` imposes and what
+/// `Dl.text_agrees` then compares byte for byte. Pinning the ORDER here means a slot
+/// inserted in the wrong place fails a fast test rather than a mount.
+#[test]
+def test_the_exports_are_in_sorted_order : Bool :=
+    exports_sorted (Contract.export_lines ts_contract)
+
+/// The lines, walked with the previous name carried: `""` starts below every name, so
+/// the first comparison is trivially true and the rest are the real test.
+///
+/// A CARRIED PREVIOUS RATHER THAN A NESTED PATTERN: a `List.cons one (List.cons two
+/// rest)` arm is a nested constructor pattern, the shape AGENTS.md records as a parse
+/// error here.
+#[terminating]
+def exports_sorted (lines : List String) : Bool :=
+    exports_sorted_go lines ""
+
+#[partial]
+def exports_sorted_go (lines : List String) (prev : String) : Bool :=
+    match lines {
+        List.empty => true,
+        List.cons one rest =>
+            let name : String := words_at one 1 in
+            Bool.and (String.lt prev name) (exports_sorted_go rest name)
+    }
+
+// ── The C half's own text ────────────────────────────────────────────────
+//
+// THIS FILE'S HEADER USED TO SAY THE C HALF WAS PINNED IN `slow_tests/`. It was not,
+// and no such test existed -- which is how six arity mismatches, a missing export and
+// a sort-order difference survived in a contract whose whole job is to be compared
+// byte for byte. The pin needs no `.so` and no build step, so it belongs HERE, in the
+// fast suite: `PLY_TS_CONTRACT` is a string literal, and a string literal is a
+// fixture.
+
+/// `ply_ts_shim.c`'s `PLY_TS_CONTRACT`, byte for byte. When the C changes, this
+/// changes with it -- and the next section proves the two agree, so the maintenance
+/// cost is a copy and the payoff is that a drift is a red test rather than a failed
+/// `dlopen` nobody runs until it matters.
+pub def ply_ts_contract_text : String :=
+    String.concat_all [
+        "contract 1\n",
+        "triple x86_64-unknown-linux-gnu\n",
+        "ownership 0\n",
+        "pointer-bits 64\n",
+        "export monad_contract_v1 monad_contract_v1 -> ptr\n",
+        "export ply_ts_abi_version ply_ts_abi_version -> i64\n",
+        "export ply_ts_class_at ply_ts_class_at i64,i64 -> i64\n",
+        "export ply_ts_has_error ply_ts_has_error i64 -> i64\n",
+        "export ply_ts_node_at ply_ts_node_at i64,i64 -> i64\n",
+        "export ply_ts_parse ply_ts_parse i64,i64,i64 -> i64\n",
+        "export ply_ts_parser_free ply_ts_parser_free i64 -> unit\n",
+        "export ply_ts_parser_new ply_ts_parser_new -> i64\n",
+        "export ply_ts_parser_set_language ply_ts_parser_set_language i64,i64 -> i64\n",
+        "export ply_ts_root_named_child ply_ts_root_named_child i64,i64 -> i64\n",
+        "export ply_ts_root_named_children ply_ts_root_named_children i64 -> i64\n",
+        "export ply_ts_root_span ply_ts_root_span i64 -> i64\n",
+        "export ply_ts_tree_free ply_ts_tree_free i64 -> unit\n",
+        "end\n",
+    ]
+
+/// THE TWO HALVES AGREE. `Dl.mount` accepts a shim only when
+/// `Contract.render ts_contract` equals the text the DSO reports, so this is exactly
+/// the comparison the gate makes -- without needing the DSO.
+#[test]
+def test_the_contract_matches_the_c_shim_byte_for_byte : Bool :=
+    String.beq (Contract.render ts_contract) ply_ts_contract_text
 
 // ── The class mapping ─────────────────────────────────────────────────────
 
