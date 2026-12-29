@@ -3233,7 +3233,8 @@ def lsp_navigation (st : EditorState) (f : LspFeature) : Pair EditorState (Cmd E
 def lsp_issue (st : EditorState) (session : LspSession) (f : LspFeature) (uri : String)
     (offset : I64) : Pair EditorState (Cmd EditorMsg) :=
     let shared := f in
-    match (LspSession.request session shared uri offset) {
+    let text : String := lsp_target_text st in
+    match (LspSession.request session shared uri text offset) {
         LspOutcome.not_ready reason =>
             Pair.pair (EditorState.with_status st reason) Cmd.none,
         LspOutcome.send method body =>
@@ -3934,6 +3935,20 @@ def lsp_target (st : EditorState) : Option (Pair String I64) :=
                     Option.some
                         (Pair.pair (docstore_uri_of_path path) (lsp_caret st))
             }
+    }
+
+/// The active document's text, for a request's position mapping. `""` when there
+/// is no buffer -- every offset then maps to the zero position rather than the
+/// command refusing, which is the rule `lsp_target` uses for the uri.
+///
+/// A SIBLING OF `lsp_target`, not part of it: `lsp_target` answers `(uri, caret)`
+/// and its `Option` decides whether a request is worth making at all, while this
+/// one only ever FEEDS a request already decided on -- so a missing buffer here
+/// must not add a second refusal path to every navigation command.
+def lsp_target_text (st : EditorState) : String :=
+    match EditorState.active_doc st {
+        Option.none => "",
+        Option.some doc => Document.text_of doc
     }
 
 /// The primary head's byte offset, or 0 -- the same reading `primary_head`
@@ -4976,7 +4991,8 @@ def lsp_request_completion (st : EditorState) (session : LspSession)
 def lsp_issue_completion (st : EditorState) (session : LspSession) (uri : String)
     (caret : I64) : Pair EditorState (Cmd EditorMsg) :=
     let shared := session in
-    match LspSession.request shared LspFeature.completion uri caret {
+    let text : String := lsp_target_text st in
+    match LspSession.request shared LspFeature.completion uri text caret {
         LspOutcome.not_ready _reason => Pair.pair st Cmd.none,
         // THE OTHER OUTCOMES ARE "NOTHING SENT", which for a REQUEST means the editor
         // is not waiting on anything: `request` only ever answers `send` or

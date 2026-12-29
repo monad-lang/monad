@@ -41,7 +41,7 @@ use toolkit::framing {FramingMode, FrameRead, framing_read}
 use toolkit::jsonrpc {RpcMessage, rpc_parse, rpc_field, rpc_method, rpc_id,
     rpc_encode_request, rpc_encode_notification}
 use toolkit::position {PositionEncoding, LineIndex, LineInfo, WirePosition,
-    line_index_of_source, line_at, position_encoding_from_string,
+    line_index_of_source, line_at, line_of_offset, position_encoding_from_string,
     wire_of_location, offset_of_wire, wire_position_mk}
 use lib::types {Rope, Selections}
 use lib::instances {}
@@ -465,16 +465,21 @@ pub def LspSession.start (s : LspSession) : LspSession :=
 
 /// Ask for `f` at `offset` in `uri`.
 ///
+/// THE TEXT IS A PARAMETER, not something this module can look up: the wire
+/// position needs the document's line index and its UTF-16 accounting, and
+/// `uri` is not a buffer. A caller that has only an offset cannot send a
+/// position -- which is exactly how the first cut came to send line 0.
+///
 /// A SESSION THAT CANNOT SEND ANSWERS `not_ready` WITH A REASON. That is the
 /// difference between a feature that is unavailable and a key that does
 /// nothing: the status line can say the first, and a user reads the second as
 /// a broken editor.
-pub def LspSession.request (s : LspSession) (f : LspFeature) (uri : String) (offset : I64)
-    : LspOutcome :=
+pub def LspSession.request (s : LspSession) (f : LspFeature) (uri : String) (text : String)
+    (offset : I64) : LspOutcome :=
     let f2 := f in
     match s.status {
         LspStatus.ready =>
-            let params : Json := lsp_position_params s uri offset in
+            let params : Json := lsp_position_params s uri text offset in
             LspOutcome.send (LspFeature.method_of f2)
                 (rpc_encode_request (lsp_id_json s.next_id)
                     (LspFeature.method_of f2) params),
@@ -502,17 +507,53 @@ pub def lsp_initializing_reason : String := "LSP session is initializing"
 def lsp_id_json (n : I64) : Json := Json.make_num_int n
 
 /// The `textDocument/position` params a navigation request carries.
-def lsp_position_params (s : LspSession) (uri : String) (offset : I64) : Json :=
+def lsp_position_params (s : LspSession) (uri : String) (text : String) (offset : I64) : Json :=
     Json.make_object_pairs
         [Pair.pair "textDocument" (Json.make_object_pairs [Pair.pair "uri" (Json.make_str uri)]),
-            Pair.pair "position" (lsp_wire_position_json s offset)]
+            Pair.pair "position" (lsp_wire_position_json s text offset)]
+
+/// One wire position as JSON. `line` is 0-BASED on the wire, which is what
+/// `wire_of_location` already answers (`source_line - 1`).
+def lsp_wire_position_at (line : I64) (character : I64) : Json :=
+    Json.make_object_pairs
+        [Pair.pair "line" (Json.make_num_int line),
+            Pair.pair "character" (Json.make_num_int character)]
+
+/// The wire JSON for a known source line. `ix` is spent once, on the one call
+/// that needs it: `LineIndex` has no `Copy` instance, so reading it twice is an
+/// affine misuse rather than a slow path.
+def lsp_wire_position_of (enc : PositionEncoding) (ix : LineIndex) (text : String)
+    (source_line : I64) (offset : I64) : Json :=
+    match wire_of_location enc ix text source_line offset {
+        Option.none => lsp_wire_position_at 0 0,
+        Option.some p => match p { { line, character } => lsp_wire_position_at line character }
+    }
 
 /// A byte offset as a wire position, using the session's negotiated encoding
-/// and the DOCUMENT's line index. The source must be the caller's own buffer,
-/// because `wire_of_location` needs the text to count UTF-16 units.
-def lsp_wire_position_json (s : LspSession) (offset : I64) : Json :=
-    Json.make_object_pairs
-        [Pair.pair "line" (Json.make_num_int 0), Pair.pair "character" (Json.make_num_int offset)]
+/// and the DOCUMENT's line index.
+///
+/// THE THREE NUMBERS ARE NOT INTERCHANGEABLE, and this def's first cut treated
+/// them as if they were: it sent `line := 0` with `character := offset` -- the raw
+/// BYTE offset as the character of the FIRST line. So every request from line 1
+/// onwards named a position on line 0. It was silent because a server answers a
+/// valid-but-wrong position with a wrong answer rather than an error, and nothing
+/// in this file's tests asked what the position said.
+///
+/// The conversion is `toolkit::position`'s, in the direction it is built for:
+/// `line_of_offset` gives the 1-based SOURCE line and `wire_of_location` applies
+/// `enc` -- UTF-16 counts code UNITS, so a line holding an accented letter needs a
+/// different character index than the byte delta.
+///
+/// An offset outside a hand-built empty index answers the zero position rather
+/// than refusing: a nonsense position is a server's `null`, while a client that
+/// will not ask is a key that does nothing.
+def lsp_wire_position_json (s : LspSession) (text : String) (offset : I64) : Json :=
+    let enc : PositionEncoding := s.encoding in
+    let ix := line_index_of_source text in
+    match line_of_offset ix offset {
+        Option.none => lsp_wire_position_at 0 0,
+        Option.some source_line => lsp_wire_position_of enc ix text source_line offset
+    }
 
 // ── Receiving ────────────────────────────────────────────────────────────
 

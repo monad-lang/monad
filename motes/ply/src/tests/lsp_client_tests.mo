@@ -259,7 +259,7 @@ def test_initialize_response_takes_utf16 : Bool :=
 /// still setting up.
 #[test]
 def test_requesting_before_ready_reports : Bool :=
-    match (LspSession.request (LspSession.new 80 24) LspFeature.definition "x" 0) {
+    match (LspSession.request (LspSession.new 80 24) LspFeature.definition "x" "" 0) {
         LspOutcome.not_ready reason => Bool.not (String.is_empty reason),
         LspOutcome.send _ _ => false,
         LspOutcome.answered _ => false,
@@ -274,7 +274,7 @@ def test_requesting_before_ready_reports : Bool :=
 #[test]
 def test_request_when_ready_sends_and_bumps : Bool :=
     let ready : LspSession := lsp_ready_session in
-    match (LspSession.request ready LspFeature.definition "file:///t.mo" 30) {
+    match (LspSession.request ready LspFeature.definition "file:///t.mo" "" 30) {
         LspOutcome.send method body =>
             String.beq method "textDocument/definition"
                 && String.contains body "textDocument/definition"
@@ -290,7 +290,7 @@ def test_request_when_ready_sends_and_bumps : Bool :=
 
 /// The session after one `definition` request: the id is spent.
 def lsp_session_after_request (ready : LspSession) : LspSession :=
-    match (LspSession.request ready LspFeature.definition "file:///t.mo" 30) {
+    match (LspSession.request ready LspFeature.definition "file:///t.mo" "" 30) {
         LspOutcome.send _ _ => lsp_request_recorded ready,
         _ => ready
     }
@@ -415,6 +415,88 @@ def test_position_past_the_line_clamps : Bool :=
     match offset_of_wire PositionEncoding.utf16 ix source past {
         Option.some off => I64.beq off 6,
         Option.none => false
+    }
+
+// ── The WIRE POSITION a request actually carries ────────────────────────
+//
+// THE TESTS ABOVE PIN `toolkit::position`'s MAPPING. These pin that the CLIENT
+// USES it. The first cut of `lsp_wire_position_json` hardcoded `line := 0` and
+// sent the raw BYTE offset as the character, so every request from line 1
+// onwards named a position on line 1 -- and every test above still passed,
+// because they call `wire_of_location` directly and never inspect a request
+// body. These read the body.
+
+/// The `position` object of a `definition` request at `offset`, rendered, so a
+/// test can assert on the two numbers without a JSON accessor per field.
+def lsp_request_position (text : String) (offset : I64) : String :=
+    let ready : LspSession := lsp_ready_session in
+    match (LspSession.request ready LspFeature.definition "file:///t.mo" text offset) {
+        LspOutcome.send _ body => body,
+        LspOutcome.not_ready _ => "",
+        LspOutcome.answered _ => "",
+        LspOutcome.unmatched _ => "",
+        LspOutcome.diagnostics _ => "",
+        LspOutcome.jumped _ => "",
+        LspOutcome.hovered _ => ""
+    }
+
+/// A REQUEST ON THE SECOND LINE NAMES LINE 1. This is the bug in one assertion:
+/// `"abc\ndef\n"` offset 4 is the `d`, which is wire line 1 character 0. The
+/// broken version sent `"line":0,"character":4`.
+#[test]
+def test_a_request_on_the_second_line_names_line_one : Bool :=
+    let body : String := lsp_request_position "abc\ndef\n" 4 in
+    Bool.and (String.contains body "\"line\":1")
+        (String.contains body "\"character\":0")
+
+/// THE CHARACTER RESETS ON EACH LINE. Offset 5 is the `e` -- line 1, character 1
+/// -- not line 0 character 5. Pinned separately from the line, because a version
+/// that fixed the line and kept the raw offset for the character would pass the
+/// test above.
+#[test]
+def test_the_character_is_relative_to_its_own_line : Bool :=
+    let body : String := lsp_request_position "abc\ndef\n" 5 in
+    Bool.and (String.contains body "\"line\":1")
+        (String.contains body "\"character\":1")
+
+/// THE FIRST LINE IS WIRE LINE ZERO, and its first byte is character 0: the
+/// offsets `1` and `character` used above are 0-BASED on the wire while the
+/// SOURCE lines are 1-based. A conversion that forgot the `- 1` would answer 1
+/// here.
+#[test]
+def test_the_first_line_is_wire_line_zero : Bool :=
+    let body : String := lsp_request_position "abc\ndef\n" 0 in
+    Bool.and (String.contains body "\"line\":0")
+        (String.contains body "\"character\":0")
+
+/// AN OFFSET PAST THE LAST NEWLINE IS ON THE LAST LINE. `"abc\n"` offset 3 is
+/// the newline itself; `line_of_offset` resolves an offset on a terminator to
+/// the line it terminates, which is line 0 character 3.
+#[test]
+def test_an_offset_on_the_terminator_stays_on_its_line : Bool :=
+    let body : String := lsp_request_position "abc\n" 3 in
+    Bool.and (String.contains body "\"line\":0")
+        (String.contains body "\"character\":3")
+
+/// A NON-ASCII PREFIX MOVES THE CHARACTER UNDER UTF-16. `"éa"` is 3 bytes, so
+/// byte offset 3 is past the `a`: under `utf-8` that is character 3, under
+/// `utf-16` é counts as ONE unit so the same byte is character 2. This is the
+/// test that proves the session's NEGOTIATED encoding reaches the request
+/// builder rather than a default -- the two fixtures differ only in that field.
+#[test]
+def test_the_request_honours_the_negotiated_encoding : Bool :=
+    let utf8 : String := lsp_request_position "éa" 3 in
+    let utf16_ready : LspSession := lsp_after_body lsp_started_session lsp_init_utf16_body in
+    match (LspSession.request utf16_ready LspFeature.definition "file:///t.mo" "éa" 3) {
+        LspOutcome.send _ utf16 => Bool.and
+            (String.contains utf8 "\"character\":3")
+            (String.contains utf16 "\"character\":2"),
+        LspOutcome.not_ready _ => false,
+        LspOutcome.answered _ => false,
+        LspOutcome.unmatched _ => false,
+        LspOutcome.diagnostics _ => false,
+        LspOutcome.jumped _ => false,
+        LspOutcome.hovered _ => false
     }
 
 // ── Diagnostics folding ─────────────────────────────────────────────────
