@@ -322,5 +322,29 @@
     };
   };
 
+  # The hooks directory lives in the common git dir, so one set of shims is
+  # SHARED by every worktree -- but `devenv:git-hooks:install` runs
+  # `prek install -c "$DEVENV_ROOT/.pre-commit-config.yaml"` at every shell
+  # entry, and prek bakes that absolute path into the shim it writes.
+  # Whichever worktree entered a shell last repointed every worktree's
+  # commits at its own config (a canebrake commit was gated on monad-sys's
+  # tree: the style ratchet measured the wrong worktree). Rewrite the shims
+  # after install so the config resolves from the committing worktree at
+  # hook time -- git runs hooks with the worktree root as cwd, so
+  # `git rev-parse --show-toplevel` names the right tree.
+  tasks."devenv:git-hooks:worktree-shims" = lib.mkIf config.git-hooks.enable {
+    description = "Repoint the shared prek hook shims at the committing worktree's config";
+    exec = ''
+      hooks_dir="$(git rev-parse --path-format=absolute --git-common-dir)/hooks"
+      for shim in "$hooks_dir"/*; do
+        [ -f "$shim" ] || continue
+        grep -q hook-impl "$shim" || continue
+        sed -i 's#--config=\("[^"]*"\|[^ ]*\)#--config="$(git rev-parse --show-toplevel)/${config.git-hooks.configPath}"#' "$shim"
+      done
+    '';
+    after = [ "devenv:git-hooks:install" ];
+    before = [ "devenv:enterShell" ];
+  };
+
   # See full reference at https://devenv.sh/reference/options/
 }
