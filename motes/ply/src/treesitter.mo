@@ -43,7 +43,8 @@
 
 use init::shared {Shared}
 use dl::load {Contracted, Dl.mount, Dl.lookup, MountError, MountError.show}
-use dl::sym {Sym, Marshal, LookupError, LookupError.show, contract_sig}
+use dl::sym {Sym, Marshal, SymSignature, LookupError, LookupError.show, contract_sig,
+    Signature.unit_to_i64, Signature.i64_i64_to_i64}
 use dl::call {Sym.call0_i, Sym.call2_ii}
 use contract::contract {Contract, Assumptions, Identity, Contract.render}
 use contract::shape {SymSig, AbiShape}
@@ -99,8 +100,14 @@ pub def ts_identity : Identity :=
 
 /// The two shapes this shim's slots use. Every one of the twelve is one of these
 /// two, which is what makes the whole API expressible today.
-def ts_unit_i64_sig : Marshal := Marshal.ss0_i
-def ts_two_i64_sig : Marshal := Marshal.ss2_i_ii
+///
+/// THESE ARE `SymSignature`s, NOT `Marshal`s: `Dl.lookup` takes the type-level
+/// descriptor (a `Signature.*` constant), because the descriptor is what carries
+/// the witness that the `Sym A` it returns has the type its slot is declared
+/// with. Feeding it a bare `Marshal` is `type mismatch: Marshal vs.
+/// (SymSignature _)`.
+def ts_unit_i64_sig : SymSignature (Unit -> I64) := Signature.unit_to_i64
+def ts_two_i64_sig : SymSignature (I64 -> I64 -> I64) := Signature.i64_i64_to_i64
 
 /// An export, from a `Marshal` rather than from hand-written shapes -- so the
 /// contract this module mounts against is built by the SAME function `Dl.lookup`
