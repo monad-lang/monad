@@ -45,6 +45,12 @@ workspace = true
 [dependencies.wasmonad]
 workspace = true
 
+# `bench/src/_bench_screen.mo` measures `Screen` write cost through the public
+# `empty_screen`/`screen_set_cell` API, so old and new implementations are timed by
+# the same file rather than by two suites written to flatter one side.
+[dependencies.tui]
+path = "../motes/tui"
+
 # Affine-by-default migration exception (measured 2026-10-22).
 # Delete this table when the mote reaches zero violations; the default
 # (no table) is `mode = "error"`. See plans/type-system/quantitative-types.md.
