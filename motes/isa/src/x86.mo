@@ -2188,3 +2188,153 @@ pub def x86_set_reg (i : Nat) (v : Word) (s : X86State) : X86State :=
         { regs, flags, rip, memory } =>
             x86_state_mk (reg_write_w i n64 v regs) flags rip memory
     }
+
+// ── Process model (A4.2) ─────────────────────────────────────────────
+// A process wraps the machine with an output channel: byte words written
+// by the write syscall. The machine level halts on syscall; the process
+// level intercepts the halt reason and dispatches the syscall, so no
+// instruction is fetched twice. Scope: write (rax = 1: appends count
+// bytes at rsi to the output channel, returns count in rax, continues)
+// and exit (rax = 60: halts with the code in rdi); unknown syscalls
+// halt. Simplifications, recorded: every fd appends to the one output
+// channel, the byte count reads through word_to_nat on the low byte
+// (small counts only -- Peano cost is O(value)), and the syscall
+// instruction is always the 2-byte 0f 05 form, so the write path
+// advances rip by 2.
+
+pub struct X86Process {
+    machine : X86State,
+    output : List Word
+}
+
+pub def x86_proc_mk (machine : X86State) (output : List Word) : X86Process :=
+    { machine := machine, output := output }
+
+pub def x86_proc_zero : X86Process := x86_proc_mk x86_state_zero List.empty
+
+def n7 : Nat := Nat.of_i64 7
+
+/// Split the low n*8 bits of `w` into n byte words, least significant
+/// first.
+def bytes_of (n : Nat) (w : Word) : List Word :=
+    match n {
+        Nat.zero => List.empty,
+        Nat.succ k => List.cons (word_take n8 w) (bytes_of k (word_drop n8 w))
+    }
+
+def words_beq (xs : List Word) (ys : List Word) : Bool :=
+    match xs {
+        List.empty => match ys {
+            List.empty => true,
+            _ => false
+        },
+        List.cons x xt => match ys {
+            List.empty => false,
+            List.cons y yt => Bool.and (word_beq x y) (words_beq xt yt)
+        }
+    }
+
+/// write(fd=rdi, buf=rsi, count=rdx): read the count bytes at buf and
+/// hand them to the count helper. The count word goes through a typed
+/// helper because a match binder carries an unresolved type and Copy
+/// Word cannot apply to it (the gap `motes/system` records).
+def syscall_write (regs : List Word) (flags : X86Flags) (rip : Word)
+    (memory : List (Pair Word Word)) (output : List Word) : Pair Bool X86Process :=
+    match reg_read n6 regs {
+        Pair.pair buf r1 =>
+            match reg_read n2 r1 {
+                Pair.pair countw r2 =>
+                    syscall_write_count buf countw r2 flags rip memory output
+            }
+    }
+
+def syscall_write_count (buf : Word) (countw : Word) (regs : List Word) (flags : X86Flags)
+    (rip : Word) (memory : List (Pair Word Word)) (output : List Word) : Pair Bool X86Process :=
+    let count : Nat := word_to_nat (word_take n8 countw) in
+    match mem_read_n count buf memory {
+        Pair.pair data m1 =>
+            let new_bytes : List Word := bytes_of count data in
+            let out2 : List Word := List.append output new_bytes in
+            Pair.pair false
+                (x86_proc_mk
+                    (x86_state_mk (reg_write_w Nat.zero n64 countw regs)
+                        flags (word_add rip (wconst 2)) m1)
+                    out2)
+    }
+
+/// Dispatch the syscall in rax. exit (60) halts with the code left in
+/// rdi for the harness; write (1) appends to the output channel and
+/// continues; anything else halts.
+def syscall_dispatch (m : X86State) (output : List Word) : Pair Bool X86Process :=
+    match m {
+        { regs, flags, rip, memory } =>
+            match reg_read Nat.zero regs {
+                Pair.pair rax r1 =>
+                    let num : Nat := word_to_nat (word_take n8 rax) in
+                    match nat_is num 60 {
+                        true => Pair.pair true (x86_proc_mk (x86_state_mk r1 flags rip memory) output),
+                        false => match nat_is num 1 {
+                            true => syscall_write r1 flags rip memory output,
+                            false => Pair.pair true (x86_proc_mk (x86_state_mk r1 flags rip memory) output)
+                        }
+                    }
+            }
+    }
+
+/// One process step: run the machine step; on a syscall halt, dispatch
+/// the syscall instead of stopping. The result pairs whether the
+/// PROCESS halted (exit, illegal, divide error, unknown syscall) with
+/// the process.
+pub def x86_proc_step (p : X86Process) : Pair Bool X86Process :=
+    match p {
+        { machine, output } =>
+            match x86_step machine {
+                Pair.pair reason m1 =>
+                    match reason {
+                        Option.none => Pair.pair false (x86_proc_mk m1 output),
+                        Option.some r => match r {
+                            X86Halt.x86_halt_syscall => syscall_dispatch m1 output,
+                            _ => Pair.pair true (x86_proc_mk m1 output)
+                        }
+                    }
+            }
+    }
+
+/// Run the process until it halts or `n` steps elapse.
+pub def x86_proc_run_halt (n : Nat) (p : X86Process) : Pair Bool X86Process :=
+    match n {
+        Nat.zero => Pair.pair false p,
+        Nat.succ k => match x86_proc_step p {
+            Pair.pair halted p1 => match halted {
+                true => Pair.pair true p1,
+                false => x86_proc_run_halt k p1
+            }
+        }
+    }
+
+/// Register `i` of the process's machine.
+pub def x86_proc_reg (i : Nat) (p : X86Process) : Word :=
+    match p {
+        { machine, .. } => x86_reg i machine
+    }
+
+/// The output channel, as byte words, in write order.
+pub def x86_proc_output (p : X86Process) : List Word :=
+    match p {
+        { output, .. } => output
+    }
+
+/// Check the output channel and the exit code (low byte of rdi) in ONE
+/// pass -- the process is affine, so inspecting it twice is an error.
+pub def x86_proc_expect (expected_out : List Word) (expected_exit : Word) (p : X86Process) : Bool :=
+    match p {
+        { machine, output } =>
+            Bool.and (words_beq expected_out output)
+                (word_beq (word_take n8 (x86_reg n7 machine)) expected_exit)
+    }
+
+/// Check the output channel against expected byte words in one pass.
+pub def x86_proc_output_beq (expected : List Word) (p : X86Process) : Bool :=
+    match p {
+        { output, .. } => words_beq expected output
+    }

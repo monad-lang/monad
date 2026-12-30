@@ -27,16 +27,20 @@ pub use lib::rv64 {
 
 // A5 remainder: ELF loading -- pure, over the parsed record and the
 // file bytes; the native-backed parse path stays at the caller.
+// Generalized at A4.2: load_elf is machine-parameterized, the wrappers
+// build each machine's state.
 pub use lib::elf_load {
-    rv64_load_elf,
+    load_elf, rv64_load_elf, x86_load_elf,
 }
 
 // A4.1: the x86-64 machine model. Exported for the tests and the
 // A4.2 harness.
 pub use lib::x86 {
-    X86State, X86Inst, X86Halt, X86Flags, X86RM, X86Src,
+    X86State, X86Inst, X86Halt, X86Flags, X86RM, X86Src, X86Process,
     x86_state_mk, x86_state_zero, x86_flags_mk,
     x86_decode, x86_step, x86_run, x86_run_halt,
     x86_reg, x86_rip, x86_flags, x86_mem_read, x86_expect,
     x86_load_bytes, x86_set_rip, x86_set_reg,
+    x86_proc_mk, x86_proc_zero, x86_proc_step, x86_proc_run_halt,
+    x86_proc_reg, x86_proc_output, x86_proc_output_beq, x86_proc_expect,
 }

@@ -14,14 +14,15 @@
 /// rsp 4, rbp 5, rsi 6, rdi 7, r8-r15 = 8-15.
 
 use lib::word {
-    Word, nat_to_word, word_beq, word_not, word_replicate, word_cat,
+    Word, nat_to_word, word_beq, word_not, word_replicate, word_cat, word_take,
 }
 
 use lib::x86 {
-    X86State, X86Inst, X86Halt, X86Flags, X86Alu, X86RM, X86Src,
+    X86State, X86Inst, X86Halt, X86Flags, X86Alu, X86RM, X86Src, X86Process,
     x86_state_zero, x86_decode, x86_run, x86_run_halt,
     x86_rip, x86_mem_read, x86_expect,
-    x86_load_bytes,
+    x86_load_bytes, x86_set_reg,
+    x86_proc_mk, x86_proc_step, x86_proc_run_halt, x86_proc_expect,
 }
 
 // ── Test-side helpers ─────────────────────────────────────────────────
@@ -458,4 +459,91 @@ def test_div_zero_halts : Bool :=
                     },
                 Option.none => false
             }
+    }
+
+// ── Process model tests (A4.2) ───────────────────────────────────────
+
+def n6t : Nat := Nat.of_i64 6
+def n7t : Nat := Nat.of_i64 7
+def buf_addr : Word := w64c 256
+
+def words_beq_local (xs : List Word) (ys : List Word) : Bool :=
+    match xs {
+        List.empty => match ys {
+            List.empty => true,
+            _ => false
+        },
+        List.cons x xt => match ys {
+            List.empty => false,
+            List.cons y yt => Bool.and (word_beq x y) (words_beq_local xt yt)
+        }
+    }
+
+def set_regs (pairs : List (Pair Nat Word)) (s : X86State) : X86State :=
+    match pairs {
+        List.empty => s,
+        List.cons c rest => match c {
+            Pair.pair i v => set_regs rest (x86_set_reg i v s)
+        }
+    }
+
+/// A process with one syscall (0f 05) at address 0, rip 0, the given
+/// registers set, and `data` loaded at buf_addr.
+def proc_setup (regs : List (Pair Nat Word)) (data : List Word) : X86Process :=
+    let m1 : X86State := x86_load_bytes (w64c 0) [b 0x0F, b 0x05] x86_state_zero in
+    let m2 : X86State := x86_load_bytes buf_addr data m1 in
+    let m3 : X86State := set_regs regs m2 in
+    x86_proc_mk m3 List.empty
+
+/// Check the output channel, rax's low byte and rip in ONE pass (the
+/// process is affine). Expected byte words are 8-bit: word_beq is
+/// length-sensitive, so a 64-bit literal never equals a low byte. The write return value lives in rax while the
+/// exit code lives in rdi, so this is separate from x86_proc_expect.
+def proc_write_expect (expected_out : List Word) (expected_rax : Word) (expected_rip : Word)
+    (p : X86Process) : Bool :=
+    match p {
+        { machine, output } =>
+            match machine {
+                { regs, rip, .. } =>
+                    match reg_read_local n0 regs {
+                        Pair.pair rax _ =>
+                            Bool.and (words_beq_local expected_out output)
+                                (Bool.and (word_beq (word_take n8 rax) expected_rax)
+                                    (word_beq rip expected_rip))
+                    }
+            }
+    }
+
+/// write(1, buf, 2) with "AB" at buf: the output gains both bytes,
+/// rax returns the count 2, rip advances past the 2-byte syscall, and
+/// the process keeps running.
+#[test]
+def test_proc_write_appends_output : Bool :=
+    let p0 : X86Process := proc_setup
+        [Pair.pair n0 (w64c 1), Pair.pair n6t buf_addr, Pair.pair n2 (w64c 2),
+            Pair.pair n7t (w64c 1)]
+        [b 0x41, b 0x42] in
+    match x86_proc_step p0 {
+        Pair.pair halted p =>
+            Bool.and (Bool.not halted)
+                (proc_write_expect [b 0x41, b 0x42] (b 2) (w64c 2) p)
+    }
+
+/// exit(7) halts the process with the code left in rdi.
+#[test]
+def test_proc_exit_halts_with_code : Bool :=
+    let p0 : X86Process := proc_setup
+        [Pair.pair n0 (w64c 60), Pair.pair n7t (w64c 7)] List.empty in
+    match x86_proc_run_halt (Nat.of_i64 8) p0 {
+        Pair.pair halted p =>
+            Bool.and halted (x86_proc_expect List.empty (b 7) p)
+    }
+
+/// An unknown syscall number halts (recorded A4.2 scope decision).
+#[test]
+def test_proc_unknown_syscall_halts : Bool :=
+    let p0 : X86Process := proc_setup [Pair.pair n0 (w64c 999)] List.empty in
+    match x86_proc_run_halt (Nat.of_i64 8) p0 {
+        Pair.pair halted p =>
+            Bool.and halted (x86_proc_expect List.empty (b 0) p)
     }
