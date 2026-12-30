@@ -68,10 +68,20 @@ path = "../json"
 # MEASURED it does not: cfg resolution reads `MONAD_FEATURES` only, so a build of this
 # mote needs
 #
-#     MONAD_FEATURES="std/call2si,dl/call2si" monad build motes/ply --bin ply
+#     MONAD_FEATURES="std/call2si,dl/call2si,ply/call2si" monad build motes/ply --bin ply
 #
-# until a nightly carries the native and both gates are deleted. A plain build still
-# works for everything except the tree-sitter path, whose absence is a lexical fallback.
+# ALL THREE SPECS, and the third is the one that is easy to miss: a `#[cfg]` inside a file
+# is matched against THE FILE'S OWN MOTE, so the gates protecting the `use` and the two
+# parse defs in `src/treesitter.mo` are `ply/call2si` -- `std/call2si` and `dl/call2si`
+# only un-gate the declarations those calls resolve to. Naming two of the three leaves the
+# module with an unknown variable, which is exactly the trap the two-step rollout's
+# spelling rule sets.
+#
+# A PLAIN BUILD STILL WORKS, and that is what the `#[cfg]`s are for: with no features the
+# module checks clean, the contract and every slot stay, and only the two defs that CALL
+# the bridge (`Shim.parse_text`, `Grammar.classes_of_text`, `Grammar.reparse`) are absent
+# -- so the tree-sitter path is simply not reachable and the lexical highlighter, which is
+# the default, is what runs. Before the gate the whole module was a load error instead.
 [[bin]]
 name = "ply"
 path = "src/main.mo"

@@ -579,7 +579,8 @@ struct ModalState {
 /// What one modal step decided: keep going, or end with this answer.
 type ModalNext {
     more (s : ModalState),
-    done (result : Pair DialogModel DialogStep)}
+    done (result : Pair DialogModel DialogStep),
+}
 
 /// The modal loop, one step per call, as plain recursion with a single
 /// self-call: the IO do-bind fusion leaves it in tail position and

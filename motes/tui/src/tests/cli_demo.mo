@@ -16,7 +16,8 @@ use clap::args {*}
 #[derive Cli]
 type TuiDemoCommand {
     run (widget : String) (#[arg] fullscreen : Bool),
-    version}
+    version,
+}
 
 #[test]
 def test_derive_cli_run_with_flag : Bool :=

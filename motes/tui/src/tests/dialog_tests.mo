@@ -9,7 +9,8 @@ use lib::widgets::dialog {
     Dialog.frame_width_for, Dialog.frame_height_for,
     Dialog.with_notes, Dialog.with_multi, Dialog.clamp_scroll, Dialog.footer_line, Dialog.window_start, ModalState, ModalNext, Modal.fold, Modal.idle, modal_quiet, Dialog.refresh_due, Dialog.view}
 use lib::input {InputReader, input_reader}
-use lib::core {Screen, Key, Event, MouseEvent, MouseButton}
+use lib::core {Screen}
+use lib::types {Key, Event, MouseEvent, MouseButton}
 use lib::widget {SizedWidget, BorderStyle}
 use lib::core {empty_screen, style_default, mk_rect, mk_screen, screen_get_cell, cell_char_of, cell_style_of}
 use lib::render {render}

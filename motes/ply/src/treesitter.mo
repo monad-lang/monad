@@ -49,7 +49,20 @@ use dl::load {Contracted, Dl.mount, Dl.lookup, MountError, MountError.show}
 use dl::sym {Sym, Marshal, SymSignature, LookupError, LookupError.show, contract_sig,
     Signature.unit_to_i64, Signature.i64_to_i64, Signature.i64_i64_to_i64,
     Signature.string_i64_to_i64, Signature.i64_to_unit}
-use dl::call {Sym.call0_i, Sym.call1_i, Sym.call1_v, Sym.call2_ii, Sym.call2_si}
+use dl::call {Sym.call0_i, Sym.call1_i, Sym.call1_v, Sym.call2_ii}
+// `Sym.call2_si` IS GATED, and so is everything that calls it. The bridge is a `#[native]`
+// this tree carries but no published nightly's codegen does, so `motes/dl/src/call.mo`'s
+// wrapper and `std/src/dl.mo`'s native are behind `call2si` -- which means the IMPORT has
+// to be too: an ungated `use dl::call {Sym.call2_si}` is a load error in BOTH compilers
+// ("`dl::call` declares no `Sym.call2_si`") on every path that does not set
+// `MONAD_FEATURES`, including CI's corpus gate, which sets none.
+//
+// THE GATE MATCHES THE DECLARATIONS' OWN SPELLING: the value inside `#[cfg]` is the BARE
+// feature name, matched against the mote DECLARING the gate. See `std/src/dl.mo`'s note on
+// `Dl.call2_si` for the measured rule (`std/call2si` and `dl/call2si`, never a bare
+// `call2si`).
+#[cfg {feature := "call2si"}]
+use dl::call {Sym.call2_si}
 use contract::contract {Contract, Assumptions, Identity, Contract.render}
 use contract::shape {SymSig, AbiShape}
 
@@ -522,6 +535,13 @@ pub def Shim.tree_free_of (s : Shim) : Sym (I64 -> Unit) :=
 /// THE WHOLE REASON `Dl.call2_si` EXISTS: `ply_ts_parse(parser, text, len)` needs the parser
 /// cookie AND the buffer's bytes, and no earlier bridge passed both. The answer is a tree
 /// cookie the caller owns and MUST free -- `Grammar.classes_of_text` does, on every path.
+///
+/// GATED WITH THE BRIDGE IT CALLS. `Sym.call2_si` does not exist without `call2si` (no
+/// published nightly's codegen carries the native), so a def that calls it cannot either:
+/// leaving this ungated made the whole module a load error on every feature-off path, which
+/// is CI's corpus gate. The classifier below is NOT gated -- it works on a cookie already in
+/// hand and needs no bridge -- so what a feature-off build loses is only the parse itself.
+#[cfg {feature := "call2si"}]
 pub def Shim.parse_text (s : Shim) (parser : I64) (text : String) : IO (Pair I64 Shim) := do {
     let paired <- Sym.call2_si (Shim.parse_of s) text parser;
     match paired {
@@ -591,20 +611,18 @@ pub def ts_span_stop (cookie : I64) : I64 := I64.and cookie 0xFFFFFFFF
 ///
 /// THE POINT OF MOUNTING A GRAMMAR is that the answer is syntax-aware where a lexer's is
 /// not: a keyword inside a string is a string to a parse and a keyword to a lexer. So this
-/// walks the root's named children once and answers `Token`s the renderer already knows
-/// how to place.
-///
-/// ONE PARSE, ONE CLASSIFICATION PER NAMED NODE: the tree-sitter alternative to
-/// `Highlight.lex`'s state machine.
-///
-/// THE POINT OF MOUNTING A GRAMMAR is that the answer is syntax-aware where a lexer's is
-/// not: a keyword inside a string is a string to a parse and a keyword to a lexer. So this
 /// walks the root's named children once and answers `Token`s the renderer already knows how
 /// to place.
 ///
 /// A PARSE PER CALL, FREED BEFORE RETURNING, on every path that got a cookie. Full reparse
 /// rather than incremental because this is the call a caller can make with nothing but text;
 /// `reparse` is the one that needs a previous tree and an edit.
+///
+/// GATED WITH `Shim.parse_text`, WHICH IT CALLS -- the only reason a feature-off build loses
+/// this def. `Grammar.classes_or_empty` and the walk below it stay ungated: they classify a
+/// tree cookie already in hand, so an embedder that parses through its own bridge can still
+/// use them.
+#[cfg {feature := "call2si"}]
 pub def Grammar.classes_of_text (g : Grammar) (text : String) : IO (List Token) := do {
     let parsed <- Shim.parse_text (Grammar.shim_of g) (Grammar.parser_of g) text;
     match parsed {
@@ -750,6 +768,12 @@ pub def Edit.of_span (start : I64) (stop : I64) (new_len : I64) : Edit :=
 ///
 /// A ZERO COOKIE IS `0` IN THE PAIR, not an error: the caller sees "no tree" and falls back to
 /// the lexical highlighter for that frame, which is the rule this whole path uses.
+///
+/// GATED WITH THE BRIDGE: `Sym.call2_si` carries both words the reparse needs, so this def
+/// does not exist in a feature-off build. `Grammar.reparse_go`/`reparse_pair` DO -- they
+/// shape an answer already returned -- which is deliberate: the gate should cost the caller
+/// the call that needs the missing native, and nothing else.
+#[cfg {feature := "call2si"}]
 pub def Grammar.reparse (g : Grammar) (old_tree : I64) (text : String)
     : IO (Pair I64 (List Token)) := do {
     let parsed <- Sym.call2_si (Shim.reparse_of (Grammar.shim_of g)) text old_tree;
