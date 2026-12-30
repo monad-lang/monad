@@ -30,3 +30,13 @@ pub use lib::rv64 {
 pub use lib::elf_load {
     rv64_load_elf,
 }
+
+// A4.1: the x86-64 machine model. Exported for the tests and the
+// A4.2 harness.
+pub use lib::x86 {
+    X86State, X86Inst, X86Halt, X86Flags, X86RM, X86Src,
+    x86_state_mk, x86_state_zero, x86_flags_mk,
+    x86_decode, x86_step, x86_run, x86_run_halt,
+    x86_reg, x86_rip, x86_flags, x86_mem_read, x86_expect,
+    x86_load_bytes, x86_set_rip, x86_set_reg,
+}
