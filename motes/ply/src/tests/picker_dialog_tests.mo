@@ -19,7 +19,8 @@ use lib::model {Document, Document.of_text, EditorState, EditorState.init,
 use lib::types {Mode}
 use lib::instances {}
 use lib::view {View.view, ply_dialog_width, ply_dialog_height}
-use tui::types {Screen, Cell}
+use tui::core {Screen}
+use tui::types {Cell}
 use tui::core {mk_screen, mk_rect, screen_get_cell, cell_char_of}
 use init::shared {Shared, Shared.read_with, Shared.of}
 use tui::render {render}

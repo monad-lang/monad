@@ -33,7 +33,7 @@ use weaver::model {
 use weaver::ui::prompt {PromptModel, PromptBox, Prompt.set_text, Prompt.max_rows}
 use tui::render {render}
 use tui::core {empty_screen, mk_rect, screen_get_cell, style_default, cell_char_of, cell_style_of}
-use tui::types {Screen}
+use tui::core {Screen}
 use weaver::ui::pane {
     PaneModel, PaneCache, Window, Pane.window, Pane.needs_page, Pane.page_request, Pane.visible_rows,
     Pane.indicator_text, Pane.row_total_of, Pane.first_line_at_row, Pane.refresh, Pane.reset,

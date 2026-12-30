@@ -107,7 +107,8 @@ use weaver::theme {theme_split_lines, theme_line_style_with, theme_border_style_
 use weaver::store {TLine, TLine.plain, TLine.user_line, Store.append_prompt, Store.read_prompts, Store.prompts_of_history}
 use weaver::error {WeaverError, WeaverError.show, WeaverError.recoverable}
 use std::concurrent::fiber {FiberError, FiberError.message}
-use tui::types {Event, Key, MouseEvent, MouseButton, Screen, TextSegment}
+use tui::core {Screen}
+use tui::types {Event, Key, MouseEvent, MouseButton, TextSegment}
 use tui::widget {SizedWidget}
 use tui::text {Text.take_width, Text.width, Text.wrap_spans}
 use tui::core {style_default}

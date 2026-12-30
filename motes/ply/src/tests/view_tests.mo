@@ -44,7 +44,8 @@ use lib::view {View.view, View.rows, View.row_segments, View.first_visible,
 use lib::highlight {TokenKind, Highlight.style, Highlight.config_for}
 use lib::commands {update}
 use init::shared {Shared, Shared.read_with}
-use tui::types {Cell, Screen, TextStyle, TextSegment, Key}
+use tui::core {Screen}
+use tui::types {Cell, TextStyle, TextSegment, Key}
 use tui::core {mk_screen, mk_rect, screen_get_cell, style_default, cell_char_of, cell_style_of}
 use tui::render {render}
 use tui::widget {Widget}

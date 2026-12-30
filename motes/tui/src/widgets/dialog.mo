@@ -9,7 +9,8 @@
 // lines), or `Dialog.body_rows` wraps it as plain text. `Dialog.modal`
 // runs the dialog over stdin until it is chosen or cancelled.
 
-use lib::core {Screen, Key, Event, MouseEvent, LayoutSize, TextStyle, TextSegment, Rect}
+use lib::core {Screen}
+use lib::types {Key, Event, MouseEvent, LayoutSize, TextStyle, TextSegment, Rect}
 use lib::core {style_default, empty_screen, mk_rect}
 use lib::widget {Widget, SizedWidget, BorderStyle, border_with, padding, sized, label, with_style, text_input}
 use lib::widgets::input {InputState, input_state, handle_input_key, insert_text}
