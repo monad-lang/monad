@@ -80,8 +80,9 @@
 // need natives that do not exist yet; they stay unimplemented rather than
 // stubbed.
 
-use lib::types {Cell, CellDelta, Event, Screen}
-use lib::core {empty_screen, mk_rect}
+use lib::core {Screen}
+use lib::types {Cell, CellDelta, Event}
+use lib::core {empty_screen, mk_rect, screen_get_cell, screen_set_cell}
 use lib::render {apply_deltas, diff, render}
 use lib::widget {Widget}
 use lib::input {Input.produce, Input.produce_poll_only, InputReader, input_reader}
@@ -205,8 +206,7 @@ def run_with_size {S : Type} {M : Type} (a : App S M) (size : Pair I64 I64) : IO
         Pair.pair rows cols =>
             match a {
                 App.app init _ _ vw _ => run_loop a (fn (_ : S) => true) init vw rows cols,
-                App.app_ticked init _ _ vw _ redraw _ _ => run_loop a redraw init vw rows cols,
-            }
+                App.app_ticked init _ _ vw _ redraw _ _ => run_loop a redraw init vw rows cols}
     }
 
 def run_loop {S : Type} {M : Type} (a : App S M) (redraw : S -> Bool) (init : S) (vw : S -> Widget) (rows : I64) (cols : I64) : IO Unit := do {
@@ -235,8 +235,7 @@ def drive_frames {S : Type} {M : Type} (a : App S M) (redraw : S -> Bool) (st : 
     let decided : Option (LoopOutcome S M) := next;
     match decided {
         Option.none => IO.pure unit,
-        Option.some s => drive_frames a redraw s,
-    }
+        Option.some s => drive_frames a redraw s}
 }
 
 /// One frame: `loop_app` folds one batch and hands the live state back,
@@ -245,8 +244,7 @@ def frame_step {S : Type} {M : Type} (a : App S M) (redraw : S -> Bool) (st : Lo
     match st {
         LoopOutcome.loop_more model prev reader pending turns =>
             Monad.bind (loop_app a redraw reader model prev pending turns) (fn (res : LoopOutcome S M) => after_frame res),
-        LoopOutcome.loop_done => IO.pure (Option.none : Option (LoopOutcome S M)),
-    }
+        LoopOutcome.loop_done => IO.pure (Option.none : Option (LoopOutcome S M))}
 
 /// Quit/EOF restores the terminal and ends the iteration.
 def after_frame {S : Type} {M : Type} (res : LoopOutcome S M) : IO (Option (LoopOutcome S M)) :=
@@ -255,8 +253,7 @@ def after_frame {S : Type} {M : Type} (res : LoopOutcome S M) : IO (Option (Loop
             restore_terminal;
             IO.pure (Option.none : Option (LoopOutcome S M))
         },
-        LoopOutcome.loop_more _ _ _ _ _ => IO.pure (Option.some res),
-    }
+        LoopOutcome.loop_more _ _ _ _ _ => IO.pure (Option.some res)}
 
 /// Whether a batch needs a frame: queued messages and real input always
 /// do; a tick-only batch only when the app says the tick moved it.
@@ -272,9 +269,7 @@ pub def App.has_non_tick (evs : List Event) : Bool :=
         List.empty => false,
         List.cons e rest => match e {
             Event.tick => App.has_non_tick rest,
-            _ => true,
-        },
-    }
+            _ => true}}
 
 #[partial]
 pub def App.has_tick (evs : List Event) : Bool :=
@@ -282,9 +277,7 @@ pub def App.has_tick (evs : List Event) : Bool :=
         List.empty => false,
         List.cons e rest => match e {
             Event.tick => true,
-            _ => App.has_tick rest,
-        },
-    }
+            _ => App.has_tick rest}}
 
 /// One iteration: poll the pending turn fibers, produce a batch of raw
 /// events, lift them to `M`, fold, draw if it was nonempty (or forced),
@@ -303,8 +296,7 @@ def loop_app {S : Type} {M : Type} (a : App S M) (redraw : S -> Bool) (reader : 
         App.app _ on_ev upd vw tick_ms =>
             loop_body redraw on_ev upd vw (fn (_ : S) => true) tick_ms (fn (_ : S) => IO.pure true) reader model prev pending turns,
         App.app_ticked _ on_ev upd vw tick_ms _ reads paints =>
-            loop_body redraw on_ev upd vw paints tick_ms reads reader model prev pending turns,
-    }
+            loop_body redraw on_ev upd vw paints tick_ms reads reader model prev pending turns}
 
 #[terminating]
 def loop_body {S : Type} {M : Type} (redraw : S -> Bool) (on_ev : Event -> M) (upd : S -> M -> Pair S (Cmd M)) (vw : S -> Widget) (paints : S -> Bool) (tick_ms : I64) (reads : S -> IO Bool) (reader : InputReader) (model : S) (prev : Screen) (pending : List M) (turns : List (PendingTurn M)) : IO (LoopOutcome S M) :=
@@ -613,35 +605,33 @@ pub def frame_plan (prev : Screen) (screen : Screen) (forced : Bool) : Pair Bool
 /// A wide glyph's continuation cell is the exception `apply_one` already
 /// handles (its left neighbour paints both columns).
 pub def repaint (screen : Screen) : List CellDelta :=
-    repaint_rows screen.row_cells 0 List.empty
+    repaint_rows screen 0
 
-/// The rows of a repaint, in order. `#[terminating]` because the recursion is
-/// on the row list, which the checker cannot see through the nested walk.
+/// The rows of a repaint, in order.
 ///
-/// THE ROW IS PREPENDED REVERSED, SO THE FINAL REVERSE MAKES IT ASCENDING.
-/// `repaint_row` accumulates each row LAST CELL FIRST, and `acc` holds the rows
-/// already done the same way; reversing the whole list at the end therefore
-/// turns each row ascending and the rows into reading order. That ordering is
-/// not cosmetic: `apply_deltas` tracks the cursor across the list, so a cell
-/// that is exactly where the previous one left the cursor costs ONE byte
-/// instead of a ten-byte `ESC[r;cH`. Emitting the row backwards meant every
-/// cell paid for a cursor move -- measured on a 120x40 frame, 61804 bytes
-/// against 610 for the same screen in order.
-#[terminating]
-def repaint_rows (rows : List (List Cell)) (row : I64) (acc : List CellDelta) : List CellDelta :=
-    match rows {
-        List.empty => List.reverse acc,
-        List.cons cells rest =>
-            repaint_rows rest (row + 1) (List.append (repaint_row cells row 0 List.empty) acc)
-    }
+/// THE ORDER IS NOT COSMETIC. `apply_deltas` tracks the cursor across the list, so a cell that
+/// sits exactly where the previous one left the cursor costs ONE byte instead of a ten-byte
+/// `ESC[r;cH`. Emitting a row backwards made every cell pay for a cursor move -- measured on a
+/// 120x40 frame, 61804 bytes against 610 for the same screen in order.
+#[partial]
+def repaint_rows (screen : Screen) (row : I64) : List CellDelta :=
+    if Bool.not (row < screen.rows)
+    then List.empty
+    else List.append (repaint_row screen row 0) (repaint_rows screen (row + 1))
 
-/// One row's cells as deltas, right to left so `acc` stays in reverse order.
-#[terminating]
-def repaint_row (cells : List Cell) (row : I64) (col : I64) (acc : List CellDelta) : List CellDelta :=
-    match cells {
-        List.empty => acc,
-        List.cons cell rest =>
-            repaint_row rest row (col + 1) (List.cons (CellDelta.set row col cell) acc)
+/// One row's cells as deltas, left to right.
+#[partial]
+def repaint_row (screen : Screen) (row : I64) (col : I64) : List CellDelta :=
+    if Bool.not (col < screen.cols)
+    then List.empty
+    else List.append (repaint_cell screen row col) (repaint_row screen row (col + 1))
+
+/// One cell, or nothing when the read answers `none` (which cannot happen for an in-range
+/// index, but a screen built by hand could hold an index the tables do not name).
+def repaint_cell (screen : Screen) (row : I64) (col : I64) : List CellDelta :=
+    match screen_get_cell screen row col {
+        none => List.empty,
+        some cell => List.cons (CellDelta.set row col cell) List.empty
     }
 
 /// ESC[2J + home: a real erase before repainting at a new geometry.
@@ -667,8 +657,7 @@ def draw_owned {S : Type} (vw : S -> Widget) (paints : S -> Bool) (model : S) (r
     match App.draw_plan paints model prev {
         Option.none => IO.pure App.stale_screen,
         // Back from a stale frame: draw even an otherwise quiet batch.
-        Option.some p => draw_frame vw model reader p (Bool.or dirty (p.rows == 0)) forced,
-    }
+        Option.some p => draw_frame vw model reader p (Bool.or dirty (p.rows == 0)) forced}
 
 /// Render the model into a fresh screen and write the diff against
 /// `prev` -- unless the batch was empty AND no `perform` forced a

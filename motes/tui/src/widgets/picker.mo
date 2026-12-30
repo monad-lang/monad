@@ -17,44 +17,38 @@ pub struct PickerModel {
     list : ListState,
     /// The name in effect now; starred in the list.
     current : String,
-    title : String,
-}
+    title : String}
 
 pub type PickerStep {
     stay (p : PickerModel),
     choose (item : String),
-    cancel,
-}
+    cancel}
 
 #[partial]
 def index_of (name : String) (xs : List String) (i : I64) : I64 :=
     match xs {
         List.empty => 0 - 1,
-        List.cons x rest => if String.beq x name then i else index_of name rest (i + 1),
-    }
+        List.cons x rest => if String.beq x name then i else index_of name rest (i + 1)}
 
 #[partial]
 def nth (i : I64) (xs : List String) : Option String :=
     match xs {
         List.empty => Option.none,
-        List.cons x rest => if i < 1 then Option.some x else nth (i - 1) rest,
-    }
+        List.cons x rest => if i < 1 then Option.some x else nth (i - 1) rest}
 
 #[partial]
 def take (n : I64) (xs : List String) : List String :=
     if n < 1 then List.empty
     else match xs {
         List.empty => List.empty,
-        List.cons x rest => List.cons x (take (n - 1) rest),
-    }
+        List.cons x rest => List.cons x (take (n - 1) rest)}
 
 #[partial]
 def drop (n : I64) (xs : List String) : List String :=
     if n < 1 then xs
     else match xs {
         List.empty => xs,
-        List.cons _ rest => drop (n - 1) rest,
-    }
+        List.cons _ rest => drop (n - 1) rest}
 
 /// A picker over `items` with `current` selected (the first item when
 /// `current` is not listed).
@@ -70,8 +64,7 @@ pub def Picker.count (p : PickerModel) : I64 := List.length p.list.items
 pub def Picker.selected (p : PickerModel) : String :=
     match nth p.list.selected p.list.items {
         Option.none => p.current,
-        Option.some x => x,
-    }
+        Option.some x => x}
 
 /// The rows the list itself gets out of `avail`: header and footer take one each.
 pub def Picker.list_height (avail : I64) : I64 :=
@@ -83,8 +76,7 @@ pub def Picker.update (height : I64) (p : PickerModel) (k : Key) : PickerStep :=
         Key.enter => PickerStep.choose (Picker.selected p),
         Key.escape => PickerStep.cancel,
         Key.ctrl c => if String.beq c "c" then PickerStep.cancel else PickerStep.stay p,
-        _ => PickerStep.stay { p with list := handle_list_key (if height < 1 then 1 else height) k p.list },
-    }
+        _ => PickerStep.stay { p with list := handle_list_key (if height < 1 then 1 else height) k p.list }}
 
 /// The window's first row for `height` visible rows: the stored offset,
 /// moved the least needed to show the selection (a resize can strand it).
@@ -110,8 +102,7 @@ def row_widgets (p : PickerModel) (row : I64) (names : List String) : List Sized
             let mark : String := if String.beq name p.current then "*" else " " in
             let style : TextStyle := if here then { style_default with reverse := true } else style_default in
             List.cons (sized (LayoutSize.fixed 1) (with_style style (label (String.concat cursor (String.concat mark (String.concat " " name))))))
-                (row_widgets p (row + 1) rest),
-    }
+                (row_widgets p (row + 1) rest)}
 
 /// The picker in `avail` rows: a 1-row space gets the header alone, a
 /// 2-row one header and footer, and only 3+ rows list names.

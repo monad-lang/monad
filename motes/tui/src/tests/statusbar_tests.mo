@@ -5,8 +5,7 @@
 
 use tui::widgets::statusbar {
     Hint, StatusBar, status_bar, status_bar_idle, Hint.text,
-    StatusBar.hints_text, StatusBar.status_text, StatusBar.with_status, StatusBar.clear,
-}
+    StatusBar.hints_text, StatusBar.status_text, StatusBar.with_status, StatusBar.clear}
 
 def hint (key : String) (what : String) : Hint :=
     let h : Hint := { key := key, what := what } in

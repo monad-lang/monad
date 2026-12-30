@@ -17,8 +17,7 @@ use lib::core {clamp}
 use std::list {List.intercalate}
 use lib::text {
     Text.col_of_byte, Text.byte_at_col, Text.prev_boundary, Text.next_boundary,
-    Text.width, Text.drop_cols, Text.take_width, Text.slice_cols, Text.snap_span,
-}
+    Text.width, Text.drop_cols, Text.take_width, Text.slice_cols, Text.snap_span}
 
 /// A mouse selection over the input's LOGICAL lines (0-based) and DISPLAY
 /// columns within the full line. Display coordinates mean rendering and
@@ -104,10 +103,8 @@ def norm_bytes (bs : List U8) (acc : List U8) : List U8 :=
             if U8.beq b 13u8
             then match rest {
                 List.cons b2 r2 => if U8.beq b2 10u8 then norm_bytes r2 (List.cons 10u8 acc) else norm_bytes rest (List.cons 10u8 acc),
-                List.empty => norm_bytes List.empty (List.cons 10u8 acc),
-            }
-            else norm_bytes rest (List.cons b acc),
-    }
+                List.empty => norm_bytes List.empty (List.cons 10u8 acc)}
+            else norm_bytes rest (List.cons b acc)}
 
 def normalize_newlines (s : String) : String :=
     if Bool.not (String.contains s "\r") then s
@@ -127,8 +124,7 @@ def input_backspace (st : InputState) : InputState :=
                 let start : I64 := Text.prev_boundary st.value cur in
                 let before := String.slice st.value 0 start in
                 let after := String.drop cur st.value in
-                { st with value := before ++ after, cursor := start, sel := Option.none },
-    }
+                { st with value := before ++ after, cursor := start, sel := Option.none }}
 
 /// Move the cursor one code point left (negative) or right; movement
 /// clears the selection.
@@ -162,8 +158,7 @@ pub def handle_input_key (k : Key) (st : InputState) : InputState :=
 /// offset onto these.
 struct InputLine {
     start : I64,
-    len : I64,
-}
+    len : I64}
 
 /// Hand-rolled (not `#[derive BEq]`), the file's own recorded reason.
 pub def InputLine.beq (a b : InputLine) : Bool :=
@@ -184,8 +179,7 @@ pub def input_lines (s : String) (start : I64) : List InputLine :=
         match index_of_newline s start {
             Option.none => List.cons ({ start := start, len := String.length s - start } : InputLine) List.empty,
             Option.some at =>
-                List.cons ({ start := start, len := at - start } : InputLine) (input_lines s (at + 1)),
-        }
+                List.cons ({ start := start, len := at - start } : InputLine) (input_lines s (at + 1))}
 
 #[terminating]
 def index_of_newline (s : String) (i : I64) : Option I64 :=
@@ -208,8 +202,7 @@ pub def cursor_line (lines : List InputLine) (i : I64) (cur : I64) : Option (Pai
         List.cons l rest =>
             if in_this_line l cur
             then Option.some (Pair.pair i l)
-            else cursor_line rest (i + 1) cur,
-    }
+            else cursor_line rest (i + 1) cur}
 
 /// The list's tail from index `i` (0-based), for InputLine lists.
 #[terminating]
@@ -237,10 +230,7 @@ pub def input_line_move (delta : I64) (st : InputState) : InputState :=
                             let here : String := String.slice st.value l.start l.len in
                             let there : String := String.slice st.value t.start t.len in
                             let col : I64 := Text.col_of_byte here (clamp (st.cursor - l.start) 0 l.len) in
-                            { st with cursor := t.start + Text.byte_at_col there col, sel := Option.none },
-                    },
-            },
-    }
+                            { st with cursor := t.start + Text.byte_at_col there col, sel := Option.none }}}}
 
 /// The keys that insert a line break instead of submitting:
 ///
@@ -275,8 +265,7 @@ def is_newline_key (k : Key) : Bool :=
         // the one to advertise. Only reachable under the enhanced protocol:
         // a terminal without it sends shift+Enter as plain Enter.
         Key.shift inner => match inner { Key.enter => true, _ => false },
-        _ => false,
-    }
+        _ => false}
 
 /// The multiline key handler: a newline key (`is_newline_key`) inserts
 /// `\n`; `up`/`down` cross lines. Everything else falls to the
@@ -288,8 +277,7 @@ pub def handle_input_multiline_key (k : Key) (st : InputState) : InputState :=
     match k {
         Key.up => input_line_move (0 - 1) st,
         Key.down => input_line_move 1 st,
-        _ => if is_newline_key k then input_insert "\n" st else handle_input_key k st,
-    }
+        _ => if is_newline_key k then input_insert "\n" st else handle_input_key k st}
 
 // ==================== mouse selection ====================
 
@@ -303,8 +291,7 @@ pub def InputState.selection_active (st : InputState) : Bool :=
         Option.none => false,
         Option.some s =>
             Bool.or (Bool.not (s.anchor_line == s.focus_line))
-                (Bool.not (s.anchor_col == s.focus_col)),
-    }
+                (Bool.not (s.anchor_col == s.focus_col))}
 
 /// The selection normalized to reading order: (top, bottom) positions.
 def input_sel_span (s : InputSel) : Pair (Pair I64 I64) (Pair I64 I64) :=
@@ -318,8 +305,7 @@ def input_sel_span (s : InputSel) : Pair (Pair I64 I64) (Pair I64 I64) :=
 def input_line_count (ls : List InputLine) : I64 :=
     match ls {
         List.empty => 0,
-        List.cons _ rest => 1 + input_line_count rest,
-    }
+        List.cons _ rest => 1 + input_line_count rest}
 
 /// The byte offset at `(line, display column)`, clamped to the line.
 def byte_of_pos (lines : List InputLine) (value : String) (li : I64) (col : I64) : Option I64 :=
@@ -327,8 +313,7 @@ def byte_of_pos (lines : List InputLine) (value : String) (li : I64) (col : I64)
         List.empty => Option.none,
         List.cons l _ =>
             let text : String := String.slice value l.start l.len in
-            Option.some (l.start + Text.byte_at_col text (clamp col 0 (Text.width text))),
-    }
+            Option.some (l.start + Text.byte_at_col text (clamp col 0 (Text.width text)))}
 
 /// The byte range of the selection, or none for a click with no movement.
 def selection_byte_range (st : InputState) : Option (Pair I64 I64) :=
@@ -352,13 +337,7 @@ def selection_byte_range (st : InputState) : Option (Pair I64 I64) :=
                                             // the next column (clamped to the line).
                                             match byte_of_pos lines st.value bl (bc + 1) {
                                                 Option.none => Option.none,
-                                                Option.some b => Option.some (Pair.pair a b),
-                                            },
-                                    },
-                            },
-                        },
-                },
-    }
+                                                Option.some b => Option.some (Pair.pair a b)}}}}}}
 
 /// Delete the selected text and put the caret at its start.
 pub def InputState.drop_selection (st : InputState) : InputState :=
@@ -368,9 +347,7 @@ pub def InputState.drop_selection (st : InputState) : InputState :=
             Pair.pair a b =>
                 let before : String := String.slice st.value 0 a in
                 let after : String := String.drop b st.value in
-                { st with value := before ++ after, cursor := a, sel := Option.none },
-        },
-    }
+                { st with value := before ++ after, cursor := a, sel := Option.none }}}
 
 /// The horizontal window one input line shows: `(visible text, dropped
 /// display columns)`. The SINGLE rule render.mo and the hit-test share, so
@@ -380,13 +357,11 @@ pub def input_line_window (text : String) (caret_byte : I64) (width : I64) : Pai
     let cur_col : I64 := Text.col_of_byte text caret_byte in
     let win_col : I64 := if cur_col < w then 0 else cur_col - w + 1 in
     match Text.drop_cols text win_col {
-        Pair.pair rest start => Pair.pair (Text.take_width rest w) start,
-    }
+        Pair.pair rest start => Pair.pair (Text.take_width rest w) start}
 
 def window_dropped (text : String) (caret_byte : I64) (width : I64) : I64 :=
     match input_line_window text caret_byte width {
-        Pair.pair _ d => d,
-    }
+        Pair.pair _ d => d}
 
 /// The logical line and full-line display column under a content-relative
 /// `(row, col)`. Rows past the visible line window clamp to its edge.
@@ -408,10 +383,7 @@ pub def InputState.hit (st : InputState) (width : I64) (height : I64) (row : I64
                             if li == cidx
                             then window_dropped text (clamp (st.cursor - l.start) 0 l.len) width
                             else 0 in
-                        Pair.pair li (clamp (col + dropped) 0 (Text.width text)),
-                },
-        },
-    }
+                        Pair.pair li (clamp (col + dropped) 0 (Text.width text))}}}
 
 /// A left press: put the caret at the hit and anchor a selection there.
 pub def InputState.press (st : InputState) (width : I64) (height : I64) (row : I64) (col : I64) : InputState :=
@@ -422,9 +394,7 @@ pub def InputState.press (st : InputState) (width : I64) (height : I64) (row : I
                 Option.none => st,
                 Option.some byte =>
                     let sel : InputSel := { anchor_line := li, anchor_col := c, focus_line := li, focus_col := c, moved := false } in
-                    { st with cursor := byte, sel := Option.some sel },
-            },
-    }
+                    { st with cursor := byte, sel := Option.some sel }}}
 
 /// A drag: extend the anchor to the hit and move the caret with it.
 pub def InputState.drag (st : InputState) (width : I64) (height : I64) (row : I64) (col : I64) : InputState :=
@@ -440,10 +410,7 @@ pub def InputState.drag (st : InputState) (width : I64) (height : I64) (row : I6
                             let moved : Bool := Bool.or s.moved
                                 (Bool.or (Bool.not (li == s.anchor_line)) (Bool.not (c == s.anchor_col))) in
                             let s2 : InputSel := { s with focus_line := li, focus_col := c, moved := moved } in
-                            { st with cursor := byte, sel := Option.some s2 },
-                    },
-            },
-    }
+                            { st with cursor := byte, sel := Option.some s2 }}}}
 
 /// The half-open display-column span to highlight on `line_idx`.
 pub def InputState.selection_cols (st : InputState) (line_idx : I64) (line_text : String) : Option (Pair I64 I64) :=
@@ -464,11 +431,7 @@ pub def InputState.selection_cols (st : InputState) (line_idx : I64) (line_text 
                                     else
                                         let a : I64 := if line_idx == tl then tc else 0 in
                                         let b : I64 := if line_idx == bl then bc + 1 else width in
-                                        Option.some (Text.snap_span line_text a b),
-                            },
-                        },
-                },
-    }
+                                        Option.some (Text.snap_span line_text a b)}}}}
 
 #[terminating]
 def selection_text_go (st : InputState) (lines : List InputLine) (idx : I64)
@@ -486,12 +449,9 @@ def selection_text_go (st : InputState) (lines : List InputLine) (idx : I64)
                     else match InputState.selection_cols st idx text {
                         Option.none => "",
                         Option.some pr => match pr {
-                            Pair.pair a b => Text.slice_cols text a b,
-                        },
-                    } in
+                            Pair.pair a b => Text.slice_cols text a b}} in
                 selection_text_go st rest (idx + 1) top bottom
-                    (if idx < top then acc else List.cons piece acc),
-    }
+                    (if idx < top then acc else List.cons piece acc)}
 
 /// The selected text: lines joined with `\n`, exact (no trailing-space
 /// trim). None for a click or an empty span.
@@ -510,11 +470,7 @@ pub def InputState.selection_text (st : InputState) : Option String :=
                                     let pieces : List String :=
                                         selection_text_go st (input_lines st.value 0) 0 tl bl List.empty in
                                     let joined : String := List.intercalate "\n" pieces in
-                                    if String.is_empty joined then Option.none else Option.some joined,
-                            },
-                        },
-                },
-    }
+                                    if String.is_empty joined then Option.none else Option.some joined}}}}
 
 /// Drop the selection and return its text (the copy is the caller's).
 pub def InputState.finish_selection (st : InputState) : Pair InputState (Option String) :=

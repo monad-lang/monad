@@ -10,8 +10,7 @@ def names : List String := ["alpha", "beta", "gamma"]
 def after (height : I64) (p : PickerModel) (k : Key) : PickerModel :=
     match Picker.update height p k {
         PickerStep.stay p2 => p2,
-        _ => p,
-    }
+        _ => p}
 
 #[test]
 def test_open_selects_the_current_name : Bool :=
@@ -38,17 +37,14 @@ def test_enter_chooses_and_escape_cancels : Bool :=
     let p : PickerModel := after 2 (Picker.make "t" names "alpha") Key.down in
     let chose : Bool := match Picker.update 2 p Key.enter {
         PickerStep.choose x => x == "beta",
-        _ => false,
-    } in
+        _ => false} in
     let cancelled : Bool := match Picker.update 2 p Key.escape {
         PickerStep.cancel => true,
-        _ => false,
-    } in
+        _ => false} in
     chose && cancelled
 
 #[test]
 def test_typing_stays_open_unchanged : Bool :=
     match Picker.update 2 (Picker.make "t" names "gamma") (Key.char "x") {
         PickerStep.stay p => Picker.selected p == "gamma",
-        _ => false,
-    }
+        _ => false}

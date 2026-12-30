@@ -116,8 +116,7 @@ def Input.is_param_byte (c : String) : Bool :=
             Option.some _ => true,
             Option.none =>
                 Bool.or (c == ";") (Bool.or (c == ":")
-                    (Bool.or (c == "<") (Bool.or (c == "=") (Bool.or (c == ">") (c == "?"))))),
-        }
+                    (Bool.or (c == "<") (Bool.or (c == "=") (Bool.or (c == ">") (c == "?")))))}
 
 /// `skip_params` widened to every parameter byte. `key_next` uses this
 /// one: with it a `CSI 97:65;5 u` (an alternate-key report) or a
@@ -513,8 +512,7 @@ def Input.mod_has (mods : I64) (bit : I64) : Bool :=
 def Input.is_digit_at (s : String) (i : I64) : Bool :=
     match Input.digit_val (Input.byte_at s i) {
         Option.some _ => true,
-        Option.none => false,
-    }
+        Option.none => false}
 
 /// Step past a field's `:subfield` (the alternates, event type or text,
 /// none of which a consumer reads), stopping at the field separator.
@@ -539,9 +537,7 @@ def Input.u_fields (s : String) (j : I64) (end : I64) : Pair (Option I64) (Optio
             else if Bool.not (Input.byte_at s after == ";")
             then Pair.pair first Option.none
             else match Input.parse_digits s (after + 1) {
-                Pair.pair second _ => Pair.pair first second,
-            },
-    }
+                Pair.pair second _ => Pair.pair first second}}
 
 /// A byte, saturating (every caller keeps its argument below 256).
 def Input.byte_of (n : I64) : U8 :=
@@ -612,8 +608,7 @@ pub def Input.csi_u_event (s : String) (j : I64) (end : I64) : Option Event :=
             Option.some code =>
                 let mods : I64 := match mods_o {
                     Option.none => 0,
-                    Option.some m => if m < 1 then 0 else m - 1,
-                } in
+                    Option.some m => if m < 1 then 0 else m - 1} in
                 let ctrl : Bool := Input.mod_has mods Input.mod_ctrl in
                 let alt : Bool := Input.mod_has mods Input.mod_alt in
                 let shift : Bool := Input.mod_has mods Input.mod_shift in
@@ -627,10 +622,7 @@ pub def Input.csi_u_event (s : String) (j : I64) (end : I64) : Option Event :=
                 then Option.some (Event.key Key.backspace)
                 else match Input.utf8_of_code code {
                     Option.none => Option.none,
-                    Option.some c => Option.some (Event.key (Input.keyed_by ctrl alt c)),
-                },
-        },
-    }
+                    Option.some c => Option.some (Event.key (Input.keyed_by ctrl alt c))}}}
 
 def Input.tilde_event (s : String) (j : I64) : Option Event :=
     match Input.parse_digits s j {
@@ -807,8 +799,7 @@ def Input.idle_cycle (r : InputReader) (evs : List Event) : IO (Pair (List Event
 pub def Input.pasting (r : InputReader) : Bool :=
     match r.paste {
         Option.some _ => true,
-        Option.none => false,
-    }
+        Option.none => false}
 
 /// The readable path: read one byte at a time until the non-blocking
 /// poll says nothing is left, decoding against `r.pending` as bytes
@@ -848,8 +839,7 @@ pub def Input.paste_cap : I64 := 262144
 pub def Input.step (r : InputReader) (evs : List Event) (chunk : String) : Pair (List Event) InputReader :=
     match r.paste {
         Option.some ps => Input.paste_step r ps evs chunk,
-        Option.none => Input.normal_step r evs chunk,
-    }
+        Option.none => Input.normal_step r evs chunk}
 
 /// The last `n` bytes of `s` (all of it when shorter).
 #[partial]
@@ -884,8 +874,7 @@ def Input.paste_step (r : InputReader) (ps : PasteState) (evs : List Event) (chu
 
 def Input.normal_step (r : InputReader) (evs : List Event) (chunk : String) : Pair (List Event) InputReader :=
     match Input.decode (String.concat r.pending chunk) {
-        Pair.pair new_evs leftover => Input.place_leftover r evs new_evs leftover,
-    }
+        Pair.pair new_evs leftover => Input.place_leftover r evs new_evs leftover}
 
 def Input.place_leftover (r : InputReader) (evs : List Event) (new_evs : List Event) (leftover : String) : Pair (List Event) InputReader :=
     let all : List Event := List.append evs new_evs in

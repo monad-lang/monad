@@ -16,8 +16,7 @@ use clap::args {*}
 #[derive Cli]
 type TuiDemoCommand {
     run (widget : String) (#[arg] fullscreen : Bool),
-    version,
-}
+    version}
 
 #[test]
 def test_derive_cli_run_with_flag : Bool :=
@@ -25,10 +24,8 @@ def test_derive_cli_run_with_flag : Bool :=
         Result.ok cmd =>
             match cmd {
                 TuiDemoCommand.run widget fullscreen => widget == "list" && fullscreen == true,
-                _ => false,
-            },
-        Result.err _ => false,
-    }
+                _ => false},
+        Result.err _ => false}
 
 #[test]
 def test_derive_cli_run_without_flag : Bool :=
@@ -36,10 +33,8 @@ def test_derive_cli_run_without_flag : Bool :=
         Result.ok cmd =>
             match cmd {
                 TuiDemoCommand.run widget fullscreen => widget == "list" && fullscreen == false,
-                _ => false,
-            },
-        Result.err _ => false,
-    }
+                _ => false},
+        Result.err _ => false}
 
 #[test]
 def test_derive_cli_version : Bool :=
@@ -47,28 +42,23 @@ def test_derive_cli_version : Bool :=
         Result.ok cmd =>
             match cmd {
                 TuiDemoCommand.version => true,
-                _ => false,
-            },
-        Result.err _ => false,
-    }
+                _ => false},
+        Result.err _ => false}
 
 #[test]
 def test_derive_cli_unknown_subcommand : Bool :=
     match parse_tuidemocommand ["bogus"] {
         Result.ok _ => false,
-        Result.err msg => String.contains msg "bogus",
-    }
+        Result.err msg => String.contains msg "bogus"}
 
 #[test]
 def test_derive_cli_missing_positional : Bool :=
     match parse_tuidemocommand ["run"] {
         Result.ok _ => false,
-        Result.err msg => String.contains msg "widget",
-    }
+        Result.err msg => String.contains msg "widget"}
 
 #[test]
 def test_derive_cli_empty_argv : Bool :=
     match parse_tuidemocommand [] {
         Result.ok _ => false,
-        Result.err _ => true,
-    }
+        Result.err _ => true}

@@ -10,8 +10,7 @@
 use lib::types {Event, Key, MouseEvent, MouseButton}
 use lib::input {
     Input.decode, Input.pending_escape, Input.step, Input.pasting, Input.paste_cap,
-    InputReader, PasteState, input_reader,
-}
+    InputReader, PasteState, input_reader}
 use std::list {}
 
 def decoded_events (s : String) : List Event :=
@@ -420,66 +419,54 @@ def feed_all (r : InputReader) (bytes : List String) (evs : List Event) : Pair (
     match bytes {
         List.empty => Pair.pair evs r,
         List.cons b rest => match Input.step r evs b {
-            Pair.pair evs2 r2 => feed_all r2 rest evs2,
-        },
-    }
+            Pair.pair evs2 r2 => feed_all r2 rest evs2}}
 
 #[test]
 def test_reader_paste_one_byte_at_a_time : Bool :=
     let out := feed_all (input_reader 24 80) (chars_from "\u{1b}[200~hello\u{1b}[201~" 0) List.empty in
     match out {
-        Pair.pair evs r2 => events_be evs [Event.paste "hello"] && Bool.not (Input.pasting r2),
-    }
+        Pair.pair evs r2 => events_be evs [Event.paste "hello"] && Bool.not (Input.pasting r2)}
 
 def paste_is (e : Event) (want : String) : Bool :=
     match e {
         Event.paste t => t == want,
-        _ => false,
-    }
+        _ => false}
 
 def only_paste_is (evs : List Event) (want : String) : Bool :=
     match evs {
         List.empty => false,
         List.cons e rest => match rest {
             List.empty => paste_is e want,
-            _ => false,
-        },
-    }
+            _ => false}}
 
 def paste_len_of (e : Event) : I64 :=
     match e {
         Event.paste t => String.length t,
-        _ => 0 - 1,
-    }
+        _ => 0 - 1}
 
 def only_paste_len (evs : List Event) : I64 :=
     match evs {
         List.empty => 0 - 1,
         List.cons e rest => match rest {
             List.empty => paste_len_of e,
-            _ => 0 - 1,
-        },
-    }
+            _ => 0 - 1}}
 
 def finish_split (r : InputReader) (evs : List Event) : Bool :=
     match feed_all r (chars_from "1~" 0) evs {
-        Pair.pair evs2 r2 => Bool.and (only_paste_is evs2 "hi") (Bool.not (Input.pasting r2)),
-    }
+        Pair.pair evs2 r2 => Bool.and (only_paste_is evs2 "hi") (Bool.not (Input.pasting r2))}
 
 #[test]
 def test_reader_paste_terminator_split_across_drains : Bool :=
     let first := feed_all (input_reader 24 80) (chars_from "\u{1b}[200~hi\u{1b}[20" 0) List.empty in
     match first {
         Pair.pair evs r2 =>
-            Bool.and (List.length evs == 0) (Bool.and (Input.pasting r2) (finish_split r2 evs)),
-    }
+            Bool.and (List.length evs == 0) (Bool.and (Input.pasting r2) (finish_split r2 evs))}
 
 #[test]
 def test_reader_key_after_a_paste : Bool :=
     let out := feed_all (input_reader 24 80) (chars_from "\u{1b}[200~hi\u{1b}[201~x" 0) List.empty in
     match out {
-        Pair.pair evs _ => events_be evs [Event.paste "hi", Event.key (Key.char "x")],
-    }
+        Pair.pair evs _ => events_be evs [Event.paste "hi", Event.key (Key.char "x")]}
 
 #[test]
 def test_reader_cap_flushes_an_unterminated_paste : Bool :=
@@ -488,8 +475,7 @@ def test_reader_cap_flushes_an_unterminated_paste : Bool :=
     let r : InputReader := { r0 with paste := Option.some ps } in
     match Input.step r List.empty "z" {
         Pair.pair evs r2 =>
-            Bool.and (List.length evs == 1) (Bool.and (Input.pasting r2) (only_paste_len evs == 11)),
-    }
+            Bool.and (List.length evs == 1) (Bool.and (Input.pasting r2) (only_paste_len evs == 11))}
 
 #[test]
 def test_mouse_shift_drag_is_a_left_drag : Bool :=

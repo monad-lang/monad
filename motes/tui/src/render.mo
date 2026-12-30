@@ -14,9 +14,8 @@
 // `String.slice` unit can split a code point — documented, not silently
 // assumed).
 
-use lib::types {
-    Rect, Screen, Cell, TextStyle, CellDelta, LayoutSize, TextSegment
-}
+use lib::core {Screen}
+use lib::types {Rect, Cell, TextStyle, CellDelta, LayoutSize, TextSegment}
 use lib::core {
     mk_screen, screen_get_cell, screen_set_cell,
     style_default, style_merge, style_to_ansi, mk_rect, clamp, mk_text_segment,
@@ -28,13 +27,11 @@ use lib::text {Glyph, Text.col_of_byte, Text.drop_cols, Text.glyphs, Text.take_w
 // `LeafWidget` arms below.
 use lib::widgets::input {
     InputState, input_lines, input_line_window, cursor_line, nth_lines, InputLine,
-    InputState.selection_cols, InputState.press, InputState.drag,
-}
+    InputState.selection_cols, InputState.press, InputState.drag}
 use lib::widgets::list {ListState}
 use lib::widgets::table {
     ColumnAlign, ColumnSpec, TableRow, TableState, align_of, row_cells,
-    TableState.header_text, TableState.widths,
-}
+    TableState.header_text, TableState.widths}
 // `LeafWidget`/`DecoratorKind` are matched on, never named in a term, so the
 // unused-import analysis reports them as unused -- the same blind spot
 // `docs/src/macros.md` records for macro-name dispatch. Removing them makes
@@ -42,8 +39,7 @@ use lib::widgets::table {
 // patterns.
 use lib::widget {
     Widget, BorderStyle, SizedWidget, LeafWidget, DecoratorKind,
-    label, spans, sized, border, border_with, border_titled, padding, with_style, blank, text_input, list, table,
-}
+    label, spans, sized, border, border_with, border_titled, padding, with_style, blank, text_input, list, table}
 
 // ==================== Cells ====================
 
@@ -80,8 +76,7 @@ def render_spans
             else
                 let merged : TextStyle := style_merge active s.style in
                 let painted : Screen := screen_write_text screen area.y (area.x + used) s.text left merged in
-                render_spans rest area painted active (used + Text.width s.text),
-    }
+                render_spans rest area painted active (used + Text.width s.text)}
 
 /// Copy the remaining cells unchanged (they were not painted by the glyph
 /// run). `acc` is the reverse-ordered prefix already built.
@@ -89,8 +84,7 @@ def render_spans
 def copy_cells (cells : List Cell) (acc : List Cell) : List Cell :=
     match cells {
         List.empty => List.reverse acc,
-        List.cons c rest => copy_cells rest (List.cons c acc),
-    }
+        List.cons c rest => copy_cells rest (List.cons c acc)}
 
 /// Paint whole glyphs into the row starting at cell `col`, stopping before a
 /// glyph that would not fit the cell budget. A width-2 glyph writes its text
@@ -113,11 +107,8 @@ def write_cells (cells : List Cell) (i : I64) (col : I64) (glyphs : List Glyph) 
                         List.empty => copy_cells (List.cons c rest) acc,
                         List.cons c2 rest2 =>
                             write_cells rest2 (i + 2) col grest budget style (used + 2)
-                                (List.cons (mk_styled_cell "" style) (List.cons (mk_styled_cell g.text style) acc)),
-                    }
-                    else write_cells rest (i + 1) col grest budget style (used + 1) (List.cons (mk_styled_cell g.text style) acc),
-            },
-    }
+                                (List.cons (mk_styled_cell "" style) (List.cons (mk_styled_cell g.text style) acc))}
+                    else write_cells rest (i + 1) col grest budget style (used + 1) (List.cons (mk_styled_cell g.text style) acc)}}
 
 #[partial]
 def write_rows (rows : List (List Cell)) (i : I64) (row : I64) (col : I64) (glyphs : List Glyph) (budget : I64) (style : TextStyle) (acc : List (List Cell)) : List (List Cell) :=
@@ -126,20 +117,63 @@ def write_rows (rows : List (List Cell)) (i : I64) (row : I64) (col : I64) (glyp
         List.cons r rest =>
             if i == row
             then write_rows rest (i + 1) row col glyphs budget style (List.cons (write_cells r 0 col glyphs budget style 0 List.empty) acc)
-            else write_rows rest (i + 1) row col glyphs budget style (List.cons r acc),
-    }
+            else write_rows rest (i + 1) row col glyphs budget style (List.cons r acc)}
 
+/// Write `text` at `(row, col)`, up to `stop` cells, in `style`.
+///
+/// ONE STORE PER GLYPH AND NO ROW REBUILDING. The list-of-lists version rebuilt the whole row
+/// (and the whole screen) for every cell: `List.set_at` descends, allocates a new cons per
+/// element it passes, and the outer one did the same again per row. Here a cell is
+/// `screen_set_cell`, which is an index into a `Buf` plus two intern lookups, so a full row
+/// costs O(width) with no garbage.
+///
+/// THE GLYPH LOOP IS `screen_write_glyphs`, threading the `Screen` because
+/// `Buf.set_i64` is a `RawIO`.
 pub def screen_write_text (screen : Screen) (row : I64) (col : I64) (text : String) (stop : I64) (style : TextStyle) : Screen :=
     let nrows : I64 := screen.rows in
     let ncols : I64 := screen.cols in
     if Bool.or (row < 0) (Bool.or (Bool.not (row < nrows)) (Bool.or (col < 0) (Bool.not (col < ncols)))) then screen
     else
         let glyphs : List Glyph := Text.glyphs text in
-        let cells : List (List Cell) := screen.row_cells in
-        let cells2 : List (List Cell) := write_rows cells 0 row col glyphs stop style List.empty in
-        let s : Screen := { screen with row_cells := cells2 } in
-        s
+        screen_write_glyphs screen row col glyphs 0 stop style
 
+/// The glyph loop: `i` is the column offset from `col`, and `stop` is the absolute column to
+/// stop before.
+///
+/// ONE COLUMN COUNTER, NOT TWO. The first cut advanced BOTH `i` (relative) and `col` (absolute)
+/// and tested `col + i < stop` while recursing with `col := col + i`, which counted every glyph
+/// twice -- the second glyph landed two columns past the first and the fifth ran off the row.
+/// `col` is now the fixed left edge and `i` is the only thing that moves.
+#[partial]
+def screen_write_glyphs (screen : Screen) (row : I64) (col : I64) (glyphs : List Glyph)
+    (i : I64) (stop : I64) (style : TextStyle) : Screen :=
+    match glyphs {
+        List.empty => screen,
+        List.cons g rest => screen_write_one screen row col g rest i stop style
+    }
+
+/// One glyph when its offset is inside `budget`, then the rest advanced by its width.
+///
+/// `budget` IS A CELL COUNT FROM `col`, not an absolute column: `render_spans` passes
+/// `area.width - used`, which is how many cells remain in the span. So the test is `i < budget`
+/// and `col` never appears in it -- the first cut tested `col + i < budget` and mixed the two
+/// units, which cut long rows short and (with two counters advancing) skipped columns.
+///
+/// A GLYPH'S `width` IS HOW MANY COLUMNS IT OCCUPIES: a wide (CJK) glyph is 2, so the walk
+/// advances by width rather than by one and the second column keeps whatever was there. That is
+/// what `diff` compares, so a terminal repainting only the wide glyph's first column agrees.
+#[partial]
+def screen_write_one (screen : Screen) (row : I64) (col : I64) (g : Glyph) (rest : List Glyph)
+    (i : I64) (budget : I64) (style : TextStyle) : Screen :=
+    match g {
+        { text, width, .. } =>
+            if Bool.not (i < budget)
+            then screen
+            else
+                screen_write_glyphs
+                    (screen_set_cell screen row (col + i) (mk_cell_with_style text style))
+                    row col rest (i + width) budget style
+    }
 // ==================== Wrapping ====================
 
 /// Split `line` into rows of at most `width` CELLS: word-wrap at the last
@@ -255,8 +289,7 @@ def underline_at (screen : Screen) (row : I64) (col : I64) : Screen :=
                     if String.is_empty (cell_char_of c2)
                     then screen_set_cell s1 row (col + 1) (cell_with_style c2 (style_merge (cell_style_of c2) u))
                     else s1,
-                none => s1,
-            },
+                none => s1},
         none => screen
     }
 
@@ -272,8 +305,7 @@ def reverse_span_go (screen : Screen) (row : I64) (col : I64) (stop : I64) : Scr
         some c =>
             let u : TextStyle := { style_default with reverse := true } in
             let s1 : Screen := screen_set_cell screen row col (cell_with_style c (style_merge (cell_style_of c) u)) in
-            reverse_span_go s1 row (col + 1) stop,
-    }
+            reverse_span_go s1 row (col + 1) stop}
 
 def reverse_span (screen : Screen) (row : I64) (c0 : I64) (c1 : I64) : Screen :=
     if Bool.not (c0 < c1) then screen else reverse_span_go screen row c0 c1
@@ -324,8 +356,7 @@ def contains_newline (s : String) (i : I64) : Bool :=
 /// hit-test uses).
 def window_dropped (text : String) (caret_byte : I64) (width : I64) : I64 :=
     match input_line_window text caret_byte width {
-        Pair.pair _ d => d,
-    }
+        Pair.pair _ d => d}
 
 /// One input line: its horizontal window, the selection's reverse span
 /// mapped into the window, no caret. Both the single-line and multiline
@@ -343,10 +374,7 @@ def render_input_line (st : InputState) (line_idx : I64) (text : String) (caret_
                     Pair.pair a b =>
                         let c0 : I64 := clamp (a - dropped) 0 area.width in
                         let c1 : I64 := clamp (b - dropped) 0 area.width in
-                        reverse_span drawn row (area.x + c0) (area.x + c1),
-                },
-            },
-    }
+                        reverse_span drawn row (area.x + c0) (area.x + c1)}}}
 
 /// The single-line body of `render_text_input`, factored for both the
 /// one-row and the multiline path: value `text` with the cursor at
@@ -377,9 +405,7 @@ def render_text_input_multi (st : InputState) (cur : I64) (area : Rect) (screen 
                     render_input_lines st shifted
                         (if first < 0 then 0 else first)
                         (st.value) (cur) (row_idx - (if first < 0 then 0 else first))
-                        0 area screen active,
-            },
-    }
+                        0 area screen active}}
 
 /// Walk the shifted line window painting its rows; `display_row` is the
 /// first row's display offset, `cursor_row` tracks the cursor's line.
@@ -403,8 +429,7 @@ def render_input_lines (st : InputState) (lines : List InputLine) (line_idx : I6
                         let dropped : I64 := window_dropped text caret area.width in
                         underline_at drawn (area.y + display_row) (area.x + (Text.col_of_byte text caret - dropped))
                     else drawn in
-                render_input_lines st rest (line_idx + 1) value cur cursor_row (display_row + 1) area screen2 active,
-        }
+                render_input_lines st rest (line_idx + 1) value cur cursor_row (display_row + 1) area screen2 active}
 
 /// One list row per line of `area`, starting at `st.offset`: the selected
 /// row gets the `"> "` marker and a bold style, other rows a two-space
@@ -485,10 +510,7 @@ def table_cells
                         List.empty => screen,
                         List.cons r rrest =>
                             let painted : Screen := render_label (pad_cell t a r.width) r screen style in
-                            table_cells trest arest rrest painted style,
-                    },
-            },
-    }
+                            table_cells trest arest rrest painted style}}}
 
 /// The header strings, in column order: each title plus its sort marker.
 #[terminating]
@@ -558,9 +580,7 @@ def table_body
                     let style : TextStyle :=
                         if I64.beq index selected then sel_style else active in
                     let painted : Screen := table_cells (row_cells r) aligns rects screen style in
-                    table_body rest selected (I64.add index 1) aligns rrest painted active sel_style,
-            },
-    }
+                    table_body rest selected (I64.add index 1) aligns rrest painted active sel_style}}
 
 /// A table: a header row, then the visible body window.
 ///
@@ -679,41 +699,54 @@ def render_stack (children : List Widget) (area : Rect) (screen : Screen) (activ
 
 // ==================== Diff ====================
 
-/// Walk two rows of cells in lockstep, emitting `CellDelta.set row col <new>`
-/// for each cell that differs (carrying the NEW cell, since a delta is the
-/// change to apply from old to new).
-#[terminating]
-def diff_row (old_cells : List Cell) (new_cells : List Cell) (row : I64) (col : I64) : List CellDelta :=
-    match old_cells {
-        empty => List.empty,
-        cons o or =>
-            match new_cells {
-                empty => List.empty,
-                cons n nr =>
-                    let rest := diff_row or nr row (col + 1) in
-                    if Bool.not (o == n) then List.cons (CellDelta.set row col n) rest else rest
-            }
-    }
-
-/// Walk two lists of rows in lockstep, concatenating each row's deltas.
-#[terminating]
-def diff_rows (old_rows : List (List Cell)) (new_rows : List (List Cell)) (row : I64) : List CellDelta :=
-    match old_rows {
-        empty => List.empty,
-        cons or orr =>
-            match new_rows {
-                empty => List.empty,
-                cons nr nrr => List.append (diff_row or nr row 0) (diff_rows orr nrr (row + 1))
-            }
-    }
-
-/// Deltas to go from `old` to `new`. Only same-sized screens are diffed (a
-/// resize is an empty delta list in v1 — the design doc leaves resize as
-/// `…`; noted here, not silently assumed).
+/// Deltas to go from `old` to `new`.
+///
+/// ONE INDEXED READ PER CELL ON EACH SIDE, so a frame's diff is O(rows*cols) with NO
+/// allocation from the comparison itself -- the list-of-lists version allocated a cons per cell
+/// it compared, which made a frame where nothing changed the most expensive kind.
+///
+/// ONLY SAME-SIZED SCREENS ARE DIFFED. A resize emits no deltas, and `apply_deltas` handles
+/// that by clearing and redrawing the whole frame; the alternative is a diff whose indices
+/// refer to two different geometries.
 pub def diff (old : Screen) (new : Screen) : List CellDelta :=
-    if old.rows == new.rows && old.cols == new.cols
-    then diff_rows old.row_cells new.row_cells 0
+    if Bool.and (I64.beq old.rows new.rows) (I64.beq old.cols new.cols)
+    then diff_rows old new 0
     else List.empty
+
+/// The row walk.
+#[partial]
+def diff_rows (old : Screen) (new : Screen) (row : I64) : List CellDelta :=
+    if Bool.not (row < new.rows)
+    then List.empty
+    else List.append (diff_cols old new row 0) (diff_rows old new (row + 1))
+
+/// One row's cells.
+#[partial]
+def diff_cols (old : Screen) (new : Screen) (row : I64) (c : I64) : List CellDelta :=
+    if Bool.not (c < new.cols)
+    then List.empty
+    else List.append (diff_one old new row c) (diff_cols old new row (c + 1))
+
+/// One cell's delta, empty when they agree.
+///
+/// THE CELLS ARE COMPARED THROUGH `screen_get_cell`, which resolves the intern tables: two
+/// screens holding the same glyph at different table indices compare EQUAL, so the diff is
+/// about the picture rather than about the representation.
+def diff_one (old : Screen) (new : Screen) (row : I64) (col : I64) : List CellDelta :=
+    diff_one_of (screen_get_cell old row col) (screen_get_cell new row col) row col
+
+/// The pair's answer. A cell missing on either side is no delta: an out-of-range read is `none`
+/// and a geometry change emits nothing above.
+def diff_one_of (before : Option Cell) (after : Option Cell) (row : I64) (col : I64)
+    : List CellDelta :=
+    match before {
+        none => List.empty,
+        some b => match after {
+            none => List.empty,
+            some a =>
+                if b == a then List.empty else List.cons (CellDelta.set row col a) List.empty
+        }
+    }
 
 // ==================== ANSI emission ====================
 
@@ -1162,7 +1195,5 @@ def test_render_spans_keeps_per_span_styles : Bool :=
                 let a_style := cell_style_of a in
                 let d_style := cell_style_of d in
                 cell_char_of a == "a" && a_style.bold && Bool.not d_style.bold,
-            Option.none => false,
-        },
-        Option.none => false,
-    }
+            Option.none => false},
+        Option.none => false}

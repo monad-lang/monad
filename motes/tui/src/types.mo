@@ -179,13 +179,6 @@ pub type Event {
     focus_out
 }
 
-/// The screen buffer — a 2D grid of cells represented as a list of rows
-pub struct Screen {
-    rows : I64,
-    cols : I64,
-    row_cells : List (List Cell)
-}
-
 /// A delta representing a change to a single cell
 #[derive BEq]
 pub type CellDelta {

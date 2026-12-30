@@ -19,7 +19,7 @@ use lib::core {empty_screen, mk_rect}
 use lib::render {render}
 use lib::terminal {Terminal.cursor_show_code, Terminal.leave_alt_screen_code, Terminal.reset_style_code}
 use lib::tuit {Closed, Cooked, Raw, Term, TuiT, screen_repaint}
-use lib::types {Screen}
+use lib::core {Screen}
 use lib::widget {label}
 use std::list {}
 

@@ -14,7 +14,7 @@
 // this file's job is to make `use tui` resolve. No `{*}` globs: a glob here
 // would pull six namespaces into every importer's scope.
 
-pub use lib::types {Rect, TextStyle, TextSegment, Cell, LayoutSize, MouseButton, Key, MouseEvent, Event, Screen, CellDelta}
+pub use lib::core {Screen, Rect, TextStyle, TextSegment, Cell, LayoutSize, MouseButton, Key, MouseEvent, Event, CellDelta}
 pub use lib::core {style_default, mk_text_segment}
 pub use lib::layout {}
 pub use lib::terminal {}
@@ -26,8 +26,7 @@ pub use lib::tuit {Cooked, Raw, Closed, Term, TuiT}
 pub use lib::widgets::input {InputState, input_state, handle_input_key}
 pub use lib::widgets::list {ListState, list_state, handle_list_key}
 pub use lib::widgets::table {
-    ColumnAlign, ColumnSpec, TableRow, TableState, table_state, handle_table_key,
-}
+    ColumnAlign, ColumnSpec, TableRow, TableState, table_state, handle_table_key}
 pub use lib::widgets::statusbar {Hint, StatusBar, status_bar, status_bar_idle}
 pub use lib::widgets::picker {PickerModel, PickerStep}
 pub use lib::widgets::dialog {DialogModel, DialogOption, DialogStep}

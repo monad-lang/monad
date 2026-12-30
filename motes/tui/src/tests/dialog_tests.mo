@@ -7,10 +7,9 @@ use lib::widgets::dialog {
     Dialog.note_text, Dialog.with_default, Dialog.apply, Dialog.rows, Dialog.body_rows,
     Dialog.total_rows, Dialog.frame_width, Dialog.frame_height, Dialog.content_width,
     Dialog.frame_width_for, Dialog.frame_height_for,
-    Dialog.with_notes, Dialog.with_multi, Dialog.clamp_scroll, Dialog.footer_line, Dialog.window_start, ModalState, ModalNext, Modal.fold, Modal.idle, modal_quiet, Dialog.refresh_due, Dialog.view,
-}
+    Dialog.with_notes, Dialog.with_multi, Dialog.clamp_scroll, Dialog.footer_line, Dialog.window_start, ModalState, ModalNext, Modal.fold, Modal.idle, modal_quiet, Dialog.refresh_due, Dialog.view}
 use lib::input {InputReader, input_reader}
-use lib::types {Key, Event, MouseEvent, MouseButton, Screen}
+use lib::core {Screen, Key, Event, MouseEvent, MouseButton}
 use lib::widget {SizedWidget, BorderStyle}
 use lib::core {empty_screen, style_default, mk_rect, mk_screen, screen_get_cell, cell_char_of, cell_style_of}
 use lib::render {render}
@@ -32,32 +31,27 @@ def dlg_of (pr : Pair DialogModel DialogStep) : DialogModel :=
 #[test]
 def test_down_moves_the_selection : Bool :=
     match Dialog.step dialog Key.down {
-        Pair.pair d step => d.selected == 1 && (match step { DialogStep.continue => true, _ => false }),
-    }
+        Pair.pair d step => d.selected == 1 && (match step { DialogStep.continue => true, _ => false })}
 
 #[test]
 def test_down_clamps_at_the_last_option : Bool :=
     match Dialog.step (dlg_of (Dialog.step (dlg_of (Dialog.step dialog Key.down)) Key.down)) Key.down {
-        Pair.pair d _ => d.selected == 2,
-    }
+        Pair.pair d _ => d.selected == 2}
 
 #[test]
 def test_enter_chooses_the_selection : Bool :=
     match Dialog.step (dlg_of (Dialog.step dialog Key.down)) Key.enter {
-        Pair.pair _ step => match step { DialogStep.choose i => i == 1, _ => false },
-    }
+        Pair.pair _ step => match step { DialogStep.choose i => i == 1, _ => false }}
 
 #[test]
 def test_a_direct_key_chooses : Bool :=
     match Dialog.step dialog (Key.char "a") {
-        Pair.pair _ step => match step { DialogStep.choose i => i == 1, _ => false },
-    }
+        Pair.pair _ step => match step { DialogStep.choose i => i == 1, _ => false }}
 
 #[test]
 def test_escape_cancels : Bool :=
     match Dialog.step dialog Key.escape {
-        Pair.pair _ step => match step { DialogStep.cancel => true, _ => false },
-    }
+        Pair.pair _ step => match step { DialogStep.cancel => true, _ => false }}
 
 #[test]
 def test_with_default_clamps : Bool :=
@@ -70,21 +64,17 @@ def test_e_opens_the_note_and_typing_edits_it : Bool :=
     match Dialog.step noted (Key.char "e") {
         Pair.pair d1 _ => match Dialog.step d1 (Key.char "h") {
             Pair.pair d2 step => d2.editing && Dialog.note_text d2 == "h"
-                && (match step { DialogStep.continue => true, _ => false }),
-        },
-    }
+                && (match step { DialogStep.continue => true, _ => false })}}
 
 #[test]
 def test_enter_leaves_the_note_without_choosing : Bool :=
     match Dialog.step (dlg_of (Dialog.step noted (Key.char "e"))) Key.enter {
-        Pair.pair d step => Bool.not d.editing && (match step { DialogStep.continue => true, _ => false }),
-    }
+        Pair.pair d step => Bool.not d.editing && (match step { DialogStep.continue => true, _ => false })}
 
 #[test]
 def test_selection_keys_do_not_edit_the_note : Bool :=
     match Dialog.step noted (Key.char "h") {
-        Pair.pair d _ => Bool.not d.editing && String.is_empty (Dialog.note_text d),
-    }
+        Pair.pair d _ => Bool.not d.editing && String.is_empty (Dialog.note_text d)}
 
 #[test]
 def test_paste_only_edits_an_open_note : Bool :=
@@ -92,20 +82,16 @@ def test_paste_only_edits_an_open_note : Bool :=
     match Dialog.step noted (Key.char "e") {
         Pair.pair opened _ =>
             String.is_empty (Dialog.note_text closed)
-                && Dialog.note_text (Dialog.paste opened "pasted") == "pasted",
-    }
+                && Dialog.note_text (Dialog.paste opened "pasted") == "pasted"}
 
 #[test]
 def test_apply_ends_only_on_a_choice : Bool :=
     let moved : Bool := match Dialog.apply dialog (Event.key Key.down) {
-        Pair.pair d step => d.selected == 1 && (match step { Option.none => true, Option.some _ => false }),
-    } in
+        Pair.pair d step => d.selected == 1 && (match step { Option.none => true, Option.some _ => false })} in
     let chose : Bool := match Dialog.apply dialog (Event.key Key.enter) {
         Pair.pair _ step => match step {
             Option.some s => match s { DialogStep.choose i => i == 0, _ => false },
-            Option.none => false,
-        },
-    } in
+            Option.none => false}} in
     moved && chose
 
 // ── layout ──────────────────────────────────────────────────────────────
@@ -186,8 +172,7 @@ def test_body_rows_wrap : Bool :=
 #[test]
 def test_e_is_no_note_key_without_notes : Bool :=
     match Dialog.step dialog (Key.char "e") {
-        Pair.pair d step => Bool.not d.editing && (match step { DialogStep.continue => true, _ => false }),
-    }
+        Pair.pair d step => Bool.not d.editing && (match step { DialogStep.continue => true, _ => false })}
 
 // ── editable values ─────────────────────────────────────────────────────
 
@@ -204,30 +189,26 @@ def test_enter_opens_a_prefilled_field : Bool :=
     match Dialog.step (dlg_of (Dialog.step editable Key.down)) Key.enter {
         Pair.pair d step => d.field_input.value == "40"
             && (match d.field { Option.some i => i == 1, Option.none => false })
-            && (match step { DialogStep.continue => true, _ => false }),
-    }
+            && (match step { DialogStep.continue => true, _ => false })}
 
 #[test]
 def test_typing_then_enter_submits_the_field : Bool :=
     match Dialog.step (dlg_of (Dialog.step opened (Key.char "9"))) Key.enter {
         Pair.pair d step =>
             (match d.field { Option.none => true, Option.some _ => false })
-                && (match step { DialogStep.submit i text => i == 1 && text == "409", _ => false }),
-    }
+                && (match step { DialogStep.submit i text => i == 1 && text == "409", _ => false })}
 
 #[test]
 def test_escape_leaves_the_field_not_the_dialog : Bool :=
     match Dialog.step opened Key.escape {
         Pair.pair d step =>
             (match d.field { Option.none => true, Option.some _ => false })
-                && (match step { DialogStep.continue => true, _ => false }),
-    }
+                && (match step { DialogStep.continue => true, _ => false })}
 
 #[test]
 def test_ctrl_u_clears_the_field : Bool :=
     match Dialog.step opened (Key.ctrl "u") {
-        Pair.pair d _ => String.is_empty d.field_input.value,
-    }
+        Pair.pair d _ => String.is_empty d.field_input.value}
 
 #[test]
 def test_paste_lands_in_the_open_field : Bool :=
@@ -237,8 +218,7 @@ def test_paste_lands_in_the_open_field : Bool :=
 #[test]
 def test_enter_on_a_plain_option_still_chooses : Bool :=
     match Dialog.step editable Key.enter {
-        Pair.pair _ step => match step { DialogStep.choose i => i == 0, _ => false },
-    }
+        Pair.pair _ step => match step { DialogStep.choose i => i == 0, _ => false }}
 
 #[test]
 def test_rows_count_is_the_same_with_a_field_open : Bool :=
@@ -282,22 +262,19 @@ def test_quiet_poll_with_a_lone_escape_queues_the_key : Bool :=
     let r : InputReader := { r0 with pending := "\u{1b}" } in
     match Modal.idle (modal_of opened r) {
         ModalNext.more s => String.is_empty s.r.pending && List.length s.queued == 1,
-        ModalNext.done _ => false,
-    }
+        ModalNext.done _ => false}
 
 #[test]
 def test_escape_in_an_open_field_keeps_the_modal_running : Bool :=
     match Modal.fold (modal_of opened (input_reader 24 80)) (Event.key Key.escape) List.empty {
         ModalNext.more s => s.dirty && (match s.d.field { Option.none => true, Option.some _ => false }),
-        ModalNext.done _ => false,
-    }
+        ModalNext.done _ => false}
 
 #[test]
 def test_escape_on_the_options_ends_the_modal : Bool :=
     match Modal.fold (modal_of dialog (input_reader 24 80)) (Event.key Key.escape) List.empty {
         ModalNext.done pr => match pr { Pair.pair _ step => match step { DialogStep.cancel => true, _ => false } },
-        ModalNext.more _ => false,
-    }
+        ModalNext.more _ => false}
 
 #[test]
 def test_a_closed_reader_cancels_on_a_quiet_poll : Bool :=
@@ -305,15 +282,13 @@ def test_a_closed_reader_cancels_on_a_quiet_poll : Bool :=
     let r : InputReader := { r0 with closed := true } in
     match Modal.idle (modal_of dialog r) {
         ModalNext.done _ => true,
-        ModalNext.more _ => false,
-    }
+        ModalNext.more _ => false}
 
 #[test]
 def test_a_no_op_event_needs_no_repaint : Bool :=
     match Modal.fold (modal_of dialog (input_reader 24 80)) (Event.mouse (MouseEvent.press MouseButton.left 1 1)) List.empty {
         ModalNext.more s => Bool.not s.dirty,
-        ModalNext.done _ => false,
-    }
+        ModalNext.done _ => false}
 
 /// A regained focus forgets the last paint: the next step clears and
 /// repaints the whole dialog.
@@ -323,8 +298,7 @@ def test_focus_in_repaints_the_whole_dialog : Bool :=
     let s : ModalState := { s0 with prev := Option.some (empty_screen 24 80) } in
     match Modal.fold s Event.focus_in List.empty {
         ModalNext.more s2 => s2.dirty && (match s2.prev { Option.none => true, Option.some _ => false }),
-        ModalNext.done _ => false,
-    }
+        ModalNext.done _ => false}
 
 #[test]
 def test_focus_out_needs_no_repaint : Bool :=
@@ -332,8 +306,7 @@ def test_focus_out_needs_no_repaint : Bool :=
     let s : ModalState := { s0 with prev := Option.some (empty_screen 24 80) } in
     match Modal.fold s Event.focus_out List.empty {
         ModalNext.more s2 => Bool.not s2.dirty && (match s2.prev { Option.none => false, Option.some _ => true }),
-        ModalNext.done _ => false,
-    }
+        ModalNext.done _ => false}
 
 /// A scheduled heal counts quiet polls down, then forgets the last paint
 /// once.
@@ -394,8 +367,7 @@ def multi : DialogModel := Dialog.with_multi noted
 def includes (i : I64) (is : List I64) : Bool :=
     match is {
         List.empty => false,
-        List.cons x rest => if x == i then true else includes i rest,
-    }
+        List.cons x rest => if x == i then true else includes i rest}
 
 /// Space toggles the highlighted option and Enter confirms the set.
 #[test]
@@ -405,12 +377,8 @@ def test_multi_space_toggles_and_enter_confirms : Bool :=
             DialogStep.continue => match Dialog.step d1 Key.enter {
                 Pair.pair _ step2 => match step2 {
                     DialogStep.choose_many is => Bool.and (includes 0 is) (List.length is == 1),
-                    _ => false,
-                },
-            },
-            _ => false,
-        },
-    }
+                    _ => false}},
+            _ => false}}
 
 /// Enter with nothing toggled answers the highlighted option.
 #[test]
@@ -418,9 +386,7 @@ def test_multi_enter_without_a_toggle_picks_the_highlighted : Bool :=
     match Dialog.step (dlg_of (Dialog.step multi Key.down)) Key.enter {
         Pair.pair _ step => match step {
             DialogStep.choose_many is => Bool.and (includes 1 is) (List.length is == 1),
-            _ => false,
-        },
-    }
+            _ => false}}
 
 /// A letter toggles in multi mode instead of choosing immediately.
 #[test]
@@ -428,9 +394,7 @@ def test_multi_a_letter_toggles : Bool :=
     match Dialog.step multi (Key.char "a") {
         Pair.pair d step => match step {
             DialogStep.continue => includes 1 d.chosen,
-            _ => false,
-        },
-    }
+            _ => false}}
 
 /// Toggling the same option twice clears it again.
 #[test]
@@ -473,22 +437,19 @@ def caret_in_row (s : Screen) (row : I64) (col : I64) : Option String :=
         Option.some c =>
             let style := cell_style_of c in
             if style.underline then Option.some (cell_char_of c) else caret_in_row s row (col + 1),
-        Option.none => Option.none,
-    }
+        Option.none => Option.none}
 
 #[partial]
 def caret_char (s : Screen) (row : I64) : Option String :=
     if I64.lt (caret_screen_rows - 1) row then Option.none
     else match caret_in_row s row 0 {
         Option.some ch => Option.some ch,
-        Option.none => caret_char s (row + 1),
-    }
+        Option.none => caret_char s (row + 1)}
 
 def caret_is (d : DialogModel) (ch : String) : Bool :=
     match caret_char (render_dialog d) 0 {
         Option.some c => c == ch,
-        Option.none => false,
-    }
+        Option.none => false}
 
 #[partial]
 def dashes (n : I64) (acc : String) : String :=

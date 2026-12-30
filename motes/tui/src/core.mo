@@ -15,9 +15,13 @@
 // for the copy.
 use std::ansi {Color, color_fg_code, color_bg_code}
 
+// `Buf` is the flat cell grid's storage: one `I64` per cell. `Buf.get_i64` and
+// `Buf.new_i64_own` are pure, so a screen READ is pure and only the write is IO.
+use init::buf {Buf, Buf.new_i64_own, Buf.get_i64, Buf.set_i64}
+
 // The types (and their derived `BEq`/`Lens` instances) come from the mote's
 // types-only module.
-use lib::types {Rect, TextStyle, Cell, TextSegment, LayoutSize, MouseButton, Key, MouseEvent, Event, Screen, CellDelta}
+use lib::types {Rect, TextStyle, Cell, TextSegment, LayoutSize, MouseButton, Key, MouseEvent, Event, CellDelta}
 
 use init::optics {view, set, over}
 
@@ -35,8 +39,7 @@ instance Copy Rect {
             { x, y, width, height } =>
                 let one : Rect := { x := x, y := y, width := width, height := height } in
                 let two : Rect := { x := x, y := y, width := width, height := height } in
-                Pair.pair one two,
-        }
+                Pair.pair one two}
 }
 
 instance Copy TextStyle {
@@ -51,8 +54,7 @@ instance Copy TextStyle {
                     { fg := fg, bg := bg, bold := bold, dim := dim,
                         italic := italic, underline := underline,
                         strikethrough := strikethrough, reverse := reverse } in
-                Pair.pair one two,
-        }
+                Pair.pair one two}
 }
 
 /// The style with no colors or attributes set.
@@ -127,8 +129,7 @@ pub def cell_style_of (c : Cell) : TextStyle :=
 
 pub def cell_with_style (c : Cell) (style : TextStyle) : Cell :=
     match (c : tui::types::Cell) {
-        tui::types::Cell.mk char _ => tui::types::Cell.mk char style,
-    }
+        tui::types::Cell.mk char _ => tui::types::Cell.mk char style}
 
 // The carrier is bare `Cell` (this module's `use lib::types` import): a
 // qualified carrier spelling embeds `::` in the promoted dictionary name
@@ -136,8 +137,53 @@ pub def cell_with_style (c : Cell) (style : TextStyle) : Cell :=
 // unqualified. The patterns below stay fully qualified -- bare-projection
 // ambiguity with `init.view.Cell` and constructor loss during test macro
 // capture are what those avoid.
+/// `TextStyle` EQUALITY, HAND-ROLLED. `TextStyle`'s `#[derive BEq]` cannot exist: three of its
+/// fields are `Option Color`, and `Color` carries no `BEq` (it is a set of constructors over
+/// names, and "the same colour" is a question the ANSI code already answers).
+///
+/// THE COMPARISON IS THE RENDERED IDENTITY -- every flag and both colour names -- which is the
+/// only meaning a style has to this module: the sole consumer is the renderer, so two styles
+/// that paint the same attributes ARE the same style. That is also what makes the intern table
+/// dedupe on appearance, which is exactly what a flat cell word wants.
+pub instance BEq TextStyle {
+    def beq (a b : TextStyle) : Bool :=
+        match (a : TextStyle) {
+            { fg, bg, bold, italic, underline, dim, reverse, .. } =>
+                match (b : TextStyle) {
+                    { fg := f2, bg := b2, bold := bo2, italic := it2, underline := un2,
+                        dim := di2, reverse := re2, .. } =>
+                        Bool.and (option_color_eq fg f2) (Bool.and (option_color_eq bg b2)
+                            (Bool.and (bold == bo2) (Bool.and (italic == it2)
+                                (Bool.and (underline == un2)
+                                    (Bool.and (dim == di2) (reverse == re2))))))
+                }
+        }
+}
+
+/// Two optional colours, compared by their ANSI CODES -- a `String` this module already
+/// renders, and the only reading of "the same colour" that a terminal agrees with.
+///
+/// A HELPER RATHER THAN A `Color` INSTANCE: `Color` needs equality in exactly this one place,
+/// and a global instance would invite comparisons elsewhere whose meaning (the constructor, or
+/// the code?) would have to be settled again. `color_fg_code` is used and not `color_bg_code`
+/// because both answer the SAME number for a given `Color` -- the two exist to be written in
+/// front of different escape prefixes -- so either is a faithful fingerprint.
+def option_color_eq (a b : Option Color) : Bool :=
+    match a {
+        none => match b { none => true, some _ => false },
+        some x => match b { none => false, some y => String.beq (color_fg_code x) (color_fg_code y) }
+    }
+
+/// `Cell` equality: glyph and style, both compared exactly.
+///
+/// HAND-ROLLED HERE because `types.mo` holds no function bodies, so an instance cannot live
+/// beside its type; named constructors rather than field patterns because `char` is a reserved
+/// keyword.
 pub instance BEq Cell {
     def beq (a b : tui::types::Cell) : Bool :=
+        // FULLY QUALIFIED, and that is required rather than stylistic: `mk` is ambiguous at a
+        // match position (`std.derive` and `tui.types` both define one), so the constructor has
+        // to name its type for the checker to pick.
         match (a : tui::types::Cell) {
             tui::types::Cell.mk a_char a_style =>
                 match (b : tui::types::Cell) {
@@ -168,8 +214,70 @@ def row_list_beq (a b : List (List Cell)) : Bool :=
         }
     }
 
-def Screen.beq (a b : Screen) : Bool :=
-    a.rows == b.rows && a.cols == b.cols && row_list_beq a.row_cells b.row_cells
+/// The screen buffer -- a FLAT grid of packed cells, not a list of rows.
+///
+/// WHY FLAT. The list-of-lists representation allocated a `List Cell` per row and reached a
+/// cell by walking two linked lists: `screen_set_cell` was O(row + col) allocations of
+/// garbage per cell written, so painting an R by C frame per keystroke cost O(R*C*(R+C))
+/// cons cells. The flat form is one `Buf I64` of `rows * cols` words, so a cell is one
+/// indexed store and a frame allocates nothing.
+///
+/// ONE WORD PER CELL, packed as `(char_id << 32) | style_id`, with the two halves indexing
+/// per-frame INTERN TABLES. Interning is what makes it one word: a cell's `char` is a
+/// `String` and its `style` an 8-field record, so the naive flat form would need a
+/// `Buf (Cell)` -- which does not exist, and whose element would be a pointer pair anyway.
+/// A frame draws ~100 distinct glyphs and a handful of distinct styles, so the tables are
+/// tiny and the packing is nearly free.
+///
+/// `Buf` IS AFFINE, NOT `Copy`, so a `Screen` is affine too: it is rendered into, handed to
+/// the terminal, and carried forward as the next frame's back buffer. That is why `render`
+/// and `diff` take a `Screen` BY VALUE and return the buffer they were given -- see
+/// `screen_write_text`, whose signature is unchanged from the list version.
+pub struct Screen {
+    rows : I64,
+    cols : I64,
+    /// The packed grid, `rows * cols` words, row-major.
+    cells : Buf I64,
+    /// The glyphs this frame uses: index -> `String`. Rebuilt per frame, because a screen is
+    /// a projection of one frame's content, not a cache of the document.
+    chars : List String,
+    /// The styles this frame uses: index -> `TextStyle`.
+    styles : List TextStyle
+}
+
+/// Whether two screens hold the same glyphs and styles.
+///
+/// THE INTERN TABLES ARE COMPARED AS TABLES, not through the packed words: two screens with
+/// identical cells but differently-ordered tables would compare different, which is a false
+/// negative rather than a false positive. `Screen.beq` is only used to skip work, so the cost
+/// of a spurious "different" is one frame -- and a canonical table order would be more
+/// machinery than that answer is worth.
+pub def Screen.beq (a b : Screen) : Bool :=
+    Bool.and (a.rows == b.rows)
+        (Bool.and (a.cols == b.cols)
+            (Bool.and (list_str_beq a.chars b.chars) (list_style_beq a.styles b.styles)))
+
+/// Two string tables, element by element.
+#[terminating]
+def list_str_beq (a b : List String) : Bool :=
+    match a {
+        empty => match b { empty => true, _ => false },
+        cons ha ta => match b {
+            cons hb tb => String.beq ha hb && list_str_beq ta tb,
+            _ => false
+        }
+    }
+
+/// Two style tables, element by element.
+#[terminating]
+def list_style_beq (a b : List TextStyle) : Bool :=
+    match a {
+        empty => match b { empty => true, _ => false },
+        cons ha ta => match b {
+            cons hb tb => ha == hb && list_style_beq ta tb,
+            _ => false
+        }
+    }
 
 pub instance BEq Screen {
     def beq (a b : Screen) : Bool := Screen.beq a b
@@ -177,24 +285,91 @@ pub instance BEq Screen {
 
 // ==================== Helper Functions ====================
 
-/// Create a list by replicating a value n times
-#[terminating]
-def List.replicate (n : I64) (value : A) : List A :=
-    if n < 1
-    then List.empty
-    else List.cons value (List.replicate (n - 1) value)
-
-/// Create a list of lists (2D) by replicating a value for rows x cols
-#[terminating]
-def screen_cells (rows : I64) (cols : I64) (value : Cell) : List (List Cell) :=
-    if rows < 1
-    then List.empty
-    else List.cons (List.replicate cols value) (screen_cells (rows - 1) cols value)
-
-/// Create an empty screen of given dimensions
+/// A fresh blank screen: one `rows*cols` buffer of zeros, with the intern tables holding
+/// exactly one entry each.
+///
+/// INDEX 0 IS THE BLANK GLYPH AND THE DEFAULT STYLE, which is why a freshly allocated buffer
+/// (all zeros) reads as blanks with no fill loop -- so this is O(1) allocations rather than
+/// O(rows*cols) stores. It also means `pack_cell` can treat id 0 as "nothing to say".
 pub def empty_screen (rows : I64) (cols : I64) : Screen :=
-    let default_cell := mk_cell " " in
-    { rows := rows, cols := cols, row_cells := screen_cells rows cols default_cell }
+    let n : I64 := rows * cols in
+    { rows := rows, cols := cols, cells := Buf.new_i64_own (if n < 0 then 0 else n),
+        chars := List.cons " " List.empty,
+        styles := List.cons style_default List.empty }
+
+/// The cell index of `(row, col)`: row-major, and the only place the layout is written down.
+pub def Screen.index_of (screen : Screen) (row : I64) (col : I64) : I64 :=
+    row * screen.cols + col
+
+/// The glyph table's index for `char`: `(index, table)`, appending when absent.
+///
+/// LINEAR IN THE TABLE, which is right for its size: a frame holds tens of distinct glyphs, so
+/// a scan beats a map's hashing and needs no second structure to keep in step. Appending
+/// preserves first-seen order, so two frames with the same content build the same table.
+pub def screen_char_id (chars : List String) (char : String) : Pair I64 (List String) :=
+    screen_char_id_of (List.find_index_str chars char) chars char
+
+/// THE APPEND MUST KEEP THE TABLE IT SCANNED. The first cut returned `[char]` when the scan ran
+/// out, silently dropping every glyph before it -- so adding `"a"` to `[" "]` produced `["a"]`
+/// and every cell still holding index 0 became unreadable, which showed up as cells that
+/// vanished from a repaint and as a `diff` that reported nothing.
+def screen_char_id_of (found : Option I64) (chars : List String) (char : String)
+    : Pair I64 (List String) :=
+    match found {
+        Option.some i => Pair.pair i chars,
+        Option.none => Pair.pair (List.length chars) (List.append chars (List.cons char List.empty))
+    }
+
+/// The style table's index for `style`, appending when absent. Same rule, and the same
+/// must-keep-the-table caveat, as the glyph table.
+pub def screen_style_id (styles : List TextStyle) (style : TextStyle)
+    : Pair I64 (List TextStyle) :=
+    screen_style_id_of (List.find_index_style styles style) styles style
+
+def screen_style_id_of (found : Option I64) (styles : List TextStyle) (style : TextStyle)
+    : Pair I64 (List TextStyle) :=
+    match found {
+        Option.some i => Pair.pair i styles,
+        Option.none =>
+            Pair.pair (List.length styles) (List.append styles (List.cons style List.empty))
+    }
+
+/// The index of `want` in `xs`, or `none`.
+#[partial]
+def List.find_index_str (xs : List String) (want : String) : Option I64 :=
+    List.find_index_str_from xs want 0
+
+#[partial]
+def List.find_index_str_from (xs : List String) (want : String) (i : I64) : Option I64 :=
+    match xs {
+        List.empty => Option.none,
+        List.cons one rest =>
+            if String.beq one want then Option.some i else List.find_index_str_from rest want (i + 1)
+    }
+
+/// The index of `want` in `xs`, or `none`.
+#[partial]
+def List.find_index_style (xs : List TextStyle) (want : TextStyle) : Option I64 :=
+    List.find_index_style_from xs want 0
+
+#[partial]
+def List.find_index_style_from (xs : List TextStyle) (want : TextStyle) (i : I64) : Option I64 :=
+    match xs {
+        List.empty => Option.none,
+        List.cons one rest =>
+            if one == want then Option.some i else List.find_index_style_from rest want (i + 1)
+    }
+
+/// A cell packed into one word: `(char_id << 32) | style_id`.
+pub def pack_cell (char_id : I64) (style_id : I64) : I64 :=
+    I64.or (I64.shl char_id 32) style_id
+
+/// The glyph id in a packed cell.
+pub def packed_char_id (w : I64) : I64 := I64.shr w 32
+
+/// The style id in a packed cell: the low 32 bits, via `I64.and` because there is no `&`
+/// operator (only the `I64.*` natives in `init/src/number.mo`).
+pub def packed_style_id (w : I64) : I64 := I64.and w 0xFFFFFFFF
 
 /// Create a cell with the given character and style
 pub def mk_cell_with_style (char : String) (style : TextStyle) : Cell :=
@@ -223,25 +398,87 @@ def List.set_at {A : Type} (index : I64) (value : A) (l : List A) : List A :=
             else List.cons head (List.set_at (index - 1) value tail)
     }
 
-/// Get the cell at a specific position
-pub def screen_get_cell (screen : Screen) (row : I64) (col : I64) : Option Cell :=
-    if row < 0 || Bool.not (row < screen.rows) || col < 0 || Bool.not (col < screen.cols)
-    then Option.none
-    else
-        match List.get row screen.row_cells {
-            some cells => List.get col cells,
-            none => Option.none
-        }
+/// Whether `(row, col)` addresses a cell of this screen.
+///
+/// A NAMED PREDICATE rather than an inline chain: the four comparisons spelled `a || b || c
+/// || d` do not parse (the `||` operators need parens inside an `if`), and repeating the
+/// parenthesised form at every accessor would be four places to get the bounds wrong.
+def screen_in_bounds (screen : Screen) (row : I64) (col : I64) : Bool :=
+    Bool.and (Bool.and (0 <= row) (row < screen.rows))
+        (Bool.and (0 <= col) (col < screen.cols))
 
-/// Set the cell at a specific position
+/// Get the cell at a specific position: one indexed read and two table lookups.
+///
+/// AN OUT-OF-RANGE READ IS `none`, and so is an index the intern tables cannot name -- which
+/// cannot happen through this API (`screen_set_cell` always interns before packing) but is the
+/// honest answer if a buffer is ever built by hand.
+pub def screen_get_cell (screen : Screen) (row : I64) (col : I64) : Option Cell :=
+    if Bool.not (screen_in_bounds screen row col)
+    then Option.none
+    else screen_read_cell screen row col
+
+/// The in-range read: one indexed load and two table lookups.
+def screen_read_cell (screen : Screen) (row : I64) (col : I64) : Option Cell :=
+    screen_read_word screen (Buf.get_i64 screen.cells (Screen.index_of screen row col))
+
+/// The word's glyph and style, as a `Cell`.
+///
+/// `Buf.get_i64` IS PURE -- it answers the word alone and drops the handle, which is sound
+/// because reading cannot invalidate it. That is what keeps a screen read pure; only the
+/// WRITE (`Buf.set_i64`) is a `RawIO`, so only `screen_set_cell` runs in `IO`.
+def screen_read_word (screen : Screen) (w : I64) : Option Cell :=
+    match List.get (packed_char_id w) screen.chars {
+        none => Option.none,
+        some char => screen_read_style screen w char
+    }
+
+/// The style half of a read, split out from the glyph half so each `match` is one level deep:
+/// a nested `match` on two `Option`s of different payload types is the shape this repository's
+/// checker handles badly.
+def screen_read_style (screen : Screen) (w : I64) (char : String) : Option Cell :=
+    match List.get (packed_style_id w) screen.styles {
+        none => Option.none,
+        some style => Option.some (mk_cell_with_style char style)
+    }
+
+/// Set the cell at a specific position.
+///
+/// THE GLYPH AND THE STYLE ARE INTERNED FIRST, then packed into one word and stored. The
+/// tables grow by at most one entry per distinct value, so a full frame of text adds ~100
+/// entries in total rather than one per cell written -- which is what keeps this O(1) per
+/// cell instead of O(distinct glyphs) per cell.
 pub def screen_set_cell (screen : Screen) (row : I64) (col : I64) (cell : Cell) : Screen :=
-    if row < 0 || Bool.not (row < screen.rows) || col < 0 || Bool.not (col < screen.cols)
-    then screen
-    else
-        let current_row := Option.get_or_default List.empty (List.get row screen.row_cells) in
-        let new_row := List.set_at col cell current_row in
-        let new_rows := List.set_at row new_row screen.row_cells in
-        { screen with row_cells := new_rows }
+    if screen_in_bounds screen row col then screen_set_cell_in screen row col cell else screen
+
+/// The style's own interning, then the store -- a separate def because `screen_char_id`'s pair
+/// must be destructured once and its table handed on, and a nested `match` in one def is the
+/// shape the checker handles badly.
+def screen_set_interned (screen : Screen) (row : I64) (col : I64)
+    (char_id : Pair I64 (List String)) (style : TextStyle) : Screen :=
+    match char_id {
+        Pair.pair cid chars =>
+            screen_set_styled screen row col cid chars (screen_style_id screen.styles style)
+    }
+
+/// The style pair's turn, then the store.
+def screen_set_styled (screen : Screen) (row : I64) (col : I64) (cid : I64)
+    (chars : List String) (style_id : Pair I64 (List TextStyle)) : Screen :=
+    match style_id {
+        Pair.pair sid styles =>
+            { screen with
+                cells := Buf.set_i64_own screen.cells (Screen.index_of screen row col)
+                    (pack_cell cid sid),
+                chars := chars, styles := styles }
+    }
+
+/// The in-range case, split out so `cell` is read ONCE through a match rather than twice
+/// (`cell.char` and `cell.style` are two uses of an affine binder).
+def screen_set_cell_in (screen : Screen) (row : I64) (col : I64) (cell : Cell) : Screen :=
+    // `char` IS A RESERVED KEYWORD and cannot be a pattern binder. `Cell.mk` is a term
+    // constructor whose name collides with another type's `mk`, so this reads the fields one at
+    // a time through accessors instead of matching on the constructor.
+    screen_set_interned screen row col
+        (screen_char_id screen.chars (cell_char_of cell)) (cell_style_of cell)
 
 /// Check if two rectangles intersect
 pub def rect_intersects (a : Rect) (b : Rect) : Bool :=

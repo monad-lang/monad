@@ -14,21 +14,18 @@ def wrap (c : Kid) : Host := Host.child c
 def is_ping (p : Host) : Bool :=
     match p {
         Host.child c => match c { Kid.ping => true, _ => false },
-        _ => false,
-    }
+        _ => false}
 
 def pong_of (p : Host) : I64 :=
     match p {
         Host.child c => match c { Kid.pong n => n, _ => 0 - 1 },
-        _ => 0 - 1,
-    }
+        _ => 0 - 1}
 
 #[test]
 def test_cmd_map_lifts_a_dispatch : Bool :=
     match Cmd.map wrap (Cmd.dispatch Kid.ping) {
         Cmd.dispatch p => is_ping p,
-        _ => false,
-    }
+        _ => false}
 
 #[test]
 def test_cmd_map_keeps_none_and_quit : Bool :=
@@ -44,8 +41,7 @@ def test_cmd_map_lifts_a_perform_result : IO Bool := do {
             let p <- action unit;
             IO.pure (pong_of p == 7)
         },
-        _ => IO.pure false,
-    }
+        _ => IO.pure false}
 }
 
 def msgs_on (frame : I64) (s : Subs Host) : List Host :=
@@ -76,17 +72,14 @@ def test_pure_messages_keep_subscription_order : Bool :=
     match msgs_on 3 (Subs.map wrap child_subs) {
         List.cons a rest => match rest {
             List.cons b _ => is_ping a && pong_of b == 3,
-            _ => false,
-        },
-        _ => false,
-    }
+            _ => false},
+        _ => false}
 
 #[test]
 def test_no_poll_is_no_command : Bool :=
     match cmd_on 3 (Subs.map wrap child_subs) {
         Cmd.none => true,
-        _ => false,
-    }
+        _ => false}
 
 #[test]
 def test_a_due_poll_runs_in_one_inspect : IO Bool := do {
@@ -103,13 +96,9 @@ def test_a_due_poll_runs_in_one_inspect : IO Bool := do {
                 Host.many ms => match ms {
                     List.cons a rest => match rest {
                         List.cons b more => IO.pure (pong_of a == 1 && pong_of b == 2 && List.is_empty more),
-                        _ => IO.pure false,
-                    },
-                    _ => IO.pure false,
-                },
-                _ => IO.pure false,
-            }
+                        _ => IO.pure false},
+                    _ => IO.pure false},
+                _ => IO.pure false}
         },
-        _ => IO.pure false,
-    }
+        _ => IO.pure false}
 }

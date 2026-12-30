@@ -9,7 +9,7 @@
 // lines), or `Dialog.body_rows` wraps it as plain text. `Dialog.modal`
 // runs the dialog over stdin until it is chosen or cancelled.
 
-use lib::types {Key, Event, MouseEvent, LayoutSize, TextStyle, TextSegment, Rect, Screen}
+use lib::core {Screen, Key, Event, MouseEvent, LayoutSize, TextStyle, TextSegment, Rect}
 use lib::core {style_default, empty_screen, mk_rect}
 use lib::widget {Widget, SizedWidget, BorderStyle, border_with, padding, sized, label, with_style, text_input}
 use lib::widgets::input {InputState, input_state, handle_input_key, insert_text}
@@ -28,8 +28,7 @@ pub struct DialogOption {
     key : String,
     /// An editable value: Enter opens a field holding it and answers
     /// `submit` with the edited text, instead of `choose`.
-    value : Option String := Option.none,
-}
+    value : Option String := Option.none}
 
 pub struct DialogModel {
     title : String,
@@ -62,8 +61,7 @@ pub struct DialogModel {
     /// `choose_many` with the toggled set.
     multi : Bool := false,
     /// The options toggled so far, in toggle order (multi mode).
-    chosen : List I64 := List.empty,
-}
+    chosen : List I64 := List.empty}
 
 pub type DialogStep {
     continue,
@@ -72,8 +70,7 @@ pub type DialogStep {
     choose_many (indices : List I64),
     cancel,
     /// An editable option's field was confirmed with this text.
-    submit (index : I64) (text : String),
-}
+    submit (index : I64) (text : String)}
 
 pub def Dialog.make (title : String) (subtitle : String) (body : List String) (options : List DialogOption) : DialogModel :=
     let d : DialogModel := {
@@ -93,8 +90,7 @@ pub def Dialog.make (title : String) (subtitle : String) (body : List String) (o
         fullscreen := false,
         body_spans := Option.none,
         multi := false,
-        chosen := List.empty,
-    } in
+        chosen := List.empty} in
     d
 
 /// Offer a note: `e` edits it and the dialog shows its row.
@@ -112,8 +108,7 @@ pub def Dialog.option_count (d : DialogModel) : I64 := List.length d.options
 def nth_go {A : Type} (i : I64) (xs : List A) : Option A :=
     match xs {
         List.empty => Option.none,
-        List.cons x rest => if i < 1 then Option.some x else nth_go (i - 1) rest,
-    }
+        List.cons x rest => if i < 1 then Option.some x else nth_go (i - 1) rest}
 
 pub def Dialog.option_at (d : DialogModel) (i : I64) : Option DialogOption := nth_go i d.options
 
@@ -131,8 +126,7 @@ def option_key_at (i : I64) (k : String) (xs : List DialogOption) : Option I64 :
         List.cons o rest =>
             if Bool.and (Bool.not (String.is_empty o.key)) (o.key == k)
             then Option.some i
-            else option_key_at (i + 1) k rest,
-    }
+            else option_key_at (i + 1) k rest}
 
 /// A key while an option's field is open: Enter submits it, Esc leaves it
 /// (the dialog stays open), ctrl-u clears it.
@@ -144,8 +138,7 @@ def field_step (d : DialogModel) (i : I64) (k : Key) : Pair DialogModel DialogSt
             if c == "u"
             then Pair.pair { d with field_input := input_state "" "" } DialogStep.continue
             else Pair.pair d DialogStep.continue,
-        _ => Pair.pair { d with field_input := handle_input_key k d.field_input } DialogStep.continue,
-    }
+        _ => Pair.pair { d with field_input := handle_input_key k d.field_input } DialogStep.continue}
 
 /// Enter on the selection: open its field when it has a value, else
 /// choose it (the toggled set in multi mode).
@@ -153,10 +146,8 @@ def enter_step (d : DialogModel) : Pair DialogModel DialogStep :=
     match Dialog.option_at d d.selected {
         Option.some o => match o.value {
             Option.some v => Pair.pair { d with field := Option.some d.selected, field_input := input_state v "" } DialogStep.continue,
-            Option.none => Pair.pair d (enter_choice d),
-        },
-        Option.none => Pair.pair d (enter_choice d),
-    }
+            Option.none => Pair.pair d (enter_choice d)},
+        Option.none => Pair.pair d (enter_choice d)}
 
 def enter_choice (d : DialogModel) : DialogStep :=
     if d.multi
@@ -167,16 +158,14 @@ def enter_choice (d : DialogModel) : DialogStep :=
 def has_index (i : I64) (xs : List I64) : Bool :=
     match xs {
         List.empty => false,
-        List.cons x rest => if x == i then true else has_index i rest,
-    }
+        List.cons x rest => if x == i then true else has_index i rest}
 
 #[partial]
 def without_index (i : I64) (xs : List I64) : List I64 :=
     match xs {
         List.empty => List.empty,
         List.cons x rest =>
-            if x == i then without_index i rest else List.cons x (without_index i rest),
-    }
+            if x == i then without_index i rest else List.cons x (without_index i rest)}
 
 def toggle_chosen (d : DialogModel) (i : I64) : DialogModel :=
     let next : List I64 := if has_index i d.chosen then without_index i d.chosen else List.append d.chosen (List.cons i List.empty) in
@@ -188,16 +177,14 @@ def toggle_step (d : DialogModel) (c : String) : Pair DialogModel DialogStep :=
     if c == " " then Pair.pair (toggle_chosen d d.selected) DialogStep.continue
     else match option_key_at 0 c d.options {
         Option.some i => Pair.pair (toggle_chosen d i) DialogStep.continue,
-        Option.none => Pair.pair d DialogStep.continue,
-    }
+        Option.none => Pair.pair d DialogStep.continue}
 
 /// One key's transition. An open field or note takes every key (Enter/Esc
 /// leave it); otherwise arrows/Enter/letters drive the selection.
 pub def Dialog.step (d : DialogModel) (k : Key) : Pair DialogModel DialogStep :=
     match d.field {
         Option.some i => field_step d i k,
-        Option.none => select_step d k,
-    }
+        Option.none => select_step d k}
 
 /// A selection clamped to `[0, n)` (0 when there are no options).
 def clamp_selected (i : I64) (n : I64) : I64 :=
@@ -224,8 +211,7 @@ def select_step (d : DialogModel) (k : Key) : Pair DialogModel DialogStep :=
     then match k {
         Key.escape => Pair.pair { d with editing := false } DialogStep.continue,
         Key.enter => Pair.pair { d with editing := false } DialogStep.continue,
-        _ => Pair.pair { d with note := handle_input_key k d.note } DialogStep.continue,
-    }
+        _ => Pair.pair { d with note := handle_input_key k d.note } DialogStep.continue}
     else
         let n : I64 := Dialog.option_count d in
         match k {
@@ -245,18 +231,15 @@ def select_step (d : DialogModel) (k : Key) : Pair DialogModel DialogStep :=
                 else if d.multi then toggle_step d c
                 else match option_key_at 0 c d.options {
                     Option.some i => Pair.pair d (DialogStep.choose i),
-                    Option.none => Pair.pair d DialogStep.continue,
-                },
-            _ => Pair.pair d DialogStep.continue,
-        }
+                    Option.none => Pair.pair d DialogStep.continue},
+            _ => Pair.pair d DialogStep.continue}
 
 /// A bracketed paste edits the open field or note; it never chooses an
 /// option.
 pub def Dialog.paste (d : DialogModel) (text : String) : DialogModel :=
     match d.field {
         Option.some _ => { d with field_input := insert_text text d.field_input },
-        Option.none => if d.editing then { d with note := insert_text text d.note } else d,
-    }
+        Option.none => if d.editing then { d with note := insert_text text d.note } else d}
 
 /// Wheel notches scroll the body; on a body-less list (the tasks monitor)
 /// they move the selection, so the option window follows.
@@ -269,8 +252,7 @@ def mouse_step (d : DialogModel) (m : MouseEvent) : DialogModel :=
         MouseEvent.scroll_down _ _ =>
             if list_mode then move_selected d 3
             else { d with scroll := d.scroll + 3 },
-        _ => d,
-    }
+        _ => d}
 
 /// Fold one decoded event into the dialog; `some` ends the modal.
 pub def Dialog.apply (d : DialogModel) (e : Event) : Pair DialogModel (Option DialogStep) :=
@@ -278,13 +260,10 @@ pub def Dialog.apply (d : DialogModel) (e : Event) : Pair DialogModel (Option Di
         Event.key k => match Dialog.step d k {
             Pair.pair d2 step => match step {
                 DialogStep.continue => Pair.pair d2 Option.none,
-                _ => Pair.pair d2 (Option.some step),
-            },
-        },
+                _ => Pair.pair d2 (Option.some step)}},
         Event.paste text => Pair.pair (Dialog.paste d text) Option.none,
         Event.mouse m => Pair.pair (mouse_step d m) Option.none,
-        _ => Pair.pair d Option.none,
-    }
+        _ => Pair.pair d Option.none}
 
 // ==================== layout and view ====================
 
@@ -321,16 +300,14 @@ def take {A : Type} (n : I64) (xs : List A) : List A :=
     if n < 1 then List.empty
     else match xs {
         List.empty => List.empty,
-        List.cons x rest => List.cons x (take (n - 1) rest),
-    }
+        List.cons x rest => List.cons x (take (n - 1) rest)}
 
 #[partial]
 def drop {A : Type} (n : I64) (xs : List A) : List A :=
     if n < 1 then xs
     else match xs {
         List.empty => xs,
-        List.cons _ rest => drop (n - 1) rest,
-    }
+        List.cons _ rest => drop (n - 1) rest}
 
 /// `text` wrapped to `width`, one row per line, in `style`.
 pub def Dialog.text_rows (style : TextStyle) (width : I64) (text : String) : List SizedWidget :=
@@ -404,8 +381,7 @@ pub def Dialog.option_row_count (d : DialogModel) (width : I64) (i : I64) : I64 
         Option.some o =>
             if Bool.and (field_open d i) (has_value o.value)
             then 1
-            else List.length (Text.wrap width (option_text d i o (option_suffix o))),
-    }
+            else List.length (Text.wrap width (option_text d i o (option_suffix o)))}
 
 #[partial]
 def rows_between (d : DialogModel) (width : I64) (i : I64) (stop : I64) (acc : I64) : I64 :=
@@ -447,8 +423,7 @@ def option_rows_window (d : DialogModel) (i : I64) (stop : I64) (width : I64) : 
     if i > stop - 1 then List.empty
     else match Dialog.option_at d i {
         Option.none => List.empty,
-        Option.some o => List.append (option_row d i o width) (option_rows_window d (i + 1) stop width),
-    }
+        Option.some o => List.append (option_row d i o width) (option_rows_window d (i + 1) stop width)}
 
 #[partial]
 def option_rows (d : DialogModel) (i : I64) (width : I64) : List SizedWidget :=
@@ -506,8 +481,7 @@ pub def Dialog.footer_line (d : DialogModel) (overflow : Bool) : String :=
 def footer_text (d : DialogModel) : String :=
     match d.field {
         Option.some _ => "Enter apply · Esc cancel edit · ctrl-u clear",
-        Option.none => d.footer,
-    }
+        Option.none => d.footer}
 
 /// The body rows a `height`-high frame has room for.
 def body_budget_of (height : I64) (d : DialogModel) : I64 :=
@@ -547,8 +521,7 @@ pub def Dialog.paint (border : TextStyle) (body : I64 -> DialogModel -> List Siz
             let base : Option Screen := same_screen prev rows cols;
             let _ <- match base {
                 Option.some _ => IO.pure unit,
-                Option.none => do { Terminal.clear_screen; Terminal.cursor_move 0 0 },
-            };
+                Option.none => do { Terminal.clear_screen; Terminal.cursor_move 0 0 }};
             let old : Screen := match base { Option.some s => s, Option.none => empty_screen rows cols };
             let screen := render (Dialog.view border width height d2 body_all) rect (empty_screen rows cols);
             IO.write_stdout (apply_deltas (diff old screen));
@@ -561,14 +534,12 @@ pub def Dialog.paint (border : TextStyle) (body : I64 -> DialogModel -> List Siz
 def same_screen (prev : Option Screen) (rows : I64) (cols : I64) : Option Screen :=
     match prev {
         Option.some s => if Bool.and (s.rows == rows) (s.cols == cols) then Option.some s else Option.none,
-        Option.none => Option.none,
-    }
+        Option.none => Option.none}
 
 def same_opt (a : Option I64) (b : Option I64) : Bool :=
     match a {
         Option.none => match b { Option.none => true, Option.some _ => false },
-        Option.some x => match b { Option.none => false, Option.some y => x == y },
-    }
+        Option.some x => match b { Option.none => false, Option.some y => x == y }}
 
 /// Whether an event changed anything a paint shows.
 def changed (a : DialogModel) (b : DialogModel) : Bool :=
@@ -602,14 +573,12 @@ struct ModalState {
     refresh : Option (DialogModel -> IO (Option DialogModel)),
     every : I64,
     idle : I64,
-    heal : I64 := 0,
-}
+    heal : I64 := 0}
 
 /// What one modal step decided: keep going, or end with this answer.
 type ModalNext {
     more (s : ModalState),
-    done (result : Pair DialogModel DialogStep),
-}
+    done (result : Pair DialogModel DialogStep)}
 
 /// The modal loop, one step per call, as plain recursion with a single
 /// self-call: the IO do-bind fusion leaves it in tail position and
@@ -624,8 +593,7 @@ def modal_loop (paint : Option Screen -> DialogModel -> IO (Pair Screen DialogMo
     let decided : ModalNext := next;
     match decided {
         ModalNext.done result => IO.pure result,
-        ModalNext.more s2 => modal_loop paint s2,
-    }
+        ModalNext.more s2 => modal_loop paint s2}
 }
 
 /// One modal step: repaint when the dialog or the terminal size changed,
@@ -634,22 +602,19 @@ def modal_step (paint : Option Screen -> DialogModel -> IO (Pair Screen DialogMo
     let size <- Terminal.size;
     let resized : Bool := match s.prev {
         Option.none => true,
-        Option.some p => match size { Pair.pair rows cols => Bool.not (Bool.and (p.rows == rows) (p.cols == cols)) },
-    };
+        Option.some p => match size { Pair.pair rows cols => Bool.not (Bool.and (p.rows == rows) (p.cols == cols)) }};
     let painted <- if Bool.or s.dirty resized
         then paint s.prev s.d
         else IO.pure (Pair.pair (match s.prev { Option.some p => p, Option.none => empty_screen 0 0 }) s.d);
     match painted {
-        Pair.pair screen d1 => modal_advance { s with d := d1, prev := Option.some screen, dirty := false },
-    }
+        Pair.pair screen d1 => modal_advance { s with d := d1, prev := Option.some screen, dirty := false }}
 }
 
 /// Fold the next queued event, or poll stdin once when none is queued.
 def modal_advance (s : ModalState) : IO ModalNext :=
     match s.queued {
         List.cons e rest => IO.pure (Modal.fold s e rest),
-        List.empty => modal_poll s,
-    }
+        List.empty => modal_poll s}
 
 /// Fold one decoded event: an answer ends the modal; otherwise a repaint
 /// is due only if the event changed what a paint shows. A regained focus
@@ -659,8 +624,7 @@ def modal_advance (s : ModalState) : IO ModalNext :=
 def Modal.fold (s : ModalState) (e : Event) (rest : List Event) : ModalNext :=
     match e {
         Event.focus_in => ModalNext.more (Modal.forget { s with queued := rest }),
-        _ => Modal.fold_dialog s e rest,
-    }
+        _ => Modal.fold_dialog s e rest}
 
 /// Drop the last paint: the next step clears the screen and paints the
 /// whole dialog.
@@ -671,9 +635,7 @@ def Modal.fold_dialog (s : ModalState) (e : Event) (rest : List Event) : ModalNe
     match Dialog.apply s.d e {
         Pair.pair d2 step => match step {
             Option.some a => ModalNext.done (Pair.pair d2 a),
-            Option.none => ModalNext.more { s with d := d2, queued := rest, dirty := changed s.d d2 },
-        },
-    }
+            Option.none => ModalNext.more { s with d := d2, queued := rest, dirty := changed s.d d2 }}}
 
 /// Wait up to 100 ms for input. A quiet poll with a lone ESC pending is
 /// the Escape key; EOF cancels.
@@ -692,16 +654,13 @@ def modal_quiet (next : ModalNext) : IO ModalNext :=
             Option.none => IO.pure next,
             Option.some f =>
                 if Dialog.refresh_due s.idle s.every then modal_refresh f s
-                else IO.pure (ModalNext.more { s with idle := s.idle + 1 }),
-        },
-    }
+                else IO.pure (ModalNext.more { s with idle := s.idle + 1 })}}
 
 def modal_refresh (f : DialogModel -> IO (Option DialogModel)) (s : ModalState) : IO ModalNext := do {
     let got <- f s.d;
     IO.pure (ModalNext.more (match got {
         Option.none => { s with idle := 0 },
-        Option.some d2 => { s with d := d2, idle := 0, dirty := true },
-    }))
+        Option.some d2 => { s with d := d2, idle := 0, dirty := true }}))
 }
 
 /// Whether this quiet poll, after `idle` earlier ones, is the refresh's.
@@ -726,8 +685,7 @@ def modal_read (s : ModalState) : IO ModalNext := do {
         Pair.pair evs r2 =>
             if Bool.and r2.closed (List.is_empty evs)
             then IO.pure (ModalNext.done (Pair.pair s.d DialogStep.cancel))
-            else IO.pure (ModalNext.more { s with r := r2, queued := evs }),
-    }
+            else IO.pure (ModalNext.more { s with r := r2, queued := evs })}
 }
 
 /// Run the dialog over stdin until it is chosen, cancelled, submitted or
@@ -751,7 +709,6 @@ def modal_start (refresh : Option (DialogModel -> IO (Option DialogModel))) (eve
     let size <- Terminal.size;
     let start : ModalState := match size {
         Pair.pair rows cols => { d := d, r := input_reader rows cols, queued := List.empty, prev := Option.none, dirty := true,
-            refresh := refresh, every := every, idle := 0, heal := heal },
-    };
+            refresh := refresh, every := every, idle := 0, heal := heal }};
     modal_loop paint start
 }

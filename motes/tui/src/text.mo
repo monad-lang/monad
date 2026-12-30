@@ -84,11 +84,7 @@ def codepoint (bytes : List U8) (fallback : U32) : U32 :=
                         (U32.or (U32.shl (U32.and (U8.to_u32 b1) 0x3Fu32) 6u32) (U32.and (U8.to_u32 b2) 0x3Fu32)),
                     List.cons b3 _ => U32.or (U32.shl (U32.and (U8.to_u32 b0) 0x07u32) 18u32)
                         (U32.or (U32.shl (U32.and (U8.to_u32 b1) 0x3Fu32) 12u32)
-                            (U32.or (U32.shl (U32.and (U8.to_u32 b2) 0x3Fu32) 6u32) (U32.and (U8.to_u32 b3) 0x3Fu32))),
-                },
-            },
-        },
-    }
+                            (U32.or (U32.shl (U32.and (U8.to_u32 b2) 0x3Fu32) 6u32) (U32.and (U8.to_u32 b3) 0x3Fu32)))}}}}
 
 def in_range (cp lo hi : U32) : Bool :=
     Bool.and (Bool.not (U32.lt cp lo)) (Bool.not (U32.lt hi cp))
@@ -192,8 +188,7 @@ def push_glyph (acc : List Glyph) (g : Glyph) : List Glyph :=
             then List.cons (merge_glyph prev g) rest
             else if ends_with_zwj prev.text
             then List.cons (merge_glyph prev g) rest
-            else List.cons g acc,
-    }
+            else List.cons g acc}
 
 /// The UTF-8 continuation length a lead byte announces: 1 for ASCII (and
 /// malformed leads), 2-4 for a multi-byte sequence. Pure byte math, no
@@ -213,8 +208,7 @@ def take_bytes (n : I64) (bs : List U8) (acc : List U8) : Pair (List U8) (List U
     then Pair.pair (List.reverse acc) bs
     else match bs {
         List.empty => Pair.pair (List.reverse acc) List.empty,
-        List.cons b rest => take_bytes (n - 1) rest (List.cons b acc),
-    }
+        List.cons b rest => take_bytes (n - 1) rest (List.cons b acc)}
 
 /// One glyph from the front of the byte list. Decoding from bytes makes
 /// `Text.glyphs` a single linear pass: no per-glyph `String.length` (a
@@ -228,18 +222,14 @@ def decode_glyph (bs : List U8) : Pair Glyph (List U8) :=
             match take_bytes (utf8_need b0) bs List.empty {
                 Pair.pair got after =>
                     let text : String := String.from_list got in
-                    Pair.pair (text_glyph text (List.length got)) after,
-            },
-    }
+                    Pair.pair (text_glyph text (List.length got)) after}}
 
 #[terminating]
 def glyphs_go (bs : List U8) (acc : List Glyph) : List Glyph :=
     match bs {
         List.empty => List.reverse acc,
         _ => match decode_glyph bs {
-            Pair.pair g rest => glyphs_go rest (push_glyph acc g),
-        },
-    }
+            Pair.pair g rest => glyphs_go rest (push_glyph acc g)}}
 
 /// The string's glyphs, in order. Poison bytes are consumed one at a time as
 /// one-cell spaces.
@@ -250,8 +240,7 @@ pub def Text.glyphs (s : String) : List Glyph :=
 def width_go (gs : List Glyph) (acc : I64) : I64 :=
     match gs {
         List.empty => acc,
-        List.cons g rest => width_go rest (acc + g.width),
-    }
+        List.cons g rest => width_go rest (acc + g.width)}
 
 /// The display width of `s` in cells.
 pub def Text.width (s : String) : I64 := width_go (Text.glyphs s) 0
@@ -263,8 +252,7 @@ def take_width_go (gs : List Glyph) (budget : I64) (used : I64) (acc : List Stri
         List.cons g rest =>
             if budget < used + g.width
             then List.reverse acc
-            else take_width_go rest budget (used + g.width) (List.cons g.text acc),
-    }
+            else take_width_go rest budget (used + g.width) (List.cons g.text acc)}
 
 /// The longest prefix of `s` that fits in `w` cells; never splits a glyph.
 /// A first glyph wider than `w` yields `""` (the caller decides whether to
@@ -279,15 +267,13 @@ def drop_cols_go (gs : List Glyph) (n : I64) (used : I64) : Pair String I64 :=
         List.cons g rest =>
             if n < used + g.width
             then Pair.pair (join_glyphs (List.cons g rest)) used
-            else drop_cols_go rest n (used + g.width),
-    }
+            else drop_cols_go rest n (used + g.width)}
 
 #[terminating]
 def glyph_texts (gs : List Glyph) (acc : List String) : List String :=
     match gs {
         List.empty => List.reverse acc,
-        List.cons g rest => glyph_texts rest (List.cons g.text acc),
-    }
+        List.cons g rest => glyph_texts rest (List.cons g.text acc)}
 
 /// One allocation's join: a right-nested `String.concat` re-copies the
 /// accumulated prefix on every glyph (quadratic on the compiled backend).
@@ -307,8 +293,7 @@ def col_of_byte_go (gs : List Glyph) (target : I64) (off : I64) (col : I64) : I6
         List.cons g rest =>
             if target < off + g.bytes
             then col
-            else col_of_byte_go rest target (off + g.bytes) (col + g.width),
-    }
+            else col_of_byte_go rest target (off + g.bytes) (col + g.width)}
 
 /// The display column of byte offset `b`; a mid-glyph offset snaps down.
 pub def Text.col_of_byte (s : String) (b : I64) : I64 :=
@@ -322,8 +307,7 @@ def prev_boundary_go (gs : List Glyph) (off : I64) (b : I64) (last : I64) : I64 
             let next : I64 := off + g.bytes in
             if Bool.not (next < b)
             then last
-            else prev_boundary_go rest next b next,
-    }
+            else prev_boundary_go rest next b next}
 
 /// The largest glyph boundary strictly before `b` (0 at the start).
 pub def Text.prev_boundary (s : String) (b : I64) : I64 :=
@@ -335,8 +319,7 @@ def next_boundary_go (gs : List Glyph) (off : I64) (b : I64) : I64 :=
         List.empty => off,
         List.cons g rest =>
             let next : I64 := off + g.bytes in
-            if b < next then next else next_boundary_go rest next b,
-    }
+            if b < next then next else next_boundary_go rest next b}
 
 /// The smallest glyph boundary strictly after `b` (the end at the end).
 pub def Text.next_boundary (s : String) (b : I64) : I64 :=
@@ -349,8 +332,7 @@ def byte_at_col_go (gs : List Glyph) (target : I64) (off : I64) (col : I64) : I6
         List.cons g rest =>
             if target < col + g.width
             then off
-            else byte_at_col_go rest target (off + g.bytes) (col + g.width),
-    }
+            else byte_at_col_go rest target (off + g.bytes) (col + g.width)}
 
 /// The byte offset whose display column is `c` (snaps to the glyph start
 /// when `c` falls inside a wide glyph).
@@ -366,8 +348,7 @@ def slice_cols_go (gs : List Glyph) (c0 c1 : I64) (col : I64) (acc : List String
             let end : I64 := col + g.width in
             let hit : Bool := Bool.and (Bool.not (end < c0 + 1)) (Bool.not (c1 < start + 1)) in
             let acc2 : List String := if hit then List.cons g.text acc else acc in
-            slice_cols_go rest c0 c1 end acc2,
-    }
+            slice_cols_go rest c0 c1 end acc2}
 
 /// The text covering display columns `[c0, c1)`. A wide glyph that the
 /// range intersects is included whole; zero-width marks ride with it.
@@ -401,15 +382,13 @@ def snap_span_go (gs : List Glyph) (c0 c1 : I64) (col : I64) (a b : I64) : Pair 
                 if Bool.and (b < 0) (Bool.not (start < c1)) then start
                 else if Bool.and (b < 0) (c1 < end) then end
                 else b in
-            snap_span_go rest c0 c1 end a2 b2,
-    }
+            snap_span_go rest c0 c1 end a2 b2}
 
 /// Floor `c0` to a glyph start and ceil `c1` to a glyph end, so a selection
 /// never splits a glyph.
 pub def Text.snap_span (s : String) (c0 : I64) (c1 : I64) : Pair I64 I64 :=
     match snap_span_go (Text.glyphs s) c0 c1 0 (0 - 1) (0 - 1) {
-        Pair.pair a b => Pair.pair (if a < 0 then c0 else a) (if b < 0 then c1 else b),
-    }
+        Pair.pair a b => Pair.pair (if a < 0 then c0 else a) (if b < 0 then c1 else b)}
 
 // ==================== wrapping ====================
 
@@ -442,8 +421,7 @@ def wrap_split_go (gs : List Glyph) (w : I64) (used : I64) (line_rev : List Glyp
                 // empty first row).
                 if Bool.and (g.text == " ") (Bool.not (List.is_empty line_rev))
                 then wrap_split_go rest w used2 line2 line_rev rest
-                else wrap_split_go rest w used2 line2 space_line space_rest,
-    }
+                else wrap_split_go rest w used2 line2 space_line space_rest}
 
 def wrap_split (w : I64) (gs : List Glyph) : WrapSplit :=
     wrap_split_go gs w 0 List.empty List.empty List.empty
@@ -455,8 +433,7 @@ def wrap_split (w : I64) (gs : List Glyph) : WrapSplit :=
 def drop_trailing_go (rev : List Glyph) : List Glyph :=
     match rev {
         List.empty => List.empty,
-        List.cons g rest => if g.text == " " then drop_trailing_go rest else List.reverse rev,
-    }
+        List.cons g rest => if g.text == " " then drop_trailing_go rest else List.reverse rev}
 
 def drop_trailing_spaces (gs : List Glyph) : List Glyph :=
     drop_trailing_go (List.reverse gs)
@@ -503,16 +480,14 @@ pub def StyledGlyph.of (g : Glyph) (s : TextStyle) : StyledGlyph :=
 def glyphs_onto (gs : List Glyph) (style : TextStyle) (acc : List StyledGlyph) : List StyledGlyph :=
     match gs {
         List.empty => acc,
-        List.cons g rest => glyphs_onto rest style (List.cons (StyledGlyph.of g style) acc),
-    }
+        List.cons g rest => glyphs_onto rest style (List.cons (StyledGlyph.of g style) acc)}
 
 /// Flatten spans to glyphs (reversed, then reversed once at the end).
 #[partial]
 def span_glyphs_go (ss : List TextSegment) (acc : List StyledGlyph) : List StyledGlyph :=
     match ss {
         List.empty => List.reverse acc,
-        List.cons s rest => span_glyphs_go rest (glyphs_onto (Text.glyphs s.text) s.style acc),
-    }
+        List.cons s rest => span_glyphs_go rest (glyphs_onto (Text.glyphs s.text) s.style acc)}
 
 pub def Text.span_glyphs (ss : List TextSegment) : List StyledGlyph :=
     span_glyphs_go ss List.empty
@@ -520,8 +495,7 @@ pub def Text.span_glyphs (ss : List TextSegment) : List StyledGlyph :=
 pub def Text.width_spans (ss : List TextSegment) : I64 :=
     match ss {
         List.empty => 0,
-        List.cons s rest => I64.add (Text.width s.text) (Text.width_spans rest),
-    }
+        List.cons s rest => I64.add (Text.width s.text) (Text.width_spans rest)}
 
 struct StyledSplit {
     line : List StyledGlyph,
@@ -549,8 +523,7 @@ def styled_split_go
                 let line2 : List StyledGlyph := List.cons g line_rev in
                 if Bool.and (g.glyph.text == " ") (Bool.not (List.is_empty line_rev))
                 then styled_split_go rest w used2 line2 line_rev rest
-                else styled_split_go rest w used2 line2 space_line space_rest,
-    }
+                else styled_split_go rest w used2 line2 space_line space_rest}
 
 #[terminating]
 def styled_wrap_go (w : I64) (gs : List StyledGlyph) : List (List StyledGlyph) :=
@@ -563,8 +536,7 @@ def styled_wrap_go (w : I64) (gs : List StyledGlyph) : List (List StyledGlyph) :
 def drop_trailing_styled_go (rev : List StyledGlyph) : List StyledGlyph :=
     match rev {
         List.empty => List.empty,
-        List.cons g rest => if g.glyph.text == " " then drop_trailing_styled_go rest else List.reverse rev,
-    }
+        List.cons g rest => if g.glyph.text == " " then drop_trailing_styled_go rest else List.reverse rev}
 
 def drop_trailing_styled (gs : List StyledGlyph) : List StyledGlyph :=
     drop_trailing_styled_go (List.reverse gs)
@@ -583,8 +555,7 @@ def group_styled
             then group_styled rest g.glyph.text g.style acc
             else if g.style == cur_style
             then group_styled rest (String.concat cur_text g.glyph.text) cur_style acc
-            else group_styled rest g.glyph.text g.style (List.cons (mk_text_segment cur_text cur_style) acc),
-    }
+            else group_styled rest g.glyph.text g.style (List.cons (mk_text_segment cur_text cur_style) acc)}
 
 pub def Text.group_styled (gs : List StyledGlyph) : List TextSegment :=
     group_styled gs "" style_default List.empty
@@ -593,8 +564,7 @@ pub def Text.group_styled (gs : List StyledGlyph) : List TextSegment :=
 def rows_to_spans (rows : List (List StyledGlyph)) : List (List TextSegment) :=
     match rows {
         List.empty => List.empty,
-        List.cons r rest => List.cons (Text.group_styled r) (rows_to_spans rest),
-    }
+        List.cons r rest => List.cons (Text.group_styled r) (rows_to_spans rest)}
 
 /// Span-aware equivalent of `Text.wrap`: rows of styled spans, word-wrapped
 /// by cells. An empty input yields one empty row.
@@ -620,8 +590,7 @@ def slice_styled_go
             let end : I64 := col + g.glyph.width in
             let keep : Bool := Bool.and (start < c1) (c0 < end) in
             let acc2 : List StyledGlyph := if keep then List.cons g acc else acc in
-            slice_styled_go rest end c0 c1 acc2,
-    }
+            slice_styled_go rest end c0 c1 acc2}
 
 pub def Text.slice_spans (ss : List TextSegment) (c0 : I64) (c1 : I64) : List TextSegment :=
     if c1 < c0 then List.empty
@@ -704,8 +673,7 @@ def test_padded_slice_cols_pads : Bool := Text.padded_slice_cols "ab" 1 4 == "b 
 #[test]
 def test_snap_span_floor_and_ceil : Bool :=
     match Text.snap_span "日本" 1 3 {
-        Pair.pair a b => a == 0 && b == 4,
-    }
+        Pair.pair a b => a == 0 && b == 4}
 
 #[test]
 def test_take_width_never_splits : Bool := Text.take_width "日本" 3 == "日"
@@ -725,8 +693,7 @@ def test_next_boundary_multibyte : Bool := Text.next_boundary "æø" 0 == 2
 def span_texts (ss : List TextSegment) : String :=
     match ss {
         List.empty => "",
-        List.cons s rest => String.concat s.text (span_texts rest),
-    }
+        List.cons s rest => String.concat s.text (span_texts rest)}
 
 #[test]
 def test_width_spans_sums_cells : Bool :=
@@ -746,10 +713,7 @@ def test_wrap_spans_keeps_the_style_across_a_break : Bool :=
                     && span_texts second == "world"
                     && match second {
                         List.empty => false,
-                        List.cons s _ => s.style == bold,
-                    },
-        },
-    }
+                        List.cons s _ => s.style == bold}}}
 
 #[test]
 def test_slice_spans_keeps_the_style : Bool :=
@@ -760,13 +724,10 @@ def test_slice_spans_keeps_the_style : Bool :=
         List.empty => false,
         List.cons first rest => match rest {
             List.empty => false,
-            List.cons second _ => first.text == "b" && second.text == "c" && second.style == bold,
-        },
-    }
+            List.cons second _ => first.text == "b" && second.text == "c" && second.style == bold}}
 
 #[test]
 def test_wrap_spans_empty_is_one_empty_row : Bool :=
     match Text.wrap_spans 10 List.empty {
         List.cons _ rest => List.is_empty rest,
-        List.empty => false,
-    }
+        List.empty => false}

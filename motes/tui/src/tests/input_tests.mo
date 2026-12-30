@@ -14,8 +14,7 @@ use lib::widgets::input {
     InputState, InputLine, input_state, handle_input_key, handle_input_multiline_key,
     input_line_move, input_lines, cursor_line, insert_text,
     InputState.press, InputState.drag, InputState.selection_text,
-    InputState.selection_active, InputState.hit,
-}
+    InputState.selection_active, InputState.hit}
 use lib::types {Key}
 
 /// All three fields of `st` at once, compared directly.
@@ -64,8 +63,7 @@ def test_left_right_cross_a_multibyte_char_in_one_step : Bool :=
 def input_line_at (ls : List InputLine) (i : I64) : InputLine :=
     match ls {
         List.empty => { start := 0, len := 0 },
-        List.cons h rest => if i < 1 then h else input_line_at rest (i - 1),
-    }
+        List.cons h rest => if i < 1 then h else input_line_at rest (i - 1)}
 
 #[test]
 def test_input_lines_trailing_newline_makes_a_last_empty_line : Bool :=
@@ -229,16 +227,14 @@ def test_input_drag_selects_text : Bool :=
     let st1 := InputState.drag st0 10 1 0 3 in
     match InputState.selection_text st1 {
         Option.some t => t == "ell",
-        Option.none => false,
-    }
+        Option.none => false}
 
 #[test]
 def test_input_click_copies_nothing : Bool :=
     let st := InputState.press (input_state "hello" "") 10 1 0 2 in
     match InputState.selection_text st {
         Option.some _ => false,
-        Option.none => true,
-    }
+        Option.none => true}
 
 #[test]
 def test_input_type_replaces_the_selection : Bool :=
@@ -257,8 +253,7 @@ def test_input_hit_uses_the_scrolled_window : Bool :=
     // "abcdefghij" with the caret at 10, width 3: the window drops 8
     // columns, so content column 0 is the 'i'.
     match InputState.hit (at_cursor "abcdefghij" 10 "") 3 1 0 0 {
-        Pair.pair li c => li == 0 && c == 8,
-    }
+        Pair.pair li c => li == 0 && c == 8}
 
 #[test]
 def test_input_hit_multiline_window : Bool :=
@@ -266,9 +261,7 @@ def test_input_hit_multiline_window : Bool :=
     match InputState.hit st 10 2 0 1 {
         Pair.pair l0 c0 =>
             match InputState.hit st 10 2 1 1 {
-                Pair.pair l1 c1 => l0 == 0 && c0 == 1 && l1 == 1 && c1 == 1,
-            },
-    }
+                Pair.pair l1 c1 => l0 == 0 && c0 == 1 && l1 == 1 && c1 == 1}}
 
 #[test]
 def test_input_selection_keeps_a_wide_glyph_whole : Bool :=
@@ -276,8 +269,7 @@ def test_input_selection_keeps_a_wide_glyph_whole : Bool :=
     let st1 := InputState.drag st0 4 1 0 1 in
     match InputState.selection_text st1 {
         Option.some t => t == "日",
-        Option.none => false,
-    }
+        Option.none => false}
 
 #[test]
 def test_input_multiline_selection_joins_with_newlines : Bool :=
@@ -285,5 +277,4 @@ def test_input_multiline_selection_joins_with_newlines : Bool :=
     let st1 := InputState.drag st0 10 2 1 1 in
     match InputState.selection_text st1 {
         Option.some t => t == "b\ncd",
-        Option.none => false,
-    }
+        Option.none => false}

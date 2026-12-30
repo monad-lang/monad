@@ -7,7 +7,8 @@
 // examples/tui_counter.mo.
 
 use init::shared {Shared}
-use lib::types {CellDelta, Event, Key, Screen}
+use lib::core {Screen}
+use lib::types {CellDelta, Event, Key}
 use lib::core {mk_screen, mk_rect}
 use lib::tui {App, App.draw_plan, App.stale_screen, Cmd, PendingTurn, poll_turns, step_batch, frame_plan, repaint}
 use std::concurrent::combine {sleepIO}
@@ -37,8 +38,7 @@ struct Stepped {
     model : I64,
     cmd : Cmd Event,
     pending : List Event,
-    forced : Bool,
-}
+    forced : Bool}
 
 def unpack (r : Pair (Pair I64 (Cmd Event)) (Pair (List Event) Bool)) : Stepped :=
     match r {
@@ -292,49 +292,42 @@ def test_a_queued_message_always_draws : Bool :=
 def test_a_frame_that_does_not_own_the_screen_writes_nothing : Bool :=
     match App.draw_plan (fn (n : I64) => n == 0) 1 (mk_screen 1 2) {
         Option.none => true,
-        Option.some _ => false,
-    }
+        Option.some _ => false}
 
 #[test]
 def test_an_owned_frame_diffs_against_its_last_screen : Bool :=
     match App.draw_plan (fn (n : I64) => n == 0) 0 (mk_screen 1 2) {
         Option.some p => p.rows == 1 && p.cols == 2,
-        Option.none => false,
-    }
+        Option.none => false}
 
 /// The first owned frame after a skipped one clears and repaints all of
 /// it: the stale `prev` never matches a real size.
 #[test]
 def test_the_frame_after_a_skipped_one_clears : Bool :=
     match frame_plan App.stale_screen (mk_screen 1 2) false {
-        Pair.pair clear _ => clear,
-    }
+        Pair.pair clear _ => clear}
 
 // ── frame_plan: clear on geometry change ──────────────────────────────
 
 #[test]
 def test_frame_plan_same_size_diffs_without_clearing : Bool :=
     match frame_plan (mk_screen 1 2) (mk_screen 1 2) false {
-        Pair.pair clear deltas => clear == false && List.is_empty deltas,
-    }
+        Pair.pair clear deltas => clear == false && List.is_empty deltas}
 
 #[test]
 def test_frame_plan_growing_width_clears : Bool :=
     match frame_plan (mk_screen 1 2) (mk_screen 1 3) false {
-        Pair.pair clear _ => clear == true,
-    }
+        Pair.pair clear _ => clear == true}
 
 #[test]
 def test_frame_plan_shrinking_height_clears : Bool :=
     match frame_plan (mk_screen 3 2) (mk_screen 2 2) false {
-        Pair.pair clear _ => clear == true,
-    }
+        Pair.pair clear _ => clear == true}
 
 #[test]
 def test_frame_plan_forced_same_size_does_not_clear : Bool :=
     match frame_plan (mk_screen 1 2) (mk_screen 1 2) true {
-        Pair.pair clear _ => clear == false,
-    }
+        Pair.pair clear _ => clear == false}
 
 /// A FORCED FRAME REPAINTS EVERY CELL, including the blank ones.
 ///
@@ -352,7 +345,7 @@ def test_a_forced_frame_blanks_cells_the_new_frame_empties : Bool :=
             // THREE READS OF THE DELTAS, so one `Shared` handle serves them.
             let shared := Shared.of deltas in
             clear == false && Shared.read_with (fn ds => List.length ds == 2) shared
-                && Shared.read_with (fn ds => String.is_empty (apply_deltas ds) == false) shared,
+                && Shared.read_with (fn ds => String.is_empty (apply_deltas ds) == false),
     }
 
 /// The unforced counterpart, for contrast: diffing `prev` already emits the two
@@ -361,8 +354,7 @@ def test_a_forced_frame_blanks_cells_the_new_frame_empties : Bool :=
 def test_an_unforced_frame_blanks_cells_the_new_frame_empties : Bool :=
     let prev : Screen := render (label "xy") (mk_rect 0 0 2 1) (mk_screen 1 2) in
     match frame_plan prev (mk_screen 1 2) false {
-        Pair.pair _ deltas => List.length deltas == 2,
-    }
+        Pair.pair _ deltas => List.length deltas == 2}
 
 /// A forced repaint covers the whole screen, not just the cells that differ from
 /// something: every cell gets a delta, so nothing underneath can survive.
@@ -410,8 +402,7 @@ def test_await_fiber_returns_the_action_result : IO Bool := do {
     let r <- await_fiber f;
     match r {
         Result.ok n => IO.pure (n == 7i64),
-        Result.err _ => IO.pure false,
-    }
+        Result.err _ => IO.pure false}
 }
 
 /// A `Ref` created and used INSIDE a fiber (the usage tracker's original
@@ -426,6 +417,5 @@ def test_ref_round_trip_inside_a_fiber : IO Bool := do {
     let res <- await_fiber f;
     match res {
         Result.ok v => IO.pure (v == 2i64),
-        Result.err _ => IO.pure false,
-    }
+        Result.err _ => IO.pure false}
 }

@@ -8,10 +8,10 @@
 /// The case worth reading first is `test_with_rows_follows_the_key`: it is the
 /// whole reason the selection is keyed rather than indexed.
 
-use tui::types {Key, LayoutSize, Screen}
+use tui::types {Key, LayoutSize}
+use tui::core {Screen}
 use tui::widgets::table {
-    ColumnAlign, ColumnSpec, TableRow, TableState, table_state, handle_table_key,
-}
+    ColumnAlign, ColumnSpec, TableRow, TableState, table_state, handle_table_key}
 
 def col (title : String) : ColumnSpec :=
     let c : ColumnSpec := { title := title, width := LayoutSize.fixed 4, align := ColumnAlign.left } in
@@ -51,8 +51,7 @@ def test_empty_table_has_no_key : Bool :=
     let st : TableState := table_state cols List.empty in
     match TableState.key st {
         Option.none => I64.beq (TableState.row_count st) 0,
-        Option.some _ => false,
-    }
+        Option.some _ => false}
 
 // ─── Keyed selection: the reason this design exists ──────────────────────
 
@@ -73,8 +72,7 @@ def test_with_rows_follows_the_key : Bool :=
     Bool.and (I64.beq (TableState.selected_index after) 0)
         (match TableState.key after {
             Option.none => false,
-            Option.some k => String.beq k "p3",
-        })
+            Option.some k => String.beq k "p3"})
 
 /// A key that vanished clamps to the same index instead of jumping to the top
 /// -- "the process exited, stay where I was looking".

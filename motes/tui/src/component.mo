@@ -24,8 +24,7 @@ pub def Cmd.map {A : Type} {B : Type} (f : A -> B) (c : Cmd A) : Cmd B :=
         Cmd.perform action => Cmd.perform (map_action f action),
         Cmd.inspect action => Cmd.inspect (map_action f action),
         Cmd.perform_async action on_error =>
-            Cmd.perform_async (map_action f action) (fn (e : FiberError) => f (on_error e)),
-    }
+            Cmd.perform_async (map_action f action) (fn (e : FiberError) => f (on_error e))}
 
 def map_action {A : Type} {B : Type} (f : A -> B) (action : Unit -> IO A) : Unit -> IO B :=
     fn (u : Unit) => do {
@@ -44,8 +43,7 @@ pub type Subs (M : Type) {
     /// of a file or a fiber's progress. It runs without forcing a repaint.
     poll (n : I64) (action : Unit -> IO M),
     /// Several subscriptions at once.
-    batch (subs : List (Subs M)),
-}
+    batch (subs : List (Subs M))}
 
 #[partial]
 pub def Subs.map {A : Type} {B : Type} (f : A -> B) (s : Subs A) : Subs B :=
@@ -53,8 +51,7 @@ pub def Subs.map {A : Type} {B : Type} (f : A -> B) (s : Subs A) : Subs B :=
         Subs.none => Subs.none,
         Subs.every n msg => Subs.every n (f msg),
         Subs.poll n action => Subs.poll n (map_action f action),
-        Subs.batch subs => Subs.batch (List.map (fn (x : Subs A) => Subs.map f x) subs),
-    }
+        Subs.batch subs => Subs.batch (List.map (fn (x : Subs A) => Subs.map f x) subs)}
 
 /// Whether anything is subscribed: an app's `tick_redraw` can skip a
 /// tick-only frame when nothing is.
@@ -64,15 +61,13 @@ pub def Subs.active {M : Type} (s : Subs M) : Bool :=
         Subs.none => false,
         Subs.every _ _ => true,
         Subs.poll _ _ => true,
-        Subs.batch subs => sub_any_active subs,
-    }
+        Subs.batch subs => sub_any_active subs}
 
 #[partial]
 def sub_any_active {M : Type} (subs : List (Subs M)) : Bool :=
     match subs {
         List.empty => false,
-        List.cons s rest => if Subs.active s then true else sub_any_active rest,
-    }
+        List.cons s rest => if Subs.active s then true else sub_any_active rest}
 
 def due (frame : I64) (n : I64) : Bool :=
     if n < 2 then true else I64.beq (frame - ((frame / n) * n)) 0
@@ -80,8 +75,7 @@ def due (frame : I64) (n : I64) : Bool :=
 /// A due subscription, in order: a pure message or a poll to run.
 type Due (M : Type) {
     due_msg (msg : M),
-    due_poll (action : Unit -> IO M),
-}
+    due_poll (action : Unit -> IO M)}
 
 #[partial]
 def due_go {M : Type} (frame : I64) (s : Subs M) (acc : List (Due M)) : List (Due M) :=
@@ -89,15 +83,13 @@ def due_go {M : Type} (frame : I64) (s : Subs M) (acc : List (Due M)) : List (Du
         Subs.none => acc,
         Subs.every n msg => if due frame n then List.cons (Due.due_msg msg) acc else acc,
         Subs.poll n action => if due frame n then List.cons (Due.due_poll action) acc else acc,
-        Subs.batch subs => due_list frame subs acc,
-    }
+        Subs.batch subs => due_list frame subs acc}
 
 #[partial]
 def due_list {M : Type} (frame : I64) (subs : List (Subs M)) (acc : List (Due M)) : List (Due M) :=
     match subs {
         List.empty => acc,
-        List.cons s rest => due_list frame rest (due_go frame s acc),
-    }
+        List.cons s rest => due_list frame rest (due_go frame s acc)}
 
 #[partial]
 def pure_msgs {M : Type} (ds : List (Due M)) (acc : List M) : List M :=
@@ -105,9 +97,7 @@ def pure_msgs {M : Type} (ds : List (Due M)) (acc : List M) : List M :=
         List.empty => List.reverse acc,
         List.cons d rest => match d {
             Due.due_msg msg => pure_msgs rest (List.cons msg acc),
-            Due.due_poll _ => pure_msgs rest acc,
-        },
-    }
+            Due.due_poll _ => pure_msgs rest acc}}
 
 #[partial]
 def poll_actions {M : Type} (ds : List (Due M)) (acc : List (Unit -> IO M)) : List (Unit -> IO M) :=
@@ -115,16 +105,13 @@ def poll_actions {M : Type} (ds : List (Due M)) (acc : List (Unit -> IO M)) : Li
         List.empty => List.reverse acc,
         List.cons d rest => match d {
             Due.due_msg _ => poll_actions rest acc,
-            Due.due_poll action => poll_actions rest (List.cons action acc),
-        },
-    }
+            Due.due_poll action => poll_actions rest (List.cons action acc)}}
 
 #[partial]
 def run_polls {M : Type} (actions : List (Unit -> IO M)) (acc : List M) : IO (List M) :=
     match actions {
         List.empty => IO.pure (List.reverse acc),
-        List.cons action rest => run_poll action rest acc,
-    }
+        List.cons action rest => run_poll action rest acc}
 
 #[partial]
 def run_poll {M : Type} (action : Unit -> IO M) (rest : List (Unit -> IO M)) (acc : List M) : IO (List M) := do {
@@ -146,8 +133,7 @@ pub def Subs.on_tick {M : Type} (frame : I64) (s : Subs M) (many : List M -> M) 
             List.cons _ _ => Cmd.inspect (fn (_ : Unit) => do {
                 let msgs <- run_polls polls List.empty;
                 IO.pure (many msgs)
-            }),
-        } in
+            })} in
     Pair.pair (pure_msgs ds List.empty) cmd
 
 /// The pure messages a subscription delivers on `frame`, without its
