@@ -90,9 +90,14 @@ def kg_mode_is (m : Mode) (name : String) : Bool :=
 
 /// `Space` is followed by exactly the chords the default table gives it, in table
 /// order: the guide is the keymap, not a second list.
+///
+/// `h` and `c` are the Helix spellings of hover and completion, and they sit where the
+/// table puts them -- after `f`, before `w` -- because the guide renders in binding order
+/// rather than sorting. Adding a chord anywhere in the table has to move this string, and
+/// that is the point: it is the assertion that the guide and the keymap cannot drift.
 #[test]
 def test_space_continuations_are_the_chords : Bool :=
-    String.beq (kg_names [kg_space]) "?,b,f,w,q,Q"
+    String.beq (kg_names [kg_space]) "?,b,f,h,c,w,q,Q"
 
 /// A REBOUND KEY APPEARS ONCE, AS ITS LAST ROW. `config.toml` layers append, so a
 /// user rebinding `Space w` must not leave the guide listing `w` twice -- once for
