@@ -51,7 +51,7 @@ def upload_quad (ctx : GlContext) : IO Bool := do {
     let vb <- Gl.create_buffer ctx;
     let _ <- Gl.bind_buffer ctx GlBufferTarget.array vb;
     let verts <- Gl.f32_buf [-1.0, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, 1.0];
-    Gl.buffer_data_f32 ctx GlBufferTarget.array (Shared.of verts) GlUsage.static_draw
+    Gl.buffer_data_f32 ctx GlBufferTarget.array verts GlUsage.static_draw
 }
 
 def bind_position (ctx : GlContext) (p : GlProgram) : IO Unit := do {

@@ -15,7 +15,8 @@
 /// tables a chunk carries are `String`/`CbStr`/AST lists, none of which
 /// import back here.
 use std::buf {Buf}
-use init::shared {Shared}
+use init::shared {Shared, Shared.read_with, Shared.with_view}
+use init::view {View, View.read_with}
 use lib::string {CbStr}
 use lib::ast {CbParam, CbStmt}
 
@@ -179,17 +180,24 @@ pub instance Copy CbChunk {
 /// How many words the stream holds.
 pub def CbChunk.length (c : CbChunk) : I64 :=
     match c {
-        { code, .. } => Shared.read code (fn buf => Buf.length buf)
+        { code, .. } => Shared.read_with (fn buf => Buf.length buf) code
     }
 
 /// The word at `pc`, or `none` past the end.
 pub def CbChunk.word_at (c : CbChunk) (pc : I64) : Option I64 :=
     match c {
         { code, .. } =>
-            Shared.read code (fn buf =>
-                if Bool.or (I64.lt pc 0i64) (Bool.not (I64.lt pc (Buf.length buf)))
-                then Option.none
-                else Option.some (Buf.get_i64 buf pc)),
+            // The BOUNDS and the READ are two uses of the same buffer, and
+            // `Buf I64` is not `Copy`, so both happen inside ONE `View.read_with`
+            // whose result is a `Copy` scalar: -1 for "past the end". That is the
+            // only route now that the bare-`B` read is gone, and it removes the
+            // `Option` allocation from the hot path as a side effect.
+            let w : I64 := Shared.with_view code (fn v =>
+                View.read_with (fn buf =>
+                    if Bool.or (I64.lt pc 0i64) (Bool.not (I64.lt pc (Buf.length buf)))
+                    then -1i64
+                    else Buf.get_i64 buf pc) v) in
+            if I64.lt w 0i64 then Option.none else Option.some w,
     }
 
 /// The name a `names` index refers to, or `none` past the end -- a bad index
