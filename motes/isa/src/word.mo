@@ -261,6 +261,159 @@ def bits_get (i : Nat) (xs : List Bool) : Bool :=
         }
     }
 
+// ── Multiply and divide workers (A4.1: the x86 imul/div/idiv model) ──
+
+/// The number of bits, as a Peano Nat (`List.length` returns I64).
+def bits_len (xs : List Bool) : Nat :=
+    match xs {
+        List.empty => Nat.zero,
+        List.cons _ t => Nat.succ (bits_len t)
+    }
+
+def bits_all_zero (xs : List Bool) : Bool :=
+    match xs {
+        List.empty => true,
+        List.cons b t => Bool.and (Bool.not b) (bits_all_zero t)
+    }
+
+/// Exactly `n` bits: truncated or zero-padded at the HIGH end (the
+/// list is little-endian, so the end is the most-significant side).
+def bits_resize (n : Nat) (xs : List Bool) : List Bool :=
+    match n {
+        Nat.zero => List.empty,
+        Nat.succ k => match xs {
+            List.empty => List.cons false (bits_resize k List.empty),
+            List.cons b t => List.cons b (bits_resize k t)
+        }
+    }
+
+/// The full product, exactly len(x) + len(ys) bits wide -- wide enough
+/// that no carry is ever dropped. Structural in `ys`:
+/// x*y = b0*x + 2*(x*(y>>1)), and each level's sum is the exact
+/// product so far, which fits the width. The multiplicand travels as a
+/// `Word` (Copy) because shift-and-add reads it at every level -- an
+/// affine `List Bool` parameter cannot be read twice on one path.
+def mul_wide_go (x : Word) (ys : List Bool) : Word :=
+    match ys {
+        List.empty => word_replicate (bits_len x.bits) false,
+        List.cons b yt =>
+            let rest := mul_wide_go x yt in
+            let w := Nat.succ (bits_len rest.bits) in
+            let shifted := word_cat (word_replicate (Nat.succ Nat.zero) false) rest in
+            let term := match b {
+                true => word_of_bits (bits_resize w x.bits),
+                false => word_replicate w false
+            } in
+            word_add shifted term
+    }
+
+/// `xs >= ys` on big-endian lists. The shorter input is zero-padded at
+/// the FRONT (the MSB side) so the bit positions align, then the lists
+/// are compared most-significant first and the first differing bit
+/// decides. The lengths are measured in the same traversal that hands
+/// the lists back, since an affine list cannot be walked twice on one
+/// path.
+def bits_ge_be (xs : List Bool) (ys : List Bool) : Bool :=
+    match len_keep xs {
+        Pair.pair lx xs1 => bits_ge_be_ys lx xs1 ys
+    }
+
+/// The match binders above carry an unresolved type variable, so Copy
+/// cannot apply to them; the lengths continue as typed parameters (the
+/// gap `motes/system` records).
+def bits_ge_be_ys (lx : Nat) (xs1 : List Bool) (ys : List Bool) : Bool :=
+    match len_keep ys {
+        Pair.pair ly ys1 => bits_ge_be_len lx ly xs1 ys1
+    }
+
+def bits_ge_be_len (lx : Nat) (ly : Nat) (xs1 : List Bool) (ys1 : List Bool) : Bool :=
+    if Nat.le ly lx then
+        bits_ge_lex xs1 (pad_front (Nat.sub lx ly) ys1)
+    else
+        bits_ge_lex (pad_front (Nat.sub ly lx) xs1) ys1
+
+/// The length and the list back, in one traversal.
+def len_keep (xs : List Bool) : Pair Nat (List Bool) :=
+    match xs {
+        List.empty => Pair.pair Nat.zero List.empty,
+        List.cons b t =>
+            match len_keep t {
+                Pair.pair n t1 => Pair.pair (Nat.succ n) (List.cons b t1)
+            }
+    }
+
+/// `n` leading (most-significant) zeros in front of a big-endian list.
+def pad_front (n : Nat) (xs : List Bool) : List Bool :=
+    match n {
+        Nat.zero => xs,
+        Nat.succ k => List.cons false (pad_front k xs)
+    }
+
+/// `xs >= ys` on equal-length big-endian lists, most-significant bit
+/// first; the first differing bit decides.
+def bits_ge_lex (xs : List Bool) (ys : List Bool) : Bool :=
+    match xs {
+        List.empty => true,
+        List.cons x xt => match ys {
+            List.empty => true,
+            List.cons y yt => if x == y then bits_ge_lex xt yt else x
+        }
+    }
+
+/// `a >= b` on words, compared as big-endian bit lists.
+def word_ge_be (a : Word) (b : Word) : Bool := bits_ge_be a.bits b.bits
+
+/// `xs - ys` on little-endian lists, zero-padding the shorter input at
+/// its high end; the result is as long as the longer input and no
+/// borrow leaves the top (the caller guarantees xs >= ys).
+def bits_sub_pad (xs : List Bool) (ys : List Bool) (borrow : Bool) : List Bool :=
+    match xs {
+        List.empty => List.empty,
+        List.cons x xt => match ys {
+            List.empty =>
+                List.cons (bool_xor x borrow)
+                    (bits_sub_pad xt List.empty (Bool.and (Bool.not x) borrow)),
+            List.cons y yt =>
+                List.cons (bool_xor (bool_xor x y) borrow)
+                    (bits_sub_pad xt yt
+                        (Bool.or (Bool.and (Bool.not x) (Bool.or y borrow))
+                            (Bool.and y borrow)))
+        }
+    }
+
+/// `xs - ys` on big-endian lists with `xs >= ys`, via the
+/// little-endian `bits_sub_pad`.
+def bits_sub_be (xs : List Bool) (ys : List Bool) : List Bool :=
+    List.reverse (bits_sub_pad (List.reverse xs) (List.reverse ys) false)
+
+/// Restoring division, one dividend bit per step, big-endian: shift
+/// the running remainder up by the next bit, subtract the divisor when
+/// it fits, and emit the quotient bit. Structural in `dividend`. The
+/// divisor and the shifted remainder travel as `Word`s (Copy): each is
+/// read by the compare and then again by the subtract on the same
+/// path, which an affine list parameter forbids.
+def divmod_be_go (dividend : List Bool) (divisor : Word)
+    (rem : List Bool) (quot : List Bool) : Pair (List Bool) (List Bool) :=
+    match dividend {
+        List.empty => Pair.pair quot rem,
+        List.cons b bt =>
+            let rem1 : Word := word_of_bits (List.append rem [b]) in
+            if word_ge_be rem1 divisor then
+                divmod_be_go bt divisor (bits_sub_be rem1.bits divisor.bits)
+                    (List.append quot [true])
+            else
+                divmod_be_go bt divisor rem1.bits (List.append quot [false])
+    }
+
+/// Unsigned `dividend / divisor` on big-endian lists of the same
+/// width `w`; the quotient and remainder come back exactly `w` bits
+/// each, big-endian. The divisor must be nonzero.
+def bits_divmod_be (dividend : List Bool) (divisor : List Bool) (w : Nat) : Pair (List Bool) (List Bool) :=
+    match divmod_be_go dividend (word_of_bits divisor) List.empty List.empty {
+        Pair.pair q r =>
+            Pair.pair q (List.reverse (bits_resize w (List.reverse r)))
+    }
+
 // ── Public Word API ───────────────────────────────────────────────────
 
 /// The low w bits of `n`, least significant first. Structural in `w`;
@@ -341,3 +494,29 @@ pub def word_cat (lo : Word) (hi : Word) : Word :=
 
 /// Bit `i` of `x`, false out of range.
 pub def word_bit (i : Nat) (x : Word) : Bool := bits_get i x.bits
+
+/// The low w bits of the product, where w is the width of `x` (both
+/// inputs are the same width, per the module invariant).
+pub def word_mul (x : Word) (y : Word) : Word :=
+    let wide := mul_wide_go x y.bits in
+    word_of_bits (bits_resize (bits_len x.bits) wide.bits)
+
+/// The full product, len(x) + len(y) bits wide -- what the multiply
+/// instructions' overflow flags need.
+pub def word_mul_wide (x : Word) (y : Word) : Word := mul_wide_go x y.bits
+
+/// Unsigned `x / y` and `x % y`, each at the width of `x` (both inputs
+/// are the same width). A zero divisor yields quotient zero and
+/// remainder `x`, matching the natives' "a zero divisor yields 0"
+/// convention; the machine models halt on divide-by-zero before
+/// calling this.
+pub def word_divmod (x : Word) (y : Word) : Pair Word Word :=
+    let w := bits_len x.bits in
+    match bits_all_zero y.bits {
+        true => Pair.pair (word_replicate w false) x,
+        false =>
+            match bits_divmod_be (List.reverse x.bits) (List.reverse y.bits) w {
+                Pair.pair q r =>
+                    Pair.pair (word_of_bits (List.reverse q)) (word_of_bits (List.reverse r))
+            }
+    }

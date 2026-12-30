@@ -25,6 +25,7 @@ use lib::word {
     word_add, word_sub, word_neg,
     word_and, word_or, word_xor, word_not,
     word_shl, word_shr, word_sar, word_cat,
+    word_mul, word_mul_wide, word_divmod, word_take, word_drop,
 }
 
 /// The width under test.
@@ -256,3 +257,82 @@ def test_word_sar_sign_extends : Bool :=
 def test_word_sar_matches_shr_on_nonnegative : Bool :=
     (Nat.eq (word_to_nat (word_sar (Nat.of_i64 1) (nat_to_word w32 6))) (Nat.of_i64 3))
     && (Nat.eq (word_to_nat (word_sar (Nat.of_i64 2) (nat_to_word w32 6))) (Nat.of_i64 1))
+
+// ── Multiply and divide (A4.1: the x86 imul/div/idiv model) ──────────
+
+def mul_agrees (a b : U32) : Bool :=
+    word_beq (word_mul (u32_to_word w32 a) (u32_to_word w32 b))
+        (u32_to_word w32 (U32.mul a b))
+
+def div_agrees (a b : U32) : Bool :=
+    match word_divmod (u32_to_word w32 a) (u32_to_word w32 b) {
+        Pair.pair q _ => word_beq q (u32_to_word w32 (U32.div a b))
+    }
+
+def rem_agrees (a b : U32) : Bool :=
+    match word_divmod (u32_to_word w32 a) (u32_to_word w32 b) {
+        Pair.pair _ r => word_beq r (u32_to_word w32 (U32.rem a b))
+    }
+
+/// Nonzero divisors only: the model's zero-divisor remainder is `x`
+/// while the native's is 0 (both quotients are 0, checked separately).
+/// Small values only -- the Peano conversions cost O(value).
+def nz_vectors : List (Pair U32 U32) := [
+    Pair.pair 0u32 1u32, Pair.pair 1u32 1u32, Pair.pair 2u32 3u32,
+    Pair.pair 5u32 7u32, Pair.pair 13u32 21u32, Pair.pair 55u32 89u32,
+    Pair.pair 144u32 233u32, Pair.pair 255u32 255u32, Pair.pair 255u32 1u32,
+    Pair.pair 17u32 34u32, Pair.pair 200u32 7u32, Pair.pair 255u32 16u32,
+]
+
+def check_mul (vs : List (Pair U32 U32)) : Bool :=
+    match vs {
+        List.empty => true,
+        List.cons p rest => match p {
+            Pair.pair a b => Bool.and (mul_agrees a b) (check_mul rest)
+        }
+    }
+
+def check_div (vs : List (Pair U32 U32)) : Bool :=
+    match vs {
+        List.empty => true,
+        List.cons p rest => match p {
+            Pair.pair a b => Bool.and (div_agrees a b) (check_div rest)
+        }
+    }
+
+def check_rem (vs : List (Pair U32 U32)) : Bool :=
+    match vs {
+        List.empty => true,
+        List.cons p rest => match p {
+            Pair.pair a b => Bool.and (rem_agrees a b) (check_rem rest)
+        }
+    }
+
+#[test]
+def test_word_mul_matches_native : Bool := check_mul vectors
+
+#[test]
+def test_word_div_matches_native : Bool := check_div vectors
+
+#[test]
+def test_word_rem_matches_native : Bool := check_rem nz_vectors
+
+/// A zero divisor yields quotient zero, matching the natives.
+#[test]
+def test_word_divmod_zero_divisor : Bool :=
+    match word_divmod (u32_to_word w32 7u32) (u32_to_word w32 0u32) {
+        Pair.pair q r =>
+            Bool.and (word_beq q (word_replicate w32 false))
+                (word_beq r (u32_to_word w32 7u32))
+    }
+
+/// The wide product keeps the high half: 2^4 * 2^4 = 2^8 at width 8,
+/// whose low 8 bits are 0 and whose high 8 bits are 1. (Width 8 keeps
+/// the Peano conversions cheap.)
+#[test]
+def test_word_mul_wide_keeps_high_half : Bool :=
+    let w8 : Nat := Nat.of_i64 8 in
+    let a : Word := nat_to_word w8 (Nat.of_i64 16) in
+    let wide : Word := word_mul_wide a a in
+    Bool.and (word_beq (word_take w8 wide) (word_replicate w8 false))
+        (word_beq (word_drop w8 wide) (nat_to_word w8 (Nat.of_i64 1)))
