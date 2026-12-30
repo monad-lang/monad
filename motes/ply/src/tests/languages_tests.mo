@@ -226,7 +226,11 @@ def lg_both (names : List String) (a : String) (b : String) : Bool :=
 /// command is `""`.
 #[test]
 def test_a_server_without_a_command_is_dropped : Bool :=
-    let text : String := String.concat "[language-server.empty]\nargs = [\"--x\"]\n" in
+    // `String.concat` takes TWO arguments, so a one-argument call here is a partial
+    // application: `String -> String`, which does not match `String`. The self-hosted
+    // checker accepts the shape and the Rust host rejects it, so this is written with an
+    // explicit literal rather than relying on either.
+    let text : String := "[language-server.empty]\nargs = [\"--x\"]\n" in
     let l : Languages := lg_registry text in
     match Languages.server_for l "empty" {
         Option.none => true,

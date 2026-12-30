@@ -15,7 +15,7 @@
 // would pull six namespaces into every importer's scope.
 
 pub use lib::core {Screen, style_default, empty_screen, mk_rect, mk_cell,
-    mk_cell_with_style, screen_get_cell, screen_set_cell, screen_write_text, mk_text_segment}
+    mk_cell_with_style, screen_get_cell, screen_set_cell, mk_text_segment}
 pub use lib::types {Rect, TextStyle, TextSegment, Cell, LayoutSize, MouseButton, Key,
     MouseEvent, Event, CellDelta}
 pub use lib::core {style_default, mk_text_segment}
