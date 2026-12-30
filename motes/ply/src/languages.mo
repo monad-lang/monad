@@ -42,6 +42,7 @@
 // must hold none (`motes/tui/src/types.mo`'s rule).
 
 use init::shared {Shared}
+use init::view {View, View.clone}
 use init::copy {Copy}
 use std::map {BTreeMap}
 
@@ -440,10 +441,24 @@ pub def Languages.parse (text : String) : Result ParseProblems Languages :=
 /// opposite and require four inline fields per language; the reader was never the
 /// obstacle.
 def Languages.of_root (root : BTreeMap String Toml.Value) : Languages :=
-    let shared := Shared.of root in
-    let specs := Languages.specs_from (Shared.read shared (fn m => Toml.array_at "language" m)) in
+    // THE MAP IS READ TWICE, once for the language rows and once for the server rows, and
+    // a `BTreeMap` is affine with no `Copy`. So it is bound to a BARE ALIAS: the affine
+    // rule exempts an unannotated alias from the use count
+    // (`plans/type-system/view-migration-state.md` rule 3), which is the language's own
+    // way of saying "read this value several times". `config.mo`'s `root_config` reads the
+    // same map three times for the same reason.
+    //
+    // What this shape replaced, so it is not reintroduced: `Toml.array_at` and
+    // `Toml.table_get` hand back a `List Toml.Value` and an `Option Toml.Value`, neither
+    // of which is `Copy` -- so they cannot come out of a `[Copy B]`-gated
+    // `Shared.read_with`. Reaching for `View.clone` on the map instead does not work
+    // either: `View.clone` is `[Copy A]`-gated on the MAP, and the self-hosted checker
+    // accepted that unmet obligation at the call site while the compiled binary
+    // segfaulted. An alias has no such hole.
+    let r := root in
+    let specs : List LanguageSpec := Languages.specs_from (Toml.array_at "language" r) in
     Languages.mk specs
-        (LanguageServers.from_root (Shared.read shared (fn m => Toml.table_get "language-server" m)))
+        (LanguageServers.from_root (Toml.table_get "language-server" r))
 
 /// `Languages.mk`, so the constructor is named once.
 pub def Languages.mk (specs : List LanguageSpec) (servers : List LanguageServer) : Languages :=

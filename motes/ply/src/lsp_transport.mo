@@ -91,7 +91,7 @@ pub def LspTransport.start (cmd : String) (args : List String)
 /// signal to stop talking to it, not a reason to tear down silently.
 pub def LspTransport.send (t : Shared Child) (body : String)
     : IO (Result String Unit) := do {
-    let w <- Shared.read_with (fn c => Proc.write c body) t;
+    let w <- Shared.with_view t (fn v => Proc.write (View.clone v) body);
     match w {
         Result.err e => return (Result.err e.message),
         Result.ok _n => return (Result.ok unit)
@@ -114,7 +114,7 @@ pub def LspTransport.send (t : Shared Child) (body : String)
 /// by the fact that this read BLOCKS -- there is no "no bytes yet" answer.
 pub def LspTransport.receive (t : Shared Child) (s : LspSession) (max_bytes : I64)
     : IO (Result String LspSession) := do {
-    let r <- Shared.read_with (fn c => Proc.read_bytes c max_bytes) t;
+    let r <- Shared.with_view t (fn v => Proc.read_bytes (View.clone v) max_bytes);
     match r {
         Result.err e => return (Result.err e.message),
         Result.ok buf => lsp_receive_buf s buf
@@ -189,7 +189,7 @@ def lsp_fold_bodies (s : LspSession) (bodies : List String) : LspSession :=
 /// `ok ""` so a caller can tell "the server exited" from "a read failed".
 pub def LspTransport.read_chunk (t : Shared Child) (max_bytes : I64)
     : IO (Result String String) := do {
-    let r <- Shared.read_with (fn c => Proc.read_bytes c max_bytes) t;
+    let r <- Shared.with_view t (fn v => Proc.read_bytes (View.clone v) max_bytes);
     match r {
         Result.err e => return (Result.err e.message),
         Result.ok buf => lsp_read_buf buf
@@ -208,7 +208,7 @@ pub def LspTransport.read_chunk (t : Shared Child) (max_bytes : I64)
 /// It borrows the child's stdout view for ONE poll, which is the same
 /// derive-a-view-per-call rule every `Proc` wrapper follows.
 pub def LspTransport.ready (t : Shared Child) : IO (Result String Bool) := do {
-    let r <- Shared.read_with (fn c => Proc.read_ready c lsp_poll_now) t;
+    let r <- Shared.with_view t (fn v => Proc.read_ready (View.clone v) lsp_poll_now);
     match r {
         Result.err e => return (Result.err e.message),
         Result.ok b => return (Result.ok b)
