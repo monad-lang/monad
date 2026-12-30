@@ -1,12 +1,21 @@
 /// The RV64 machine model: state, memory, fetch, decoder, exec, step --
 /// A1 of plans/bootstrapping/isa-formalization-and-verified-compiler.md.
 ///
-/// SCOPE: the plan's RV64I subset -- LUI, AUIPC, JAL, JALR, the six
-/// branches, seven loads, four stores, OP-IMM, OP, FENCE as a nop, and
+/// SCOPE: the plan's RV64I subset plus the M extension -- LUI, AUIPC,
+/// JAL, JALR, the six branches, seven loads, four stores, OP-IMM, OP,
+/// M (mul/mulh/mulhsu/mulhu/div/divu/rem/remu), FENCE as a nop, and
 /// ECALL/EBREAK as the halt boundary. Deliberately NOT modelled yet:
-/// the W-forms (OP-IMM-32/OP-32), FENCE.I, and the M extension (mul/div
-/// live behind the word model's recorded deferral). ECALL/EBREAK halt
-/// here; A5 grows the process model that gives them meaning.
+/// the W-forms (OP-IMM-32/OP-32) and FENCE.I. ECALL/EBREAK halt here;
+/// A5 grows the process model that gives them meaning.
+///
+/// M-extension semantics follow the unprivileged spec: division
+/// truncates toward zero; a zero divisor yields quotient all-ones and
+/// remainder = dividend; the signed overflow case (minInt / -1) yields
+/// quotient minInt and remainder 0 -- which falls out of absolute-value
+/// division for free, since word_neg minInt wraps to minInt. mulh and
+/// friends take the high 64 bits of the 128-bit product, computed by
+/// extending each operand to 128 bits (sign or zero per the variant)
+/// and multiplying at that width.
 ///
 /// REPRESENTATION (all pure, no natives -- the differential boundary is
 /// the test file):
@@ -30,10 +39,11 @@ use lib::word {
     Word,
     nat_to_word, word_to_nat, word_replicate,
     word_beq, word_lt, word_slt,
-    word_add, word_sub,
+    word_add, word_sub, word_neg,
     word_and, word_or, word_xor, word_not,
     word_shl, word_shr, word_sar,
     word_take, word_drop, word_slice, word_cat, word_bit,
+    word_mul, word_divmod,
 }
 
 // ── Constants ─────────────────────────────────────────────────────────
@@ -177,6 +187,14 @@ pub type RV64Inst {
     rv_sra (rd : Nat) (rs1 : Nat) (rs2 : Nat),
     rv_or (rd : Nat) (rs1 : Nat) (rs2 : Nat),
     rv_and (rd : Nat) (rs1 : Nat) (rs2 : Nat),
+    rv_mul (rd : Nat) (rs1 : Nat) (rs2 : Nat),
+    rv_mulh (rd : Nat) (rs1 : Nat) (rs2 : Nat),
+    rv_mulhsu (rd : Nat) (rs1 : Nat) (rs2 : Nat),
+    rv_mulhu (rd : Nat) (rs1 : Nat) (rs2 : Nat),
+    rv_div (rd : Nat) (rs1 : Nat) (rs2 : Nat),
+    rv_divu (rd : Nat) (rs1 : Nat) (rs2 : Nat),
+    rv_rem (rd : Nat) (rs1 : Nat) (rs2 : Nat),
+    rv_remu (rd : Nat) (rs1 : Nat) (rs2 : Nat),
     rv_fence,
     rv_ecall,
     rv_ebreak
@@ -190,6 +208,10 @@ def f3_of (inst : Word) : Nat := word_to_nat (word_slice n12 (Nat.of_i64 3) inst
 def rs1_of (inst : Word) : Nat := word_to_nat (word_slice (Nat.of_i64 15) (Nat.of_i64 5) inst)
 def rs2_of (inst : Word) : Nat := word_to_nat (word_slice (Nat.of_i64 20) (Nat.of_i64 5) inst)
 def f7_of (inst : Word) : Nat := word_to_nat (word_slice (Nat.of_i64 25) (Nat.of_i64 7) inst)
+/// Bits 26-31 -- the funct6 field. RV64 shift-immediate encodings put a 6-bit
+/// shamt in bits 20-25, so bit 25 belongs to the shamt and the opcode check
+/// must use bits 26-31, not funct7.
+def f6_of (inst : Word) : Nat := word_to_nat (word_slice (Nat.of_i64 26) (Nat.of_i64 6) inst)
 def shamt_of (inst : Word) : Nat := word_to_nat (word_slice (Nat.of_i64 20) (Nat.of_i64 6) inst)
 
 /// Sign-extend the low `n` bits of `w` to 64 bits.
@@ -301,14 +323,14 @@ def decode_opimm (inst : Word) : Option RV64Inst :=
     else Option.none
 
 def decode_slli (inst : Word) (rd : Nat) (rs1 : Nat) : Option RV64Inst :=
-    if nat_is (f7_of inst) 0
+    if nat_is (f6_of inst) 0
     then Option.some (RV64Inst.rv_slli rd rs1 (shamt_of inst))
     else Option.none
 
 def decode_srli_srai (inst : Word) (rd : Nat) (rs1 : Nat) : Option RV64Inst :=
-    let f7 : Nat := f7_of inst in
-    if nat_is f7 0 then Option.some (RV64Inst.rv_srli rd rs1 (shamt_of inst))
-    else if nat_is f7 32 then Option.some (RV64Inst.rv_srai rd rs1 (shamt_of inst))
+    let f6 : Nat := f6_of inst in
+    if nat_is f6 0 then Option.some (RV64Inst.rv_srli rd rs1 (shamt_of inst))
+    else if nat_is f6 16 then Option.some (RV64Inst.rv_srai rd rs1 (shamt_of inst))
     else Option.none
 
 def decode_op (inst : Word) : Option RV64Inst :=
@@ -317,7 +339,8 @@ def decode_op (inst : Word) : Option RV64Inst :=
     let rd : Nat := rd_of inst in
     let rs1 : Nat := rs1_of inst in
     let rs2 : Nat := rs2_of inst in
-    if nat_is f3 0 then decode_add_sub f7 rd rs1 rs2
+    if nat_is f7 1 then decode_m f3 rd rs1 rs2
+    else if nat_is f3 0 then decode_add_sub f7 rd rs1 rs2
     else if nat_is f3 1 then Option.some (RV64Inst.rv_sll rd rs1 rs2)
     else if nat_is f3 2 then Option.some (RV64Inst.rv_slt rd rs1 rs2)
     else if nat_is f3 3 then Option.some (RV64Inst.rv_sltu rd rs1 rs2)
@@ -335,6 +358,18 @@ def decode_add_sub (f7 : Nat) (rd : Nat) (rs1 : Nat) (rs2 : Nat) : Option RV64In
 def decode_srl_sra (f7 : Nat) (rd : Nat) (rs1 : Nat) (rs2 : Nat) : Option RV64Inst :=
     if nat_is f7 0 then Option.some (RV64Inst.rv_srl rd rs1 rs2)
     else if nat_is f7 32 then Option.some (RV64Inst.rv_sra rd rs1 rs2)
+    else Option.none
+
+/// The M extension (funct7 = 1): the funct3 field selects the operation.
+def decode_m (f3 : Nat) (rd : Nat) (rs1 : Nat) (rs2 : Nat) : Option RV64Inst :=
+    if nat_is f3 0 then Option.some (RV64Inst.rv_mul rd rs1 rs2)
+    else if nat_is f3 1 then Option.some (RV64Inst.rv_mulh rd rs1 rs2)
+    else if nat_is f3 2 then Option.some (RV64Inst.rv_mulhsu rd rs1 rs2)
+    else if nat_is f3 3 then Option.some (RV64Inst.rv_mulhu rd rs1 rs2)
+    else if nat_is f3 4 then Option.some (RV64Inst.rv_div rd rs1 rs2)
+    else if nat_is f3 5 then Option.some (RV64Inst.rv_divu rd rs1 rs2)
+    else if nat_is f3 6 then Option.some (RV64Inst.rv_rem rd rs1 rs2)
+    else if nat_is f3 7 then Option.some (RV64Inst.rv_remu rd rs1 rs2)
     else Option.none
 
 /// ECALL (imm 0) and EBREAK (imm 1); both halt at this phase.
@@ -415,6 +450,14 @@ def rv64_exec (inst : RV64Inst) (xregs : List Word) (pc : Word)
         RV64Inst.rv_xor rd rs1 rs2 => exec_op rd rs1 rs2 xregs pc memory word_xor,
         RV64Inst.rv_or rd rs1 rs2 => exec_op rd rs1 rs2 xregs pc memory word_or,
         RV64Inst.rv_and rd rs1 rs2 => exec_op rd rs1 rs2 xregs pc memory word_and,
+        RV64Inst.rv_mul rd rs1 rs2 => exec_op rd rs1 rs2 xregs pc memory word_mul,
+        RV64Inst.rv_mulh rd rs1 rs2 => exec_mulh rd rs1 rs2 xregs pc memory true true,
+        RV64Inst.rv_mulhsu rd rs1 rs2 => exec_mulh rd rs1 rs2 xregs pc memory true false,
+        RV64Inst.rv_mulhu rd rs1 rs2 => exec_mulh rd rs1 rs2 xregs pc memory false false,
+        RV64Inst.rv_div rd rs1 rs2 => exec_div rd rs1 rs2 xregs pc memory true,
+        RV64Inst.rv_divu rd rs1 rs2 => exec_div rd rs1 rs2 xregs pc memory false,
+        RV64Inst.rv_rem rd rs1 rs2 => exec_rem rd rs1 rs2 xregs pc memory true,
+        RV64Inst.rv_remu rd rs1 rs2 => exec_rem rd rs1 rs2 xregs pc memory false,
         RV64Inst.rv_slt rd rs1 rs2 => exec_op_cmp rd rs1 rs2 xregs pc memory word_slt,
         RV64Inst.rv_sltu rd rs1 rs2 => exec_op_cmp rd rs1 rs2 xregs pc memory word_lt,
         RV64Inst.rv_sll rd rs1 rs2 => exec_shift_reg rd rs1 rs2 xregs pc memory word_shl,
@@ -516,6 +559,130 @@ def exec_shift_reg (rd : Nat) (rs1 : Nat) (rs2 : Nat)
                 let sh : Nat := word_to_nat (word_take (Nat.of_i64 6) v2) in
                 Pair.pair Option.none (rv64_state_mk (regs_write_rd rd (shift sh v1) x1) (pc4 pc) memory)
         }
+    }
+
+// ── M-extension exec helpers ──────────────────────────────────────────
+// Match binders carry an unresolved type variable, so values that are
+// read twice continue as typed parameters (the gap `motes/system`
+// records); Word being Copy licenses the repeated reads there.
+
+/// Sign- or zero-extend a 64-bit word to 128 bits.
+def extend128 (sign : Bool) (w : Word) : Word :=
+    word_cat w (word_replicate n64 (match sign {
+        true => word_bit (Nat.sub n64 n1) w,
+        false => false
+    }))
+
+/// mulh/mulhsu/mulhu: the high 64 bits of the 128-bit product. Each
+/// operand is extended to 128 bits per `sx`/`sy` (true = sign), then
+/// multiplied at that width -- the low 128 bits of the product are the
+/// true product, which fits -- and the high half taken.
+def exec_mulh (rd : Nat) (rs1 : Nat) (rs2 : Nat)
+    (xregs : List Word) (pc : Word) (memory : List (Pair Word Word))
+    (sx : Bool) (sy : Bool) : Pair (Option RV64Halt) RV64State :=
+    match regs_read2 rs1 rs2 xregs {
+        Pair.pair vs x1 => match vs {
+            Pair.pair v1 v2 =>
+                let xe := extend128 sx v1 in
+                let ye := extend128 sy v2 in
+                let hi := word_drop n64 (word_mul xe ye) in
+                Pair.pair Option.none (rv64_state_mk (regs_write_rd rd hi x1) (pc4 pc) memory)
+        }
+    }
+
+/// div/divu entry: a zero divisor yields all-ones (both variants).
+def exec_div (rd : Nat) (rs1 : Nat) (rs2 : Nat)
+    (xregs : List Word) (pc : Word) (memory : List (Pair Word Word))
+    (signed : Bool) : Pair (Option RV64Halt) RV64State :=
+    match regs_read2 rs1 rs2 xregs {
+        Pair.pair vs x1 => match vs {
+            Pair.pair v1 v2 => div_entry rd v1 v2 x1 signed pc memory
+        }
+    }
+
+def div_entry (rd : Nat) (v1 : Word) (v2 : Word) (xregs : List Word) (signed : Bool)
+    (pc : Word) (memory : List (Pair Word Word)) : Pair (Option RV64Halt) RV64State :=
+    match word_beq v2 (word_replicate n64 false) {
+        true =>
+            Pair.pair Option.none
+                (rv64_state_mk (regs_write_rd rd (word_replicate n64 true) xregs) (pc4 pc) memory),
+        false => div_go rd v1 v2 xregs signed pc memory
+    }
+
+def div_go (rd : Nat) (v1 : Word) (v2 : Word) (xregs : List Word) (signed : Bool)
+    (pc : Word) (memory : List (Pair Word Word)) : Pair (Option RV64Halt) RV64State :=
+    match signed {
+        false =>
+            match word_divmod v1 v2 {
+                Pair.pair q _ =>
+                    Pair.pair Option.none (rv64_state_mk (regs_write_rd rd q xregs) (pc4 pc) memory)
+            },
+        true =>
+            let xneg := word_bit (Nat.sub n64 n1) v1 in
+            let yneg := word_bit (Nat.sub n64 n1) v2 in
+            let ax := match xneg {
+                true => word_neg v1,
+                false => v1
+            } in
+            let ay := match yneg {
+                true => word_neg v2,
+                false => v2
+            } in
+            match word_divmod ax ay {
+                Pair.pair q _ =>
+                    let qs := match Bool.not (xneg == yneg) {
+                        true => word_neg q,
+                        false => q
+                    } in
+                    Pair.pair Option.none (rv64_state_mk (regs_write_rd rd qs xregs) (pc4 pc) memory)
+            }
+    }
+
+/// rem/remu entry: a zero divisor yields the dividend (both variants).
+def exec_rem (rd : Nat) (rs1 : Nat) (rs2 : Nat)
+    (xregs : List Word) (pc : Word) (memory : List (Pair Word Word))
+    (signed : Bool) : Pair (Option RV64Halt) RV64State :=
+    match regs_read2 rs1 rs2 xregs {
+        Pair.pair vs x1 => match vs {
+            Pair.pair v1 v2 => rem_entry rd v1 v2 x1 signed pc memory
+        }
+    }
+
+def rem_entry (rd : Nat) (v1 : Word) (v2 : Word) (xregs : List Word) (signed : Bool)
+    (pc : Word) (memory : List (Pair Word Word)) : Pair (Option RV64Halt) RV64State :=
+    match word_beq v2 (word_replicate n64 false) {
+        true =>
+            Pair.pair Option.none (rv64_state_mk (regs_write_rd rd v1 xregs) (pc4 pc) memory),
+        false => rem_go rd v1 v2 xregs signed pc memory
+    }
+
+def rem_go (rd : Nat) (v1 : Word) (v2 : Word) (xregs : List Word) (signed : Bool)
+    (pc : Word) (memory : List (Pair Word Word)) : Pair (Option RV64Halt) RV64State :=
+    match signed {
+        false =>
+            match word_divmod v1 v2 {
+                Pair.pair _ r =>
+                    Pair.pair Option.none (rv64_state_mk (regs_write_rd rd r xregs) (pc4 pc) memory)
+            },
+        true =>
+            let xneg := word_bit (Nat.sub n64 n1) v1 in
+            let yneg := word_bit (Nat.sub n64 n1) v2 in
+            let ax := match xneg {
+                true => word_neg v1,
+                false => v1
+            } in
+            let ay := match yneg {
+                true => word_neg v2,
+                false => v2
+            } in
+            match word_divmod ax ay {
+                Pair.pair _ r =>
+                    let rs := match xneg {
+                        true => word_neg r,
+                        false => r
+                    } in
+                    Pair.pair Option.none (rv64_state_mk (regs_write_rd rd rs xregs) (pc4 pc) memory)
+            }
     }
 
 // ── Step, run, and inspection ──────────────────────────────────────────

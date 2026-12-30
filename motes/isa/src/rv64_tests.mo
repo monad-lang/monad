@@ -349,3 +349,139 @@ def test_proc_ebreak_halts : Bool :=
         Pair.pair halted p =>
             Bool.and halted (rv64_proc_expect List.empty (w8c 0) p)
     }
+
+// ── M-extension tests (mul/div/rem, landed with word_mul/divmod) ──────
+
+/// mul x3, x1, x2 = 0x022081B3 (funct7=1, f3=0). Bytes little-endian.
+#[test]
+def test_encoder_mul_matches_hand_literal : Bool :=
+    word_beq (r_enc 1 2 1 0 3 0x33)
+        (word_cat (w8c 0xB3) (word_cat (w8c 0x81) (word_cat (w8c 0x20) (w8c 0x02))))
+
+/// 6 * 7 = 42 (low half).
+#[test]
+def test_mul : Bool :=
+    match run_prog 3 [
+        i_enc 6 0 0 1 0x13,
+        i_enc 7 0 0 2 0x13,
+        r_enc 1 2 1 0 3 0x33
+    ] {
+        Option.none => false,
+        Option.some s => rv64_expect [Pair.pair n3 (w64c 42)] (w64c 12) s
+    }
+
+/// High-half variants on x1 = x2 = -1 (all ones):
+/// mulh: (-1)*(-1) = 1, high = 0;
+/// mulhsu: (-1) * (2^64-1) = -(2^64-1), high = all ones;
+/// mulhu: (2^64-1)^2 = 2^128 - 2^65 + 1, high = 2^64 - 2.
+#[test]
+def test_mulh_variants : Bool :=
+    match run_prog 5 [
+        i_enc (I64.neg 1) 0 0 1 0x13,
+        i_enc (I64.neg 1) 0 0 2 0x13,
+        r_enc 1 2 1 1 3 0x33,
+        r_enc 1 2 1 2 4 0x33,
+        r_enc 1 2 1 3 5 0x33
+    ] {
+        Option.none => false,
+        Option.some s =>
+            rv64_expect
+                [Pair.pair n3 (w64c 0),
+                    Pair.pair n4 (word_not (w64c 0)),
+                    Pair.pair n5 (word_not (w64c 1))]
+                (w64c 20) s
+    }
+
+/// 100 / 7 = 14, 100 % 7 = 2.
+#[test]
+def test_div_rem : Bool :=
+    match run_prog 4 [
+        i_enc 100 0 0 1 0x13,
+        i_enc 7 0 0 2 0x13,
+        r_enc 1 2 1 4 3 0x33,
+        r_enc 1 2 1 6 4 0x33
+    ] {
+        Option.none => false,
+        Option.some s =>
+            rv64_expect [Pair.pair n3 (w64c 14), Pair.pair n4 (w64c 2)] (w64c 16) s
+    }
+
+/// Signed division truncates toward zero: -100 / 7 = -14, -100 % 7 = -2.
+#[test]
+def test_div_rem_signed : Bool :=
+    match run_prog 4 [
+        i_enc (I64.neg 100) 0 0 1 0x13,
+        i_enc 7 0 0 2 0x13,
+        r_enc 1 2 1 4 3 0x33,
+        r_enc 1 2 1 6 4 0x33
+    ] {
+        Option.none => false,
+        Option.some s =>
+            rv64_expect
+                [Pair.pair n3 (word_not (w64c 13)), Pair.pair n4 (word_not (w64c 1))]
+                (w64c 16) s
+    }
+
+/// A zero divisor: div/divu yield all-ones, rem/remu yield the dividend.
+#[test]
+def test_div_zero : Bool :=
+    match run_prog 6 [
+        i_enc 100 0 0 1 0x13,
+        i_enc 0 0 0 2 0x13,
+        r_enc 1 2 1 4 3 0x33,
+        r_enc 1 2 1 6 4 0x33,
+        r_enc 1 2 1 5 5 0x33,
+        r_enc 1 2 1 7 6 0x33
+    ] {
+        Option.none => false,
+        Option.some s =>
+            rv64_expect
+                [Pair.pair n3 (word_not (w64c 0)), Pair.pair n4 (w64c 100),
+                    Pair.pair n5 (word_not (w64c 0)), Pair.pair n6 (w64c 100)]
+                (w64c 24) s
+    }
+
+/// Signed overflow: minInt / -1 = minInt, minInt % -1 = 0. minInt is
+/// built as 1 << 63 (slli), since addi cannot reach it.
+#[test]
+def test_div_overflow : Bool :=
+    match run_prog 5 [
+        i_enc 1 0 0 1 0x13,
+        i_enc 63 1 1 1 0x13,
+        i_enc (I64.neg 1) 0 0 2 0x13,
+        r_enc 1 2 1 4 3 0x33,
+        r_enc 1 2 1 6 4 0x33
+    ] {
+        Option.none => false,
+        Option.some s =>
+            rv64_expect
+                [Pair.pair n3 (wsh 63 (w64c 1)), Pair.pair n4 (w64c 0)]
+                (w64c 20) s
+    }
+
+/// RV64 shift-immediate shamt is 6 bits (20-25); bit 25 is part of the
+/// shamt, so the opcode check must read bits 26-31. Regression: the
+/// decoder checked funct7 and rejected every shift by 32 or more.
+#[test]
+def test_slli_large_shamt : Bool :=
+    match run_prog 2 [
+        i_enc 1 0 0 1 0x13,
+        i_enc 40 1 1 1 0x13
+    ] {
+        Option.none => false,
+        Option.some s =>
+            rv64_expect [Pair.pair n1 (wsh 40 (w64c 1))] (w64c 8) s
+    }
+
+/// srai with shamt 40: imm12 = (0b010000 << 6) | 40 = 1064.
+/// -256 >>> 40 (arithmetic) = -1.
+#[test]
+def test_srai_large_shamt : Bool :=
+    match run_prog 2 [
+        i_enc (I64.neg 256) 0 0 1 0x13,
+        i_enc 1064 1 5 1 0x13
+    ] {
+        Option.none => false,
+        Option.some s =>
+            rv64_expect [Pair.pair n1 (word_not (w64c 0))] (w64c 8) s
+    }
