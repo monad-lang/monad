@@ -27,7 +27,7 @@
 /// parameters before any second use (the gap `motes/system` records).
 
 use lib::word {
-    Word, word_of_bits,
+    Word,
     nat_to_word, word_to_nat, word_replicate,
     word_beq, word_lt, word_slt,
     word_add, word_sub,
@@ -51,95 +51,9 @@ def wconst (n : I64) : Word := nat_to_word n64 (Nat.of_i64 n)
 def nat_is (n : Nat) (k : I64) : Bool := Nat.eq n (Nat.of_i64 k)
 
 // ── Memory ─────────────────────────────────────────────────────────────
-
-/// Sparse byte memory: address word -> 8-bit byte word.
-
-def mem_read (addr : Word) (mem : List (Pair Word Word)) : Pair Word (List (Pair Word Word)) :=
-    match mem {
-        List.empty => Pair.pair (word_replicate n8 false) List.empty,
-        List.cons entry rest => match entry {
-            Pair.pair a b => mem_read_entry addr a b rest
-        }
-    }
-
-/// The scan continues in the entry helper so the compared key and the
-/// rebuilt entry are typed PARAMETERS (Copy Word licenses their second
-/// use); a match binder would carry an unresolved type and the affine
-/// walk would reject the rebuild.
-///
-/// `#[terminating rest]`: the size-change rule scans positions left to
-/// right and demands the FIRST non-self argument be a subterm of its
-/// parameter, but here the key/value positions change laterally (a2, b2
-/// come from the list, not from a, b) and only `rest` descends -- the
-/// accumulator shape the rule cannot state (lang/src/termination.mo's
-/// own comment sends such defs to a verified measure). The measure
-/// holds: every call passes rest2, a strict subterm of rest. The call
-/// sits in a let, not a match scrutinee, because check_body does not
-/// descend into scrutinees -- a call hidden there would be unjudged.
-#[terminating rest]
-def mem_read_entry (addr : Word) (a : Word) (b : Word)
-    (rest : List (Pair Word Word)) : Pair Word (List (Pair Word Word)) :=
-    match word_beq addr a {
-        true => Pair.pair b (List.cons (Pair.pair a b) rest),
-        false => match rest {
-            List.empty => Pair.pair (word_replicate n8 false) (List.cons (Pair.pair a b) List.empty),
-            List.cons entry2 rest2 => match entry2 {
-                Pair.pair a2 b2 =>
-                    let r : Pair Word (List (Pair Word Word)) := mem_read_entry addr a2 b2 rest2 in
-                    match r {
-                        Pair.pair v m => Pair.pair v (List.cons (Pair.pair a b) m)
-                    }
-            }
-        }
-    }
-
-def mem_write (addr : Word) (v : Word) (mem : List (Pair Word Word)) : List (Pair Word Word) :=
-    match mem {
-        List.empty => List.cons (Pair.pair addr v) List.empty,
-        List.cons entry rest => match entry {
-            Pair.pair a b => mem_write_entry addr v a b rest
-        }
-    }
-
-/// Same shape and same measure as `mem_read_entry` above: the key/value
-/// positions move laterally, only `rest` descends, and the measure holds.
-#[terminating rest]
-def mem_write_entry (addr : Word) (v : Word) (a : Word) (b : Word)
-    (rest : List (Pair Word Word)) : List (Pair Word Word) :=
-    match word_beq addr a {
-        true => List.cons (Pair.pair a v) rest,
-        false => match rest {
-            List.empty => List.cons (Pair.pair a b) (List.cons (Pair.pair addr v) List.empty),
-            List.cons entry2 rest2 => match entry2 {
-                Pair.pair a2 b2 =>
-                    let m : List (Pair Word Word) := mem_write_entry addr v a2 b2 rest2 in
-                    List.cons (Pair.pair a b) m
-            }
-        }
-    }
-
-/// Read `n` bytes at `addr`, little-endian: the byte at `addr` is the
-/// least significant. The result is exactly n*8 bits wide.
-def mem_read_n (n : Nat) (addr : Word) (mem : List (Pair Word Word)) : Pair Word (List (Pair Word Word)) :=
-    match n {
-        Nat.zero => Pair.pair (word_of_bits List.empty) mem,
-        Nat.succ k =>
-            match mem_read addr mem {
-                Pair.pair b m1 =>
-                    match mem_read_n k (word_add addr (wconst 1)) m1 {
-                        Pair.pair hi m2 => Pair.pair (word_cat b hi) m2
-                    }
-            }
-    }
-
-/// Write the low n*8 bits of `v` at `addr`, little-endian.
-def mem_write_n (n : Nat) (addr : Word) (v : Word) (mem : List (Pair Word Word)) : List (Pair Word Word) :=
-    match n {
-        Nat.zero => mem,
-        Nat.succ k =>
-            mem_write_n k (word_add addr (wconst 1)) (word_drop n8 v)
-                (mem_write addr (word_take n8 v) mem)
-    }
+// The sparse byte memory lives in `lib::mem` (extracted at A4.1 so both
+// machine models share one implementation); the call sites are unchanged.
+use lib::mem {mem_read, mem_write, mem_read_n, mem_write_n}
 
 // ── Register file ──────────────────────────────────────────────────────
 
