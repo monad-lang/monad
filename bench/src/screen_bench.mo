@@ -37,6 +37,21 @@
 /// new one is a flat store whose cost per cell falls as the fixed per-frame interning and
 /// allocation is amortised over more cells (1138 -> 768 ns/cell).
 ///
+/// RE-MEASURED after the wide-glyph fix (`screen_write_cont` writes a continuation cell, so
+/// a width-2 glyph is two stores instead of one). This frame fills every cell with the
+/// width-1 `"x"`, so the fix costs nothing here and the spread is MACHINE LOAD, not code --
+/// the three sizes below were taken minutes apart in one run:
+///
+/// | screen | new us/frame | new ns/cell |
+/// |--------|--------------|-------------|
+/// | 80x24  | 3115         | 1622        |
+/// | 120x40 | 7340         | 1529        |
+/// | 200x60 | 14875        | 1239        |
+///
+/// Read the RATIO from the paired table above, whose two sides were measured back to back on
+/// one machine; read these only as "the same shape, still an order of magnitude ahead of the
+/// list". Both runs are debug builds.
+///
 /// Gated on `MONAD_BENCH=1`, like the other probes here: `scripts/check-monad-tests.sh`
 /// sweeps every test under `bench/`, and a whole-screen paint loop should not run on every
 /// commit.
