@@ -152,28 +152,63 @@ def screen_write_glyphs (screen : Screen) (row : I64) (col : I64) (glyphs : List
         List.cons g rest => screen_write_one screen row col g rest i stop style
     }
 
-/// One glyph when its offset is inside `budget`, then the rest advanced by its width.
+/// One glyph when it fits the `budget`, then the rest advanced by its width.
 ///
 /// `budget` IS A CELL COUNT FROM `col`, not an absolute column: `render_spans` passes
 /// `area.width - used`, which is how many cells remain in the span. So the test is `i < budget`
 /// and `col` never appears in it -- the first cut tested `col + i < budget` and mixed the two
 /// units, which cut long rows short and (with two counters advancing) skipped columns.
 ///
+/// A GLYPH MUST FIT ENTIRELY, not merely start inside the budget: `i + width > budget` skips it,
+/// so a width-2 glyph with one cell left paints nothing at all rather than half a glyph that the
+/// terminal would then overwrite into the next span. `test_render_label_wide_clipped_at_the_edge`
+/// pins that: a `label "日"` in a one-cell rect leaves the cell blank. Main's `write_cells` had
+/// this check (`budget < used + g.width`) and the flat-grid rewrite dropped it.
+///
 /// A GLYPH'S `width` IS HOW MANY COLUMNS IT OCCUPIES: a wide (CJK) glyph is 2, so the walk
-/// advances by width rather than by one and the second column keeps whatever was there. That is
-/// what `diff` compares, so a terminal repainting only the wide glyph's first column agrees.
+/// advances by width rather than by one, AND EVERY COLUMN PAST THE FIRST IS BLANKED with
+/// `mk_cell_with_style "" style` as a continuation cell.
+///
+/// THE CONTINUATION CELL IS LOAD-BEARING, not tidiness. A terminal paints a width-2 glyph into
+/// two cells; if the second still held whatever was there before (the old row's character, or a
+/// highlighted span's cell), the cell the terminal overwrote and the cell the framebuffer reports
+/// disagree -- `diff` then sends a delta for a cell the screen already shows, and a selection
+/// copied out of the framebuffer reads the stale character instead of the glyph's second half.
+/// `motes/weaver/test/pty_tests.mo`'s `test_selection_drag_and_osc52` is what catches the
+/// omission: "wide reply rendered" and "release copies the wide glyphs via OSC 52" both failed
+/// when this walk wrote only the glyph. `write_cells` above (used by the wrapping renderer)
+/// already did this; both paths must agree.
 #[partial]
 def screen_write_one (screen : Screen) (row : I64) (col : I64) (g : Glyph) (rest : List Glyph)
     (i : I64) (budget : I64) (style : TextStyle) : Screen :=
     match g {
         { text, width, .. } =>
-            if Bool.not (i < budget)
+            let w : I64 := if width < 1 then 1 else width in
+            if Bool.or (Bool.not (i < budget)) (budget < i + w)
             then screen
             else
                 screen_write_glyphs
-                    (screen_set_cell screen row (col + i) (mk_cell_with_style text style))
+                    (screen_write_glyph_cells screen row (col + i) text w style)
                     row col rest (i + width) budget style
     }
+
+/// Store the glyph in its first column and blank the columns it covers past that. `width` is
+/// already clamped to at least 1 by the caller so a zero-width glyph still paints its own cell.
+#[partial]
+def screen_write_glyph_cells (screen : Screen) (row : I64) (at : I64) (text : String)
+    (width : I64) (style : TextStyle) : Screen :=
+    screen_write_cont screen row (at + 1) (if width < 1 then 1 else width) style
+        (screen_set_cell screen row at (mk_cell_with_style text style))
+
+/// The continuation cells: `left` counts how many columns the glyph covers, so a width-2 glyph
+/// blanks exactly the one cell after its own.
+#[partial]
+def screen_write_cont (screen : Screen) (row : I64) (at : I64) (left : I64) (style : TextStyle)
+    (s : Screen) : Screen :=
+    if left < 2
+    then s
+    else screen_write_cont s row (at + 1) (left - 1) style
+        (screen_set_cell s row at (mk_cell_with_style "" style))
 // ==================== Wrapping ====================
 
 /// Split `line` into rows of at most `width` CELLS: word-wrap at the last
@@ -1134,10 +1169,23 @@ def test_render_list_clips_to_area_height : Bool :=
     let s := render (list st) (mk_rect 0 0 4 1) (mk_screen 1 4) in
     cell_is s 0 2 "a" && cell_is s 0 3 " "
 
+/// One delta for the one changed cell.
+///
+/// TWO INDEPENDENT SCREENS, BUILT SEPARATELY. A `Screen` owns a cell GRID that the store
+/// writes in place -- `monad_buf_set_i64` mutates the buffer object and returns the same word
+/// -- so `screen_set_cell` DESTRUCTIVELY UPDATES the screen it is handed. That is the intended
+/// trade for a repaint (one store per cell, no per-frame allocation), but it means
+/// `let new := screen_set_cell old ...` leaves `old` and `new` aliasing one grid and this
+/// diff would compare a screen with itself, which is how this test failed when the grid
+/// replaced the old persistent `List (List Cell)`.
+///
+/// So `old` and `new` are built as two screens, not as a screen and its update. Every other
+/// `diff` test in this file already does that; this is the only one that tried to derive one
+/// from the other.
 #[test]
 def test_diff_one_changed_cell : Bool :=
-    let old := mk_screen 1 2 in
-    let new := screen_set_cell old 0 1 (mk_styled_cell "x" style_default) in
+    let old : Screen := mk_screen 1 2 in
+    let new : Screen := screen_set_cell (mk_screen 1 2) 0 1 (mk_styled_cell "x" style_default) in
     let deltas := diff old new in
     // exactly one delta, at (0,1), carrying the new cell "x".
     match List.get 0 deltas {
