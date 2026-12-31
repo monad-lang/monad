@@ -23,6 +23,15 @@ workspace = true
 [dependencies.clap]
 workspace = true
 
+# `sys` is not ambient like `init`/`std`: `src/terminal.mo` calls
+# `sys::term`'s `term_ctl` (cbreak mode and TIOCGWINSZ), so the dependency
+# must be declared. It went missing when `762c51f6` moved `term_ctl` out of
+# this mote and into `sys`: the import was rewritten, the manifest was not.
+# That resolved in a warm local checkout and failed in a clean CI container
+# with `mote `sys` is not a declared dependency of `tui``.
+[dependencies.sys]
+workspace = true
+
 # Affine-by-default migration exception (measured 2026-10-22).
 # Delete this table when the mote reaches zero violations; the default
 # (no table) is `mode = "error"`. See plans/type-system/quantitative-types.md.
